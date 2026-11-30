@@ -1,4 +1,5 @@
-use super::{file_bytes, open_directory, open_regular, table, unsafe_name, TEXT_BYTES};
+use super::{file_bytes, office, open_directory, open_regular, table, unsafe_name, TEXT_BYTES};
+use crate::agent_workspace::office_skill_id;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use encoding_rs::{Encoding, GB18030};
 use image::{
@@ -6,7 +7,12 @@ use image::{
     Limits,
 };
 use serde_json::{json, Value};
-use std::{borrow::Cow, io::Cursor, path::Path};
+use sha2::{Digest, Sha256};
+use std::{
+    borrow::Cow,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
@@ -16,7 +22,92 @@ const IMAGE_BYTES: usize = 88 * 1024;
 const IMAGE_EDGE: u32 = 1280;
 const INPUT_PIXELS: u64 = 32_000_000;
 
-pub(super) fn extension(name: &str) -> String {
+#[derive(Clone)]
+pub(crate) struct OfficeFile {
+    pub id: String,
+    pub name: String,
+    dir: PathBuf,
+    digest: [u8; 32],
+}
+
+impl OfficeFile {
+    pub fn read(&self, params: &Value) -> Result<Value, String> {
+        let ext = extension(&self.name);
+        if matches!(ext.as_str(), "docx" | "pptx")
+            && (params.get("column_offset").is_some() || params.get("summarize_column").is_some())
+        {
+            return Err("列范围和整列统计仅用于表格附件".into());
+        }
+        let columns = table::Columns::from_params(params)?;
+        let sheet = match params.get("sheet") {
+            None => None,
+            Some(Value::String(sheet)) if ext == "xlsx" && !sheet.is_empty() => {
+                Some(sheet.as_str())
+            }
+            _ => return Err("只有 XLSX 工作簿可以按工作表名称读取".into()),
+        };
+        let offset = match params.get("offset") {
+            None => 0,
+            Some(value) => value
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or("偏移量须为非负整数")?,
+        };
+        let dir = open_directory(&self.dir).map_err(|_| "附件位置已变化，请重新添加")?;
+        let (file, meta) =
+            open_regular(&dir, self.name.as_ref()).map_err(|_| "无法打开原附件，请重新添加")?;
+        let bytes = file_bytes(file, meta.len())?;
+        if <[u8; 32]>::from(Sha256::digest(&bytes)) != self.digest {
+            return Err("附件已更改，请重新添加后再读取".into());
+        }
+        document(&self.name, &ext, &bytes, offset, sheet, columns)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ConversationFiles {
+    draft: Vec<OfficeFile>,
+    sent: Vec<OfficeFile>,
+}
+
+impl ConversationFiles {
+    pub fn add(&mut self, retained: &[Value], files: Vec<OfficeFile>) -> Result<(), String> {
+        self.draft
+            .retain(|file| retained.iter().any(|id| id.as_str() == Some(&file.id)));
+        if self.draft.len() + files.len() > MAX_FILES {
+            return Err("每条消息最多添加 4 个附件".into());
+        }
+        self.draft.extend(files);
+        Ok(())
+    }
+
+    pub fn for_turn(&self, attachments: &[Value]) -> Result<Vec<OfficeFile>, String> {
+        let mut selected = Vec::new();
+        for item in attachments
+            .iter()
+            .filter(|item| item.get("attachment_id").is_some())
+        {
+            let file = self
+                .draft
+                .iter()
+                .chain(&self.sent)
+                .find(|file| item["attachment_id"] == file.id && item["name"] == file.name)
+                .ok_or("所选附件不在当前会话中，请重新添加")?;
+            selected.push(file.clone());
+        }
+        if selected.is_empty() {
+            return Ok(self.sent.clone());
+        }
+        Ok(selected)
+    }
+
+    pub fn remember(&mut self, files: &[OfficeFile]) {
+        self.sent = files.to_vec();
+        self.draft.clear();
+    }
+}
+
+pub(crate) fn extension(name: &str) -> String {
     Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -54,27 +145,39 @@ pub(super) fn decode_text(bytes: &[u8]) -> Result<Cow<'_, str>, String> {
     Ok(text)
 }
 
+pub(super) fn text_page(name: &str, text: &str, offset: usize) -> Result<Value, String> {
+    let rest = text
+        .get(offset..)
+        .ok_or("偏移量需要位于文本字符边界内，请使用 next_offset")?;
+    let page = prefix(rest, TEXT_BYTES);
+    let truncated = page.len() < rest.len();
+    Ok(
+        json!({"name":name,"kind":"text","text":page,"truncated":truncated,"next_offset":truncated.then_some(offset + page.len())}),
+    )
+}
+
 pub(super) fn document(
     name: &str,
     ext: &str,
     bytes: &[u8],
     offset: usize,
     sheet: Option<&str>,
+    columns: table::Columns,
 ) -> Result<Value, String> {
     match ext {
-        "xlsx" => table::xlsx(name, bytes, offset, sheet),
-        "csv" | "tsv" => table::csv(name, bytes, if ext == "csv" { b',' } else { b'\t' }, offset),
-        _ => {
-            let decoded = decode_text(bytes)?;
-            let rest = decoded
-                .get(offset..)
-                .ok_or("偏移量需要位于文本字符边界内，请使用 next_offset")?;
-            let text = prefix(rest, TEXT_BYTES);
-            let truncated = rest.len() > text.len();
-            Ok(
-                json!({"name":name,"kind":"text","text":text,"truncated":truncated,"next_offset":truncated.then_some(offset + text.len())}),
-            )
+        "xlsx" => table::xlsx(name, bytes, offset, sheet, columns),
+        "csv" | "tsv" => table::csv(
+            name,
+            bytes,
+            if ext == "csv" { b',' } else { b'\t' },
+            offset,
+            columns,
+        ),
+        "docx" | "pptx" => office::read(name, ext, bytes, offset),
+        "doc" | "ppt" | "xls" => {
+            Err("请将旧版 Office 文件另存为 DOCX、PPTX 或 XLSX 后再添加".into())
         }
+        _ => text_page(name, &decode_text(bytes)?, offset),
     }
 }
 
@@ -153,7 +256,7 @@ fn image_attachment(name: &str, bytes: &[u8], budget: usize) -> Result<Value, St
     )
 }
 
-pub(crate) fn pick_attachments(app: &AppHandle) -> Result<Vec<Value>, String> {
+pub(crate) fn pick_attachments(app: &AppHandle) -> Result<(Vec<Value>, Vec<OfficeFile>), String> {
     let selected = app
         .dialog()
         .file()
@@ -161,8 +264,8 @@ pub(crate) fn pick_attachments(app: &AppHandle) -> Result<Vec<Value>, String> {
         .add_filter(
             "支持的附件",
             &[
-                "jpg", "jpeg", "png", "webp", "xlsx", "csv", "tsv", "txt", "md", "log", "json",
-                "xml", "yaml", "yml", "toml",
+                "jpg", "jpeg", "png", "webp", "docx", "pptx", "xlsx", "csv", "tsv", "txt", "md",
+                "log", "json", "xml", "yaml", "yml", "toml",
             ],
         )
         .add_filter("文本文件", &["*"])
@@ -173,6 +276,7 @@ pub(crate) fn pick_attachments(app: &AppHandle) -> Result<Vec<Value>, String> {
     }
     let budget = IMAGE_BYTES.min((MESSAGE_BYTES - 4096) / selected.len().max(1) * 3 / 4);
     let mut attachments = Vec::new();
+    let mut office_files = Vec::new();
     for item in selected {
         let path = item.into_path().map_err(|_| "只支持本机附件")?;
         let name = path
@@ -193,8 +297,19 @@ pub(crate) fn pick_attachments(app: &AppHandle) -> Result<Vec<Value>, String> {
             if image_extension(&ext) {
                 return image_attachment(name, &bytes, budget);
             }
-            let mut value = document(name, &ext, &bytes, 0, None)?;
-            value.as_object_mut().unwrap().remove("next_offset");
+            let mut value = document(name, &ext, &bytes, 0, None, table::Columns::Window(0))?;
+            if office_skill_id(&ext).is_some() {
+                let id = uuid::Uuid::new_v4().to_string();
+                value["attachment_id"] = json!(id);
+                office_files.push(OfficeFile {
+                    id,
+                    name: name.to_owned(),
+                    dir,
+                    digest: Sha256::digest(&bytes).into(),
+                });
+            } else {
+                value.as_object_mut().unwrap().remove("next_offset");
+            }
             Ok(value)
         })()
         .map_err(|message| format!("{name}：{message}"))?;
@@ -207,7 +322,7 @@ pub(crate) fn pick_attachments(app: &AppHandle) -> Result<Vec<Value>, String> {
     {
         return Err("本条消息的附件合计超过 192 KiB，请减少附件或分开发送".into());
     }
-    Ok(attachments)
+    Ok((attachments, office_files))
 }
 
 pub(crate) fn validate_attachments(value: &Value) -> Result<(), String> {

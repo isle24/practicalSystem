@@ -1,7 +1,10 @@
 mod attachments;
+mod office;
 mod table;
 
-pub(crate) use attachments::{pick_attachments, validate_attachments};
+pub(crate) use attachments::{
+    extension, pick_attachments, validate_attachments, ConversationFiles, OfficeFile,
+};
 #[cfg(unix)]
 use cap_fs_ext::OpenOptionsSyncExt;
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt};
@@ -251,8 +254,14 @@ pub(crate) fn read(root: &str, params: &Value) -> Result<Value, String> {
         );
     }
     let bytes = file_bytes(file, meta.len())?;
-    let mut result =
-        attachments::document(name, &extension, &bytes, offset, params["sheet"].as_str())?;
+    let mut result = attachments::document(
+        name,
+        &extension,
+        &bytes,
+        offset,
+        params["sheet"].as_str(),
+        table::Columns::Window(0),
+    )?;
     result["path"] = json!(relative);
     Ok(result)
 }

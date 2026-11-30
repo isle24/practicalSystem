@@ -42,6 +42,7 @@ struct Run {
     cancel: CancellationToken,
     state: Mutex<Value>,
     options: Value,
+    office_files: Vec<agent_files::OfficeFile>,
     file_write: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -280,11 +281,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
         state.bind(&scope);
         state.connection["can_manage_cli"] = json!(business_tools::can_manage_cli(connection));
         state.apply_policy(&value["tool_policy"]);
-        let enabled = value["workspace"]["plugins"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|plugin| plugin["builtin"] == true && plugin["enabled"] == true);
+        let enabled = agent_workspace::school_skill_enabled(&value["workspace"]);
         if !enabled && !state.blocked {
             state.connection = json!({"state":"disabled","stage":"capabilities","error":"builtin_disabled","message":"本项目内置 Skill 已停用，请在插件中启用","action":"enable_plugin"});
         } else if enabled {
@@ -391,6 +388,16 @@ pub async fn action(
     }
     if action == "open-external" {
         crate::external::open(app, input["url"].as_str().ok_or("链接无效")?, "browser")?;
+        return Ok(json!({"ok":true}));
+    }
+    if action == "copy-reply" {
+        let text = input["text"]
+            .as_str()
+            .filter(|value| !value.is_empty() && value.len() <= 120000)
+            .ok_or("没有可复制的回复")?;
+        app.clipboard()
+            .write_text(text)
+            .map_err(|_| "无法复制回复，请选中正文手动复制")?;
         return Ok(json!({"ok":true}));
     }
     if matches!(action, "poll" | "cancel") {
@@ -553,10 +560,32 @@ pub async fn action(
         }
         let handle = app.clone();
         if action == "pick-attachments" {
-            let files = tokio::task::spawn_blocking(move || agent_files::pick_attachments(&handle))
-                .await
-                .map_err(|_| "无法读取所选附件")??;
-            return Ok(json!({"attachments":files}));
+            let (previews, files) =
+                tokio::task::spawn_blocking(move || agent_files::pick_attachments(&handle))
+                    .await
+                    .map_err(|_| "无法读取所选附件")??;
+            if !files.is_empty() {
+                let id = input["conversation_id"].as_str().ok_or("请选择会话")?;
+                let _guard = agent_store::acquire(app, &scope)?;
+                let data =
+                    agent_workspace::normalize(&scope, agent_store::read_locked(app, &scope)?);
+                if cancel.is_cancelled()
+                    || view.closed.is_cancelled()
+                    || data["active_conversation_id"] != id
+                {
+                    return Err("会话已变化，请重新添加附件".into());
+                }
+                for file in &files {
+                    require_office_plugin(&data, &file.name)?;
+                }
+                let mut all = view.office_files.lock().map_err(|_| "附件状态不可用")?;
+                let kept = input["retained_ids"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                all.entry(id.to_owned()).or_default().add(kept, files)?;
+            }
+            return Ok(json!({"attachments":previews}));
         }
         let root = if action == "pick-folder" {
             tokio::task::spawn_blocking(move || agent_files::pick_folder(&handle))
@@ -734,12 +763,44 @@ pub async fn action(
             return Err("学校会话已结束，未保存本机配置".into());
         }
         agent_store::write(app, &scope, &data)?;
+        if action == "clear"
+            || (edit_input["section"] == "conversations" && edit_input["operation"] == "delete")
+        {
+            let id = if action == "clear" {
+                &data["active_conversation_id"]
+            } else {
+                &edit_input["id"]
+            };
+            if let Some(id) = id.as_str() {
+                view.office_files
+                    .lock()
+                    .map_err(|_| "附件状态不可用")?
+                    .remove(id);
+            }
+        }
         return snapshot(&data);
     }
     if action != "start" {
         return Err("Agent 操作无效".into());
     }
     start_run(app, connection, owner, cancel, Some(view), input, config).await
+}
+
+fn require_office_plugin(data: &Value, name: &str) -> Result<(), String> {
+    let Some(id) = agent_workspace::office_skill_id(&agent_files::extension(name)) else {
+        return Ok(());
+    };
+    let plugin = data["plugins"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["id"] == id))
+        .ok_or("办公插件不可用")?;
+    if plugin["enabled"] == true {
+        return Ok(());
+    }
+    Err(format!(
+        "请在插件中启用 {} 后再读取「{name}」",
+        plugin["name"].as_str().unwrap_or("办公插件")
+    ))
 }
 
 async fn start_run(
@@ -794,8 +855,10 @@ async fn start_run(
     }
     let access_mode = match input.get("access_mode") {
         None => "confirm",
-        Some(Value::String(mode)) if matches!(mode.as_str(), "read" | "confirm") => mode.as_str(),
-        _ => return Err("请选择只读或逐次确认权限".into()),
+        Some(Value::String(mode)) if matches!(mode.as_str(), "read" | "confirm" | "full") => {
+            mode.as_str()
+        }
+        _ => return Err("请选择有效的运行权限".into()),
     };
     agent_files::validate_attachments(&input["attachments"])?;
     let attachments = input["attachments"].as_array().cloned().unwrap_or_default();
@@ -865,6 +928,9 @@ async fn start_run(
         .as_str()
         .ok_or("会话标识无效")?
         .to_owned();
+    for item in &attachments {
+        require_office_plugin(&stored, item["name"].as_str().unwrap_or(""))?;
+    }
     let item = agent_workspace::conversation_mut(&mut stored, &conversation_id)?;
     let project_root =
         if item["project_scope"] == scope && view.is_some() && input["scheduled"] != true {
@@ -926,6 +992,19 @@ async fn start_run(
     item["profile_id"] = json!(actual_profile);
     item["model"] = json!(model);
     let options = json!({"mode":mode,"profile_id":actual_profile,"model":model,"context_revision":revision,"conversation_id":conversation_id,"work_mode":work_mode,"access_mode":access_mode,"project_root":project_root,"user_input":user_input,"display_input":display_input,"scheduled":input["scheduled"]==true,"task_id":input["task_id"]});
+    let office_files = if let Some(view) = view.as_ref().filter(|_| input["scheduled"] != true) {
+        let mut all = view.office_files.lock().map_err(|_| "附件状态不可用")?;
+        all.entry(conversation_id.clone())
+            .or_default()
+            .for_turn(&attachments)?
+            .into_iter()
+            .filter(|file| {
+                agent_workspace::office_skill_enabled(&stored, &agent_files::extension(&file.name))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     agent_store::write(app, &scope, &stored)?;
     let initial = snapshot(&stored)?;
     let run = Arc::new(Run {
@@ -937,6 +1016,7 @@ async fn start_run(
             json!({"status":"running","text":"","history":initial["history"],"workspace":initial["workspace"],"conversation_id":conversation_id,"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
         ),
         options,
+        office_files,
         file_write: Default::default(),
     });
     update(&run, json!({"run_id":run.id}));
@@ -949,6 +1029,19 @@ async fn start_run(
                 .is_ok_and(|state| state["status"] == "running")
         }) {
             return Err("当前账号已有 Agent 正在运行".into());
+        }
+        if let Some(view) = &run.view {
+            if attachments
+                .iter()
+                .any(|item| item.get("attachment_id").is_some())
+            {
+                view.office_files
+                    .lock()
+                    .map_err(|_| "附件状态不可用")?
+                    .entry(conversation_id.clone())
+                    .or_default()
+                    .remember(&run.office_files);
+            }
         }
         state.run = Some(run.clone());
         state.tools.clone()
@@ -965,7 +1058,7 @@ async fn start_run(
             _=tokio::time::sleep(Duration::from_secs(180))=>Err("运行达到 180 秒上限，已停止；写请求请先核对结果".to_owned()),
             result=execute(&app,&connection,&running,&mode,model_config,stored,tools.clone())=>result,
         };
-        // 已确认的文件写入和回执须先完成，才能保存最终运行状态并释放工作区锁。
+        // 文件写入和回执完成后再释放工作区锁。
         let _write = running.file_write.lock().await;
         if result.is_err() {
             cancel_pending_operation(&app, &connection, &running, &tools).await;
@@ -1048,6 +1141,10 @@ impl Run {
             || self.options["scheduled"] == true
     }
 
+    fn full_access(&self) -> bool {
+        self.options["access_mode"] == "full" && !self.read_only() && self.view.is_some()
+    }
+
     async fn confirm(&self, title: &str, description: String) -> Result<bool, String> {
         self.view
             .as_ref()
@@ -1071,7 +1168,15 @@ impl Run {
     }
 }
 
-async fn project_file(app: &AppHandle, run: &Arc<Run>, params: &Value) -> Result<Value, String> {
+async fn project_file(
+    app: &AppHandle,
+    run: &Arc<Run>,
+    params: &Value,
+    stored: &Value,
+) -> Result<Value, String> {
+    if params["action"] == "read" {
+        require_office_plugin(stored, params["path"].as_str().unwrap_or(""))?;
+    }
     let root = run.options["project_root"]
         .as_str()
         .ok_or("请先选择本机工作区")?
@@ -1095,11 +1200,15 @@ async fn project_file(app: &AppHandle, run: &Arc<Run>, params: &Value) -> Result
     let proposal = tokio::task::spawn_blocking(move || agent_files::prepare_write(&root, &params))
         .await
         .map_err(|_| "无法准备工作区文件写入")??;
-    update(run, json!({"tool_status":"等待确认写入工作区文件"}));
-    if !run.confirm("写入工作区文件", proposal.preview()).await? || run.interaction_ended() {
-        run.cancel.cancel();
-        return Err("本次文件写入未获确认".into());
+    if !run.full_access() {
+        update(run, json!({"tool_status":"等待确认写入工作区文件"}));
+        if !run.confirm("写入工作区文件", proposal.preview()).await? || run.interaction_ended()
+        {
+            run.cancel.cancel();
+            return Err("本次文件写入未获确认".into());
+        }
     }
+    update(run, json!({"tool_status":"正在写入工作区文件"}));
     let run = run.clone();
     let app = app.clone();
     let write = run.file_write.clone().lock_owned().await;
@@ -1197,19 +1306,23 @@ async fn approve_mcp_call(run: &Run, plugins: &Value, params: &Value) -> Result<
     if !params["arguments"].is_object() || format!("{:#}", params["arguments"]).len() > 16000 {
         return Err("MCP 参数过长或格式无效，无法确认".into());
     }
-    let preview = crate::agent_confirmation::preview(&params["arguments"]);
-    let name = plugin["name"].as_str().unwrap_or("MCP");
-    let description = format!(
-        "插件：{name}\n工具：{tool}\n\n参数：\n{preview}\n\n插件可能读取或修改本机及外部服务数据。"
-    );
-    update(run, json!({"tool_status":format!("等待确认 MCP：{tool}")}));
-    match run.confirm("调用 MCP 工具", description).await {
-        Ok(true) if !run.interaction_ended() => (),
-        _ => {
+    if !run.full_access() {
+        let preview = crate::agent_confirmation::preview(&params["arguments"]);
+        let name = plugin["name"].as_str().unwrap_or("MCP");
+        let description = format!(
+            "插件：{name}\n工具：{tool}\n\n参数：\n{preview}\n\n插件可能读取或修改本机及外部服务数据。"
+        );
+        update(run, json!({"tool_status":format!("等待确认 MCP：{tool}")}));
+        if !matches!(run.confirm("调用 MCP 工具", description).await, Ok(true)) {
             run.cancel.cancel();
             return Err("本次 MCP 工具调用未获批准".into());
         }
     }
+    if run.interaction_ended() {
+        run.cancel.cancel();
+        return Err("本次 MCP 工具调用已结束".into());
+    }
+    update(run, json!({"tool_status":format!("正在调用 MCP：{tool}")}));
     Ok(json!({"approved":true}))
 }
 
@@ -1792,18 +1905,19 @@ async fn tools(
     connection: &Connection,
     run: &Run,
     state: &mut Tools,
-    _device_id: &str,
     client: &reqwest::Client,
+    need_task: bool,
 ) -> Result<Value, String> {
     update(
         run,
-        json!({"tool_connection":{"state":"connecting","message":"正在自动读取当前学校账号的业务能力","capability_count":0,"action":"none"}}),
+        json!({"tool_connection":{"state":"connecting","message":if need_task {"正在准备学校业务任务"} else {"正在读取当前账号的学校工具目录"},"capability_count":0,"action":"none"}}),
     );
     let _guard = connection.session_lock.read().await;
     if run.cancel.is_cancelled() || connection.cancel.is_cancelled() {
         return Err("当前学校会话已结束".into());
     }
-    let result = business_tools::connect(connection, &run.scope, state, client, true, false).await;
+    let result =
+        business_tools::connect(connection, &run.scope, state, client, need_task, false).await;
     update(run, json!({"tool_connection":state.status()}));
     result
 }
@@ -1817,7 +1931,6 @@ async fn execute(
     mut stored: Value,
     tools_state: Arc<tokio::sync::Mutex<Tools>>,
 ) -> Result<Value, String> {
-    let device_id = uuid::Uuid::new_v4().to_string();
     let conversation = agent_workspace::active(&stored)?.clone();
     let revision = model["revision"].as_str().unwrap_or("").to_owned();
     let actual_profile = run.options["profile_id"].as_str().unwrap_or("");
@@ -1847,11 +1960,8 @@ async fn execute(
     };
     let client = connection.client.clone();
     let mut session = tools_state.lock().await;
-    let builtin_enabled = stored["plugins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|plugin| plugin["builtin"] == true && plugin["enabled"] == true);
+    let mut task_catalog = None;
+    let builtin_enabled = agent_workspace::school_skill_enabled(&stored);
     let mut catalog = if !builtin_enabled {
         if !session.blocked {
             session.connection = json!({"state":"disabled","error":"builtin_disabled","message":"本项目内置 Skill 已停用，请在插件中启用","action":"enable_plugin"});
@@ -1859,10 +1969,13 @@ async fn execute(
         update(run, json!({"tool_connection":session.status()}));
         json!([])
     } else {
-        match tools(connection, run, &mut session, &device_id, &client).await {
+        match tools(connection, run, &mut session, &client, false).await {
             Ok(value) => value,
             Err(message) => {
-                update(run, json!({"tool_status":format!("仅模型对话：{message}")}));
+                update(
+                    run,
+                    json!({"tool_status":format!("学校工具暂不可用：{message}")}),
+                );
                 json!([])
             }
         }
@@ -1880,9 +1993,18 @@ async fn execute(
     let mut child = spawn_runtime(app)?;
     let mut stdin = child.stdin.take().ok_or("Agent 输入通道不可用")?;
     let stdout = child.stdout.take().ok_or("Agent 输出通道不可用")?;
+    let mut office_attachments = json!(run
+        .office_files
+        .iter()
+        .map(|file| json!({"id":file.id,"name":file.name}))
+        .collect::<Vec<_>>());
+    if let Some(key) = model["api_key"].as_str() {
+        agent_models::redact(&mut office_attachments, key);
+    }
     let packet = json!({
-        "type":"start","run_id":run.id,"mode":mode,"work_mode":run.options["work_mode"],"read_only":run.read_only(),
+        "type":"start","run_id":run.id,"mode":mode,"work_mode":run.options["work_mode"],"read_only":run.read_only(),"full_access":run.full_access(),
         "config":{"model":model["model"]},"prompt":run.options["user_input"]["prompt"],"attachments":run.options["user_input"]["attachments"],
+        "office_attachments":office_attachments,
         "goal":conversation["goal"],"file_receipts":file_receipts,"project_available":run.options["project_root"].is_string(),
         "messages":messages,"capabilities":catalog,"plugins":plugins,
         "workspace_context":agent_workspace::context(&stored),"tool_connection":session.status()
@@ -1915,7 +2037,12 @@ async fn execute(
                     agent_models::redact_messages(&mut value["messages"], key);
                     false
                 }
-                Some("rpc") if value["method"] == "project_file" => {
+                Some("rpc")
+                    if matches!(
+                        value["method"].as_str(),
+                        Some("project_file" | "office_read_attachment")
+                    ) =>
+                {
                     agent_models::redact(&mut value["params"], key)
                 }
                 Some("done") => {
@@ -1976,7 +2103,7 @@ async fn execute(
                 if protected
                     && matches!(
                         value["method"].as_str(),
-                        Some("tool" | "confirm_mcp" | "project_file")
+                        Some("tool" | "confirm_mcp" | "project_file" | "office_read_attachment")
                     )
                 {
                     return Err("工具参数包含受保护凭据，未执行，请移除凭据后重试".into());
@@ -2015,7 +2142,31 @@ async fn execute(
                     "confirm_mcp" if !run.read_only() => {
                         approve_mcp_call(run, &plugins, &value["params"]).await
                     }
-                    "project_file" => project_file(app, run, &value["params"]).await,
+                    "project_file" => project_file(app, run, &value["params"], &stored).await,
+                    "office_read_attachment" if !run.interaction_ended() => {
+                        let params = &value["params"];
+                        match run
+                            .office_files
+                            .iter()
+                            .find(|file| params["attachment_id"] == file.id)
+                            .cloned()
+                        {
+                            Some(file) => {
+                                let params = params.clone();
+                                let mut page =
+                                    tokio::task::spawn_blocking(move || file.read(&params))
+                                        .await
+                                        .map_err(|_| "无法读取办公附件")?;
+                                if let Ok(value) = &mut page {
+                                    if mode == "personal" {
+                                        agent_models::redact(value, key);
+                                    }
+                                }
+                                page
+                            }
+                            None => Err("本轮没有授权读取这个附件，请在当前会话中重新添加".into()),
+                        }
+                    }
                     "tool" => {
                         let outcome = call_tool(
                             app,
@@ -2024,6 +2175,7 @@ async fn execute(
                             &client,
                             &mut session,
                             &catalog,
+                            &mut task_catalog,
                             &value["params"],
                         )
                         .await;
@@ -2102,6 +2254,7 @@ async fn call_tool(
     client: &reqwest::Client,
     session: &mut Tools,
     catalog: &Value,
+    task_catalog: &mut Option<Value>,
     params: &Value,
 ) -> Result<Value, String> {
     let id = params["capability_id"].as_str().ok_or("工具标识无效")?;
@@ -2129,6 +2282,16 @@ async fn call_tool(
     let write = cap["kind"] == "write";
     if write && run.read_only() {
         return Err("当前模式只允许读取学校业务数据".into());
+    }
+    if task_catalog.is_none() {
+        *task_catalog = Some(tools(connection, run, session, client, true).await?);
+    }
+    if !task_catalog
+        .as_ref()
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.contains(cap))
+    {
+        return Err("学校工具权限或参数已变化，请重新发送任务以读取最新目录".into());
     }
     if cap["phase"] == "C" {
         return call_confirmed_tool(app, connection, run, client, session, cap, params).await;

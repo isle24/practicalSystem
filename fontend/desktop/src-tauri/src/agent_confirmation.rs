@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::{collections::HashMap, sync::Mutex};
 use tauri::WebviewWindow;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct View {
     window: WebviewWindow,
     pub closed: CancellationToken,
+    pub office_files: Mutex<HashMap<String, crate::agent_files::ConversationFiles>>,
     pending: Mutex<Option<Pending>>,
 }
 
@@ -144,6 +145,7 @@ impl View {
         Self {
             window,
             closed: CancellationToken::new(),
+            office_files: Mutex::default(),
             pending: Mutex::new(None),
         }
     }

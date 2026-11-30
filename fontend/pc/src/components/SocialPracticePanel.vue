@@ -38,7 +38,8 @@
       <header class="social-panel-head compact">
         <div><h2>社会实践统计</h2><p>按当前账号的数据范围统计计划、项目、参与、材料和归档。</p></div>
         <div class="social-panel-actions">
-          <el-button v-if="can('social_practice:export')" :icon="Download" :loading="state.saving" @click="exportStatistics">导出</el-button>
+          <el-button v-if="can('social_practice:export')" :icon="Download" @click="openCourseExport">导出课程资料</el-button>
+          <el-button v-if="can('social_practice:export')" :loading="state.saving" @click="queueExport({ kind: 'overview', grade_id: state.filters.grade_id, dep_id: state.filters.dep_id })">导出统计汇总</el-button>
           <el-button :icon="RefreshCw" :loading="state.loading" @click="loadStatistics">刷新</el-button>
         </div>
       </header>
@@ -63,6 +64,7 @@
           <p>{{ panelConfig.description }}</p>
         </div>
         <div class="social-panel-actions">
+          <el-button v-if="['participant', 'archive'].includes(panelResource) && can('social_practice:export')" :icon="Download" @click="openCourseExport">导出课程资料</el-button>
           <el-button v-if="panelResource === 'attendance' && isStudent && can('social_practice:attendance:manage')" type="primary" @click="openGpsSignIn()">GPS 签到</el-button>
           <el-button v-if="panelResource === 'plan' && canCreate" :icon="Download" @click="downloadPlanImportTemplate">下载模板</el-button>
           <el-button v-if="panelResource === 'plan' && canCreate" :icon="Upload" @click="openPlanImport">Excel 导入</el-button>
@@ -119,6 +121,20 @@
         @search="loadList(1)"
       />
     </template>
+
+    <OperationDialog :visible="state.dialog.type === 'courseExport'" title="导出社会实践课程资料" :busy="state.saving" @close="closeDialog">
+      <div class="social-practice-form">
+        <label v-for="field in courseFilterFields" :key="field.key">
+          <FormFieldLabel :required="false">{{ field.label }}</FormFieldLabel>
+          <el-select-v2 v-model="courseFilters[field.key]" clearable filterable :options="field.options" placeholder="全部可见范围" @change="normalizeCourseFilters" />
+        </label>
+        <p class="span-2 social-project-note">按学生所属组织筛选。资料包包含统计表、各计划教学大纲、指导教师总结，以及已分配项目学生的报告和已审核成果附件。</p>
+      </div>
+      <template #footer>
+        <el-button :loading="state.saving" @click="queueExport({ kind: 'statistics', ...courseFilters })">导出课程统计表</el-button>
+        <el-button type="primary" :loading="state.saving" @click="queueExport({ kind: 'package', ...courseFilters })">打包下载</el-button>
+      </template>
+    </OperationDialog>
 
     <OperationDialog
       :visible="state.dialog.type === 'form'"
@@ -304,7 +320,7 @@
         <section class="social-detail-grid">
           <article v-for="item in detailFacts" :key="item.label"><span>{{ item.label }}</span><strong>{{ item.value || '-' }}</strong></article>
         </section>
-        <SocialPracticeArchiveEvidence :snapshot="state.detail.snapshot_json" :record-id="state.detail.id" :version="state.detail.version" />
+        <SocialPracticeArchiveEvidence :snapshot="state.detail.snapshot_json" :record-id="state.detail.id" :version="state.detail.version" :busy="state.saving" @export="queueExport" />
         <section v-if="state.detail.description || state.detail.content" class="social-detail-block">
           <strong>内容</strong><p>{{ state.detail.description || state.detail.content }}</p>
         </section>
@@ -483,6 +499,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import SocialPracticeArchiveEvidence from '../../../shared/components/SocialPracticeArchiveEvidence.vue';
+import { courseDocumentAction, courseExportFields, normalizeCourseExportFilters } from '../../../shared/socialPracticeDocuments';
 import { useSocialPracticeStudentOptions } from '../../../shared/useSocialPracticeStudentOptions';
 import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -525,6 +542,7 @@ import {
   fetchSocialPracticeStatistics,
   fetchSocialPracticeTimeline,
   exportSocialPracticeStatistics,
+  exportSocialPracticeDocuments,
   publishSocialPractice,
   previewSocialPracticePlanImport,
   reselectSocialPracticeTeacher,
@@ -702,6 +720,8 @@ const listFilters = computed(() => [
   { key: 'keyword', label: '关键词', type: 'input', placeholder: '名称、学生、教师或内容' },
 ]);
 const tableActions = computed(() => uniqueActions(state.rows.flatMap(rowActions)));
+const courseFilters = reactive({ grade_id: '', dep_id: '', profession_id: '', class_id: '', plan_id: '' });
+const courseFilterFields = computed(() => courseExportFields(state.options, courseFilters));
 const gps = reactive({ project: null, position: null, notice: '', retry: false });
 const pendingMembership = computed(() => isStudent.value && can('social_practice:declare') &&
   state.detail.members?.find(row => row.confirm_status === 'pending' && Number(row.student_id) === Number(state.options.current_student_id)));
@@ -879,17 +899,33 @@ async function loadStatistics() {
   }, () => signature === null || signature === filterKey());
 }
 
-/** 创建社会实践统计导出任务。 */
-async function exportStatistics() {
+async function openCourseExport() {
+  try {
+    if (!await ensureOptions()) return;
+    for (const key of Object.keys(courseFilters)) courseFilters[key] = state.filters[key] || '';
+    normalizeCourseFilters();
+    state.dialog = { type: 'courseExport', title: '导出社会实践课程资料', row: null };
+  } catch (error) { ElMessage.error(error.message); }
+}
+
+function normalizeCourseFilters() {
+  normalizeCourseExportFilters(state.options, courseFilters);
+}
+
+async function queueExport(payload) {
   if (state.saving) return;
+  const context = generation;
+  const current = () => !disposed && context === generation;
   state.saving = true;
   try {
-    await exportSocialPracticeStatistics({ grade_id: state.filters.grade_id, dep_id: state.filters.dep_id });
-    ElMessage.success('导出任务已创建，请到导出任务中心下载');
+    const { task } = await (payload.kind === 'overview' ? exportSocialPracticeStatistics(payload) : exportSocialPracticeDocuments(payload));
+    if (!current()) return;
+    if (state.dialog.type === 'courseExport') state.dialog = { type: '', title: '', row: null };
+    ElMessage.success(`导出任务 #${task.id} 已创建`);
   } catch (error) {
-    ElMessage.error(error.message);
+    if (current()) ElMessage.error(error.message);
   } finally {
-    state.saving = false;
+    if (current()) state.saving = false;
   }
 }
 
@@ -1101,6 +1137,11 @@ async function saveForm(submit) {
 /** 执行列表记录操作。 */
 async function handleRowAction({ action, row }) {
   if (state.saving) return;
+  if (action === 'courseDocument') {
+    const document = courseDocumentAction(actionResource(row), row, props.roleType, can('social_practice:export'));
+    if (document) return queueExport(document.payload);
+    return;
+  }
   readRequest++;
   if (action === 'view') return openDetail(row);
   if (action === 'timeline') return openTimeline(row);
@@ -1510,6 +1551,8 @@ function closeDialog(force = false) {
 function rowActions(row) {
   const resource = actionResource(row);
   const actions = [{ key: 'view', label: '查看', type: 'primary' }];
+  const document = courseDocumentAction(resource, row, props.roleType, can('social_practice:export'));
+  if (document) actions.push({ key: 'courseDocument', label: document.label, type: 'primary' });
   if (resource === 'project' && isStudent.value && can('social_practice:attendance:manage')) actions.push({ key: 'gpsSign', label: 'GPS 签到', type: 'primary' });
   if (workflowResources.includes(resource) || resource === 'attendance' || resource === 'archive') actions.push({ key: 'timeline', label: '记录', type: 'primary' });
   if ((['draft', 'modify'].includes(row.status) || resource === 'project') && canEditResource(resource, row)) {
@@ -1771,7 +1814,7 @@ function emptyOptions() {
 /** 去重列表动作配置。 */
 function uniqueActions(actions) {
   const map = new Map();
-  actions.forEach(action => map.set(action.key, { key: action.key, label: action.label, theme: action.type === 'danger' ? 'danger' : action.type === 'warning' ? 'warning' : '' }));
+  actions.forEach(action => map.set(action.key, { key: action.key, label: action.label, theme: action.type === 'danger' ? 'danger' : action.type === 'warning' ? 'warning' : '', disabled: row => !rowActions(row).some(item => item.key === action.key) }));
   return [...map.values()];
 }
 
@@ -1823,7 +1866,7 @@ function defaultScoreRules() { return [{ practice_mode: 'centralized', item_code
 .social-flow-band header { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
 .social-flow-band > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .social-flow-band > div span { flex: 1 1 120px; min-height: 42px; display: grid; place-items: center; border: 1px solid var(--primary-border); border-radius: 7px; color: var(--primary-ink); background: var(--primary-soft); font-size: 13px; }
-.social-practice-panel :deep(.data-list-panel) { flex: 1; min-height: 0; }
+.social-practice-panel :deep(.data-list-panel) { flex: 1; min-height: min-content; grid-template-rows: auto minmax(140px, 1fr) auto; }
 .social-plan-import { display: grid; gap: 14px; padding: 18px 20px; }.social-import-upload { position: relative; min-height: 76px; display: grid; place-items: center; border: 1px dashed var(--primary); border-radius: 6px; color: var(--primary-ink, var(--primary)); background: color-mix(in srgb, var(--primary) 5%, var(--surface)); cursor: pointer; }.social-import-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }.social-import-upload span { display: flex; align-items: center; gap: 8px; }.social-import-summary { display: flex; align-items: center; gap: 18px; color: var(--muted); font-size: 13px; }
 .social-stat-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0 2px; }.social-stat-filters .el-select { width: 190px; }.social-stat-summary { margin-top: 4px; }.social-stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-height: 0; overflow: auto; }.social-stat-card { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }.social-stat-card-wide { grid-column: 1 / -1; }.social-stat-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }.social-stat-card header small { color: var(--muted); }
 .social-practice-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 18px 20px; overflow: auto; }

@@ -132,7 +132,6 @@
   .operation-dialog, .data-list-action-drawer, .el-dialog, .el-drawer, .el-message-box,
   .app-dialog-popup, .app-sheet-popup, .van-dialog, .van-action-sheet, .file-preview,
   .profile-menu-panel, .demo-popover, .desktop-lock-card, .desktop-lock-recovery,
-  .agent-shell :where(dialog),
   .password-recovery-mask > :where(.password-recovery), .wechat-binding-gate > :where(section)
 ) {
   background: var(--skin-pane);
@@ -155,13 +154,12 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) .agent-shell dialog::backdrop { background: var(--skin-overlay, #101b335e); }
 
 :root[data-ui-style="ivory_editorial"] :is(
   .login-panel h1, .login-panel header strong, .h5-login h1, .connection-heading h1,
   .window-name, .mobile-page-title, .sidebar-heading h2, .operation-dialog > header strong,
   .app-dialog > header strong, .app-sheet > header strong, .el-dialog__title,
-  .el-message-box__title, .file-preview > header strong, .agent-shell .dialog-heading h2
+  .el-message-box__title, .file-preview > header strong
 ) { font-family: var(--skin-heading-font); }
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.desktop-window.maximized, .operation-dialog.is-maximized, .el-dialog.is-fullscreen) {

@@ -15,8 +15,9 @@ const selectedAccount = ref(null);
 const busy = ref(false);
 const message = ref('');
 const now = ref(Date.now());
+const pollingStates = ['pending', 'authorizing', 'verifying', 'registering', 'awaiting_return'];
 const seconds = computed(() => session.value ? Math.max(0, Math.ceil((session.value.expiresAt - now.value) / 1000)) : 0);
-const active = computed(() => ['pending', 'authorizing', 'verifying', 'awaiting_return', 'ready'].includes(session.value?.state));
+const active = computed(() => pollingStates.includes(session.value?.state) || session.value?.state === 'ready');
 let generation = 0;
 let disposed = false;
 let pollTimer;
@@ -46,14 +47,15 @@ function finished(state, text) {
   remember('');
 }
 async function cancelSession(id) {
-  if (id) await props.request('/auth/iam/cancel', { method: 'POST', body: JSON.stringify({ session_id: id }), refreshOnUnauthorized: false, keepalive: true, timeoutMs: 5000 }).catch(() => {});
+  if (id) return props.request('/auth/iam/cancel', { method: 'POST', body: JSON.stringify({ session_id: id }), refreshOnUnauthorized: false, keepalive: true, timeoutMs: 5000 }).catch(() => null);
 }
 async function cancel() {
   if (busy.value) return;
-  generation++;
+  const version = ++generation;
   const id = session.value?.session_id;
-  finished('cancelled', '已取消认证，可重新开始。');
-  await cancelSession(id);
+  finished('cancelled', '已退出本次登录。');
+  const result = await cancelSession(id);
+  if (version === generation && result?.registration_submitted) message.value = '已取消本次登录。开户已提交，可重新登录查看结果。';
 }
 async function openAuthorization() {
   if (!session.value?.authorization_url || busy.value) return;
@@ -68,7 +70,7 @@ async function create() {
   const popup = props.client === 'WEB' && !window.__PRACTICAL_DESKTOP__ ? window.open('about:blank', '_blank') : null;
   if (popup) popup.opener = null;
   const version = ++generation;
-  const previous = session.value;
+  const previousId = active.value ? session.value.session_id : '';
   stop();
   session.value = null;
   accounts.value = [];
@@ -77,7 +79,7 @@ async function create() {
   busy.value = true;
   let id = '';
   try {
-    if (previous && ['pending', 'authorizing', 'verifying', 'awaiting_return', 'ready'].includes(previous.state)) await cancelSession(previous.session_id);
+    if (previousId) await cancelSession(previousId);
     if (disposed || version !== generation) { popup?.close(); return; }
     const pending = new AbortController();
     controller = pending;
@@ -111,22 +113,24 @@ async function poll(version = generation) {
   controller = pending;
   try {
     const result = await props.request(`/auth/iam/status?session_id=${encodeURIComponent(current.session_id)}`, { refreshOnUnauthorized: false, signal: pending.signal });
-    if (disposed || version !== generation || current !== session.value) return;
+    if (pending.signal.aborted || disposed || version !== generation || current !== session.value) return;
     current.expiresAt = Date.now() + result.expires_in * 1000;
-    current.state = result.state;
+    current.state = result.state === 'verifying' && result.phase === 'register' ? 'registering' : result.state;
     message.value = result.message || '';
     now.value = Date.now();
     if (result.state === 'ready') {
       accounts.value = result.accounts || [];
       selectedAccount.value = null;
-    } else if (!['pending', 'authorizing', 'verifying', 'awaiting_return'].includes(result.state)) {
+    } else if (!pollingStates.includes(result.state)) {
       finished(result.state, result.message || '本次认证已结束，请重新认证。');
     }
   } catch (error) {
     if (!disposed && version === generation && error.name !== 'AbortError') message.value = error.message || '读取认证状态失败，请刷新状态。';
   } finally {
-    if (controller === pending) controller = null;
-    if (!disposed && version === generation && ['pending', 'authorizing', 'verifying', 'awaiting_return'].includes(session.value?.state)) pollTimer = setTimeout(() => poll(version), 2000);
+    if (controller === pending) {
+      controller = null;
+      if (!disposed && version === generation && pollingStates.includes(session.value?.state)) pollTimer = setTimeout(() => poll(version), 2000);
+    }
   }
 }
 async function login() {
@@ -182,8 +186,9 @@ defineExpose({
 
 <template>
   <section class="iam-login" :aria-label="`${displayName}登录`" :aria-busy="busy">
-    <h2>{{ session?.state === 'ready' ? '学校身份已确认' : displayName }}</h2>
-    <p v-if="!session || !active">使用已开通的本校学号或工号账号登录。</p>
+    <h2>{{ ['registering', 'ready'].includes(session?.state) ? '学校身份已确认' : displayName }}</h2>
+    <p v-if="!session || !active">使用本校学号或工号登录，开通账号时将核对教务档案。</p>
+    <p v-else-if="session.state === 'registering'" role="status">{{ message || '账号自动注册中...' }}</p>
     <p v-else-if="session.state === 'awaiting_return'" role="status">学校认证已完成，正在返回本机客户端。</p>
     <p v-else-if="session.state !== 'ready'" role="status">{{ ['authorizing', 'verifying'].includes(session.state) ? '正在核对学校身份，请稍候。' : '请在学校认证页面完成授权，然后返回此处。' }}</p>
     <p v-if="active" class="iam-meta">本次认证剩余 {{ seconds }} 秒</p>
@@ -195,7 +200,7 @@ defineExpose({
       </label>
       <button type="button" class="iam-primary" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
-    <p v-if="message" class="iam-message" :class="{ 'is-error': ['failed', 'expired'].includes(session?.state) }" role="status">{{ message }}</p>
+    <p v-if="message && session?.state !== 'registering'" class="iam-message" :class="{ 'is-error': ['failed', 'expired'].includes(session?.state) }" role="status">{{ message }}</p>
     <div class="iam-actions">
       <template v-if="active">
         <button v-if="session.authorization_url && session.state === 'pending'" type="button" :disabled="busy" @click="openAuthorization">打开学校认证</button>

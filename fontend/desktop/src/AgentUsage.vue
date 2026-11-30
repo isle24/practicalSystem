@@ -1,24 +1,17 @@
 <template>
   <details class="agent-usage" @keydown.esc.stop="closeDetails" @focusout="closeWhenFocusLeaves">
     <summary title="展开 Token 用量详情">
-      <span v-if="turn?.calls" class="usage-item">
-        <Gauge :size="14" aria-hidden="true" />
-        <span title="本次运行中已收到响应的模型请求">{{ format(turn.calls) }} 次模型</span>
-        <span v-if="Number.isSafeInteger(turn.tool_calls)" class="usage-extra">{{ format(turn.tool_calls) }} 次工具</span>
-        <span v-if="outputRate !== null" class="usage-extra" title="本次运行的平均输出速率，含模型请求往返耗时">{{ rate.format(outputRate) }} Token/s</span>
-      </span>
-      <span class="usage-item">
-        <Database :size="14" aria-hidden="true" />
-        <span>{{ totalLabel }}</span>
-        <span v-if="cacheRate !== null" class="usage-extra" title="本次运行中模型报告的输入 Token 缓存命中率">缓存命中 {{ rate.format(cacheRate) }}%</span>
-      </span>
-      <span v-if="context" class="usage-item" :title="context">
-        <ChartPie :size="14" aria-hidden="true" />
-        <span>上下文 {{ contextPercent ?? context }}</span>
-      </span>
+      <Gauge :size="14" aria-hidden="true" />
+      <span>{{ contextPercent ? '上下文 ' + contextPercent : totalLabel }}</span>
       <ChevronUp :size="13" class="usage-chevron" aria-hidden="true" />
     </summary>
     <div v-if="turn || totals" class="usage-details">
+      <p v-if="turn?.calls" class="usage-metrics">
+        <span>{{ format(turn.calls) }} 次模型请求</span>
+        <span v-if="Number.isSafeInteger(turn.tool_calls)">{{ format(turn.tool_calls) }} 次工具调用</span>
+        <span v-if="outputRate !== null">{{ rate.format(outputRate) }} Token/s</span>
+        <span v-if="cacheRate !== null">缓存命中 {{ rate.format(cacheRate) }}%</span>
+      </p>
       <table>
         <thead><tr><th>统计范围</th><th>输入</th><th>输出</th><th>合计</th></tr></thead>
         <tbody>
@@ -44,7 +37,7 @@
 </template>
 <script setup>
 import { computed } from 'vue';
-import { ChartPie, ChevronUp, Database, Gauge } from '@lucide/vue';
+import { ChevronUp, Gauge } from '@lucide/vue';
 const props = defineProps({ turn: Object, totals: Object, running: Boolean });
 const fields = ['input', 'output', 'total'];
 const number = new Intl.NumberFormat('zh-CN');
@@ -97,29 +90,27 @@ function closeWhenFocusLeaves(event) {
 }
 </script>
 <style scoped>
-.agent-usage { min-width: 0; flex: 1; position: relative; color: var(--muted); font-size: 11px; }
+.agent-usage { min-width: 0; margin-left: auto; position: relative; color: var(--muted); font-size: 11px; }
 .agent-usage summary {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 5px clamp(8px, 1.2vw, 18px);
+  gap: 5px;
   color: inherit;
   cursor: pointer;
   list-style: none;
-  min-height: 23px;
+  min-height: 30px;
   font-variant-numeric: tabular-nums;
 }
 .agent-usage summary::-webkit-details-marker { display: none; }
-.usage-item, .usage-extra { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.usage-extra::before { content: '·'; margin-right: 2px; }
-.usage-item svg, .usage-chevron { flex: none; }
+.usage-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.agent-usage summary svg { flex: none; }
 .agent-usage[open] .usage-chevron { transform: rotate(180deg); }
 .usage-details {
   position: absolute;
   z-index: 4;
   right: 0;
   bottom: calc(100% + 8px);
-  width: min(420px, 100%);
+  width: min(390px, calc(100vw - 40px));
   display: grid;
   gap: 7px;
   max-height: 180px;

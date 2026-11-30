@@ -2551,6 +2551,8 @@
                                 {{ row.operation || row.action || row.path || '-' }}
                               </template>
                             </el-table-column>
+                            <el-table-column label="登录方式 / 结果" width="155" :formatter="logLoginText" />
+                            <el-table-column label="终端" width="165" :formatter="row => row.terminal || '—'" />
                             <el-table-column prop="ip" label="IP" width="130" />
                             <el-table-column label="内容" min-width="240">
                               <template #default="{ row }">
@@ -2876,7 +2878,13 @@
                 </div>
 
                 <div v-else-if="win.module.id === 'exportTask'" class="module-content-panel">
-                  <ExportTaskCenter />
+                  <ExportTaskCenter
+                    :key="downloadTaskScope"
+                    :target="win.exportTarget?.scope === downloadTaskScope ? win.exportTarget : null"
+                    :account-id="businessAccountId"
+                    :can-create="!schoolDemo.selection && hasPermission('export:view') && (hasPermission('export:create') || isAdminRole)"
+                    :can-retry="!schoolDemo.selection && hasPermission('export:view') && (hasPermission('export:retry') || ['super_admin', 'school_admin'].includes(currentRoleType))"
+                  />
                 </div>
 
                 <PluginPanel v-else-if="win.module.id === 'pluginCenter'" :can-manage="isSchoolConfigRole()" />
@@ -3759,7 +3767,7 @@
 
                 <div v-else-if="win.module.id === 'log'" class="admin-panel log-panel">
                   <FilterToolbar class="admin-toolbar log-toolbar" :values="logState.filters">
-                    <el-input v-model="logState.filters.keyword" clearable placeholder="关键词、账号、姓名、IP" @keyup.enter="loadLogs(1)" />
+                    <el-input v-model="logState.filters.keyword" clearable placeholder="账号、姓名、登录方式、终端等" @keyup.enter="loadLogs(1)" />
                     <el-input v-model="logState.filters.action" clearable placeholder="动作" @keyup.enter="loadLogs(1)" />
                     <el-input v-model="logState.filters.ip" clearable placeholder="IP" @keyup.enter="loadLogs(1)" />
                     <div class="date-range-filter">
@@ -3799,6 +3807,8 @@
                         </span>
                       </template>
                     </el-table-column>
+                    <el-table-column label="登录方式 / 结果" width="155" :formatter="logLoginText" />
+                    <el-table-column label="终端" width="165" :formatter="row => row.terminal || '—'" />
                     <el-table-column label="HTTP" width="96">
                       <template #default="{ row }">
                         <el-tag :type="logStatusTagType(row.status_code)">
@@ -3808,7 +3818,7 @@
                     </el-table-column>
                     <el-table-column label="业务码" width="96">
                       <template #default="{ row }">
-                        <el-tag :type="Number(row.response_code) === 0 ? 'success' : 'warning'">
+                        <el-tag :type="row.response_code == null ? 'info' : Number(row.response_code) === 0 ? 'success' : 'warning'">
                           {{ row.response_code ?? '-' }}
                         </el-tag>
                       </template>
@@ -3821,8 +3831,8 @@
                     <el-table-column prop="ip" label="IP" width="140" />
                     <el-table-column label="响应消息" min-width="220">
                       <template #default="{ row }">
-                        <span class="log-payload" :title="row.response_message || row.error || '-'">
-                          {{ row.response_message || row.error || '-' }}
+                        <span class="log-payload" :title="row.payload?.login_failure_reason || row.response_message || row.error || '-'">
+                          {{ row.payload?.login_failure_reason || row.response_message || row.error || '-' }}
                         </span>
                       </template>
                     </el-table-column>
@@ -3954,6 +3964,7 @@
                       </section>
                     </div>
                     <section class="stat-detail-panel">
+                      <el-button v-if="!isPracticeScoreSheetReport()" size="small" :icon="Download" :loading="statState.loading" @click="exportStatReport">导出统计表</el-button>
                       <section v-if="isPracticeScoreSheetReport()" class="course-score-sheet" v-loading="statState.loading">
                         <header>
                           <div class="course-score-heading">
@@ -4160,6 +4171,14 @@
       </DesktopWindow>
       </TransitionGroup>
     </section>
+
+    <DesktopDownloadTaskStrip
+      v-if="downloadTaskScope"
+      :key="downloadTaskScope"
+      :scope-key="downloadTaskScope"
+      :suspended="workspaceFrozen || desktopIsLocked || desktopLauncherState.visible"
+      @open-center="openDownloadCenter"
+    />
 
     <div
       v-if="desktopContextMenu.visible"
@@ -4549,6 +4568,7 @@ import AccountImportDialog from './components/AccountImportDialog.vue';
 import ProfessionImportDialog from './components/ProfessionImportDialog.vue';
 import EnterpriseEvaluationPanel from './components/EnterpriseEvaluationPanel.vue';
 import ExportTaskCenter from './components/ExportTaskCenter.vue';
+import DesktopDownloadTaskStrip from './components/DesktopDownloadTaskStrip.vue';
 import IconUpload from './components/IconUpload.vue';
 import InternshipArchiveDetail from './components/InternshipArchiveDetail.vue';
 import InternshipArchiveRequirementDialog from './components/InternshipArchiveRequirementDialog.vue';
@@ -4619,6 +4639,8 @@ import {
   fetchInternshipSignIns,
   fetchInternshipStats,
   exportPracticeScoreSheet,
+  exportInternshipStatistics,
+  exportPracticeSchedules,
   fetchInternshipSyllabusGuides,
   fetchInternshipImplementationSheets,
   fetchInternshipImplementationDetail,
@@ -6083,6 +6105,16 @@ const workspaceFrozen = ref(false);
 let activeWorkspaceTransition = null;
 const workspaceIdentityKey = computed(() => JSON.stringify([publicSchoolOrigin, permissionState.context.school_database_id, permissionState.context.school_id, permissionState.context.user_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type]));
 const workspaceContextKey = computed(() => JSON.stringify([workspaceSourceEpoch.value, workspaceIdentityKey.value]));
+const downloadTaskScope = computed(() => permissionState.context.account_id && !schoolDemo.error
+  ? JSON.stringify([workspaceContextKey.value, schoolDemo.subject?.id, schoolDemo.subject?.role_id])
+  : '');
+let downloadTargetSequence = 0;
+function openDownloadCenter({ id = null, action = 'list' } = {}) {
+  if (!downloadTaskScope.value || desktopIsLocked.value || workspaceFrozen.value) return;
+  openModule(modules.find(item => item.id === 'exportTask'), { skipOpenPreference: true });
+  const win = openWindows.find(item => item.module.id === 'exportTask');
+  if (win) win.exportTarget = { id, action, nonce: ++downloadTargetSequence, scope: downloadTaskScope.value };
+}
 const startupState = reactive({ loading: true, error: '' });
 const cliEntryParams = new URLSearchParams(window.location.search);
 const cliUserCode = cliEntryParams.get('cli_authorize')?.trim() || '';
@@ -6433,7 +6465,7 @@ function canShowModule(module) {
   if (module.id === 'profile') {
     return isLoggedIn.value;
   }
-  if (['pluginCenter', 'favorite', 'notebook', 'releaseNotes'].includes(module.id)) {
+  if (['pluginCenter', 'favorite', 'notebook', 'releaseNotes', 'exportTask'].includes(module.id)) {
     return isLoggedIn.value;
   }
   if (module.id === 'config') {
@@ -8863,7 +8895,7 @@ async function submitOwnPassword() {
 
 function openDesktopContextMenu(event) {
   const target = event.target instanceof Element ? event.target : event.target?.parentElement;
-  if (!isLoggedIn.value || target?.closest('.desktop-window, .topbar, .taskbar, .login-layer, .desktop-context-menu')) {
+  if (!isLoggedIn.value || target?.closest('.desktop-window, .desktop-task-strip, .topbar, .taskbar, .login-layer, .desktop-context-menu')) {
     return;
   }
   const shortcut = target?.closest('[data-shortcut-id]');
@@ -11049,16 +11081,41 @@ function openLogDetail(row) {
   logDetailState.visible = true;
 }
 
+function logLoginText(row) {
+  return [row.login_method, row.login_result].filter(Boolean).join(' / ') || '—';
+}
+
 function logDetailText(row) {
+  const payload = row.payload ?? {};
+  const creationSource = { iam: '统一认证首次登录', education_sync_manual: '手动教务同步', education_sync_scheduled: '定时教务同步' }[payload.trigger_source];
+  const previousSession = row.login_method && row.login_method !== '管理员一键';
   return JSON.stringify({
     操作: row.operation || row.action || null,
+    账号: row.login_name || null,
+    账号ID: row.account_id,
+    ...(creationSource ? {
+      开户来源: creationSource,
+      档案类型: payload.resource === 'teacher' ? '教师' : '学生',
+      档案ID: payload.profile_id,
+      ...(payload.job_id ? { 教务同步任务ID: payload.job_id } : {}),
+      ...(payload.actor_account_id ? { 执行人账号ID: payload.actor_account_id } : {}),
+    } : {}),
+    ...(row.login_method && row.actor_account_id ? { 请求发起人账号ID: row.actor_account_id } : {}),
+    ...(payload.impersonator_account_id ? { [previousSession ? '原会话代登授权人账号ID' : '代登授权人账号ID']: payload.impersonator_account_id } : {}),
+    ...(payload.impersonated_account_id ? { [previousSession ? '原会话代登目标账号ID' : '代登目标账号ID']: payload.impersonated_account_id } : {}),
+    ...(payload.iam_flow_id ? { 认证流水号: payload.iam_flow_id } : {}),
+    ...(payload.iam_failure_stage ? { 认证失败环节: payload.iam_failure_stage } : {}),
+    登录方式: row.login_method || '—',
+    登录结果: row.login_result || '—',
+    ...(row.payload?.login_failure_reason ? { 登录失败原因: row.payload.login_failure_reason } : {}),
+    终端: row.terminal || '—',
     接口: `${row.method || ''} ${row.path || ''}`.trim(),
     HTTP状态: row.status_code,
     业务码: row.response_code,
     响应消息: row.response_message,
     错误: row.error,
     IP: row.ip,
-    设备: row.payload?.user_agent || null,
+    '请求 User-Agent': row.payload?.user_agent || null,
     请求参数: row.payload?.query || null,
     请求内容: row.payload?.input || null,
   }, null, 2);
@@ -12993,11 +13050,8 @@ async function exportPracticeScheduleList(module) {
   try {
     const moduleType = practiceRequestModuleType(module, state.filters.schedules.module_type);
     const query = practiceQueryParams(module, 'schedules', 1);
-    const rows = await collectPagedRows(
-      params => fetchPracticeList(moduleType, params),
-      query,
-    );
-    exportRowsToCsv('实验实训课表', practiceListConfig(module, 'schedules').columns, rows);
+    await exportPracticeSchedules(moduleType, query);
+    ElMessage.success('课表导出任务已创建');
   } catch (error) {
     state.message = error.message;
   } finally {
@@ -14351,26 +14405,14 @@ async function exportStatReport() {
   }
   statState.loading = true;
   statState.message = '';
-  let rows = [];
   try {
-    rows = await collectPagedRows(fetchInternshipStats, {
-      report: statState.report,
-      ...statState.filters,
-    });
+    await exportInternshipStatistics({ report: statState.report, ...statState.filters });
+    ElMessage.success('统计报表导出任务已创建');
   } catch (error) {
     statState.message = error.message;
   } finally {
     statState.loading = false;
   }
-  if (!rows.length) {
-    return;
-  }
-  const columns = currentStatColumns.value.map(column => ({
-    ...column,
-    prop: column.key,
-    formatter: row => (column.type === 'status' ? statusText(row[column.key]) : statCellText(row[column.key])),
-  }));
-  exportRowsToCsv(currentStatReport.value.name, columns, rows);
 }
 
 async function collectPagedRows(fetcher, params = {}) {
@@ -14390,52 +14432,6 @@ async function collectPagedRows(fetcher, params = {}) {
   } while (rows.length < total && page <= 200);
 
   return rows;
-}
-
-function exportRowsToCsv(filename, columns, rows) {
-  const exportColumns = (columns || []).filter(column => column.label && (column.prop || column.key));
-  if (!exportColumns.length || !rows.length) {
-    return;
-  }
-  const lines = [
-    exportColumns.map(column => csvCell(column.label)).join(','),
-    ...rows.map(row => exportColumns.map(column => csvCell(exportCellValue(column, row))).join(',')),
-  ];
-  const name = `${safeFilename(filename)}_${dateStamp()}.csv`;
-  downloadTextFile(name, `\uFEFF${lines.join('\n')}`, 'text/csv;charset=utf-8');
-}
-
-function exportCellValue(column, row) {
-  if (typeof column.formatter === 'function') {
-    return column.formatter(row);
-  }
-  const key = column.prop || column.key;
-  return statCellText(row[key]);
-}
-
-function csvCell(value) {
-  const text = String(value ?? '').replace(/"/g, '""');
-  return `"${text}"`;
-}
-
-function safeFilename(value) {
-  return String(value || '导出数据').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
-}
-
-function dateStamp() {
-  const now = new Date();
-  const pad = value => String(value).padStart(2, '0');
-  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
-}
-
-function downloadTextFile(filename, content, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function semesterOptions() {

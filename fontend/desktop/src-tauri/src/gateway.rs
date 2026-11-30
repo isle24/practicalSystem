@@ -1211,6 +1211,7 @@ pub async fn agent_request(
                 | "probe-mcp"
                 | "clear"
                 | "open-external"
+                | "copy-reply"
                 | "copy-operation"
         ) {
             local_account_operation(&state, &cancel).await

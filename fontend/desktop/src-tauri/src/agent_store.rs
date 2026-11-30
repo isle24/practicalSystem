@@ -288,7 +288,7 @@ fn workspace_content(value: &Value, legacy: bool) -> Result<(), String> {
             let id = item["id"].as_str().ok_or("本机工作区项目 ID 无效")?;
             if !item.is_object()
                 || (uuid::Uuid::parse_str(id).is_err()
-                    && !(section == "plugins" && id == "builtin-practical-system"))
+                    && !(section == "plugins" && crate::agent_workspace::is_builtin_skill(id)))
                 || !ids.insert(id)
             {
                 return Err("本机工作区项目 ID 无效或重复".into());
@@ -364,6 +364,7 @@ fn import_account(
             candidate["active_conversation_id"] = legacy["active_conversation_id"].clone();
         }
     }
+    let mut candidate = crate::agent_workspace::normalize(scope, candidate);
     candidate[IMPORTED_SCOPES]
         .as_array_mut()
         .ok_or("本机工作区迁移记录无效")?

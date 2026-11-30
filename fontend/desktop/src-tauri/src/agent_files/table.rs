@@ -10,29 +10,127 @@ const SHEETS: usize = 6;
 const ROWS: usize = 40;
 const COLUMNS: usize = 16;
 const CELL_BYTES: usize = 240;
-const FOOTER_BYTES: usize = 180;
+const FOOTER_BYTES: usize = 200;
 const EXPANDED_BYTES: u64 = 32 * 1024 * 1024;
-const LIMITS: &str = "每张表最多读取 40 行、前 16 列，每个单元格最多 240 字节。";
+const LIMITS: &str = "每张表每页最多读取 40 行、16 列，每个单元格最多 240 字节。";
+
+#[derive(Clone, Copy)]
+pub(super) enum Columns {
+    Window(usize),
+    Summary(usize),
+}
+
+impl Columns {
+    pub(super) fn from_params(params: &Value) -> Result<Self, String> {
+        match (params.get("column_offset"), params.get("summarize_column")) {
+            (None, None) => Ok(Self::Window(0)),
+            (Some(_), Some(_)) => Err("column_offset 和 summarize_column 只能指定一项".into()),
+            (Some(value), None) => value
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .map(Self::Window)
+                .ok_or_else(|| "列偏移量须为非负整数".into()),
+            (None, Some(value)) => {
+                let invalid = "汇总列须为 A 到 XFD 之间的 Excel 列字母";
+                let label = value
+                    .as_str()
+                    .filter(|s| {
+                        (1..=3).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphabetic())
+                    })
+                    .ok_or(invalid)?;
+                let number = label.bytes().fold(0usize, |n, c| {
+                    n * 26 + usize::from(c.to_ascii_uppercase() - b'A' + 1)
+                });
+                if number > 16384 {
+                    return Err(invalid.into());
+                }
+                Ok(Self::Summary(number - 1))
+            }
+        }
+    }
+}
+
+fn column_name(mut index: usize) -> String {
+    let mut letters = Vec::new();
+    loop {
+        letters.push(char::from(b'A' + (index % 26) as u8));
+        if index < 26 {
+            break;
+        }
+        index = index / 26 - 1;
+    }
+    letters.into_iter().rev().collect()
+}
+
+#[derive(Default)]
+struct Summary {
+    count: usize,
+    skipped: usize,
+    sum: f64,
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+impl Summary {
+    fn add(&mut self, value: Option<f64>) {
+        let Some(value) = value.filter(|v| v.is_finite()) else {
+            self.skipped += 1;
+            return;
+        };
+        self.count += 1;
+        self.sum += value;
+        self.min = Some(self.min.map_or(value, |n| n.min(value)));
+        self.max = Some(self.max.map_or(value, |n| n.max(value)));
+    }
+
+    fn result(
+        &self,
+        name: &str,
+        sheet: Option<&str>,
+        offset: usize,
+        column: usize,
+    ) -> Result<Value, String> {
+        if !self.sum.is_finite() {
+            return Err("该列数值的合计超出可表示范围".into());
+        }
+        let label = column_name(column);
+        let average = (self.count > 0).then(|| self.sum / self.count as f64);
+        let display = |n: Option<f64>| n.map_or_else(|| "无".into(), |v| v.to_string());
+        let text = format!(
+            "{label} 列从第 {} 行至末行，共 {} 个数值，跳过 {} 个非空非数值单元格。\n合计 {}，平均值 {}，最小值 {}，最大值 {}。",
+            offset.saturating_add(1), self.count, self.skipped, self.sum, display(average), display(self.min), display(self.max)
+        );
+        Ok(json!({
+            "name": name, "kind": "table", "text": text, "truncated": false, "next_offset": null, "next_column_offset": null,
+            "summary": {"sheet": sheet, "column": label, "offset": offset, "count": self.count, "sum": self.sum, "average": average,
+                "min": self.min, "max": self.max, "skipped_non_numeric": self.skipped}
+        }))
+    }
+}
 
 struct Page {
     text: String,
     offset: usize,
+    column_offset: usize,
     bytes: usize,
     last_row: Option<usize>,
     row_start: usize,
     next: Option<usize>,
+    next_column: Option<usize>,
     truncated: bool,
 }
 
 impl Page {
-    fn new(offset: usize, bytes: usize) -> Self {
+    fn new(offset: usize, column_offset: usize, bytes: usize) -> Self {
         Self {
             text: String::new(),
             offset,
+            column_offset,
             bytes,
             last_row: None,
             row_start: 0,
             next: None,
+            next_column: None,
             truncated: false,
         }
     }
@@ -46,11 +144,12 @@ impl Page {
             self.next = Some(row);
             return false;
         }
-        if value.is_empty() {
+        if value.is_empty() || column < self.column_offset {
             return true;
         }
-        if column >= COLUMNS {
+        if column - self.column_offset >= COLUMNS {
             self.truncated = true;
+            self.next_column = Some(self.column_offset + COLUMNS);
             return true;
         }
         let clipped = prefix(value, CELL_BYTES);
@@ -60,7 +159,7 @@ impl Page {
         } else {
             ""
         };
-        let label = char::from(b'A' + column as u8);
+        let label = column_name(column);
         let cell = format!("{label}{}={}{}", row + 1, json!(clipped), suffix);
         let same_row = self.last_row == Some(row);
         if self.text.len() + cell.len() + 2 > self.bytes {
@@ -91,30 +190,56 @@ impl Page {
         if self.truncated {
             output.push_str("\n这张表的预览已截断。");
         }
+        if multiple_sheets && (self.next.is_some() || self.next_column.is_some()) {
+            output.push_str(" 续读时请指定此工作表 sheet。");
+        }
         if let Some(next) = self.next {
-            if multiple_sheets {
-                output.push_str(&format!(" 继续读取请指定此工作表 sheet 和 offset={next}。"));
-            } else {
-                output.push_str(&format!(" 继续读取可指定 offset={next}。"));
-            }
+            output.push_str(&format!(" 下一页行偏移 offset={next}。"));
+        }
+        if let Some(next) = self.next_column {
+            output.push_str(&format!(" 右侧列偏移 column_offset={next}。"));
         }
         output.push('\n');
     }
 }
 
-pub(super) fn csv(name: &str, bytes: &[u8], delimiter: u8, offset: usize) -> Result<Value, String> {
+pub(super) fn csv(
+    name: &str,
+    bytes: &[u8],
+    delimiter: u8,
+    offset: usize,
+    columns: Columns,
+) -> Result<Value, String> {
     let decoded = decode_text(bytes)?;
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delimiter)
         .has_headers(false)
         .flexible(true)
         .from_reader(decoded.as_bytes());
+    let column_offset = match columns {
+        Columns::Window(start) => start,
+        Columns::Summary(column) => {
+            let mut summary = Summary::default();
+            for record in reader.records().skip(offset) {
+                let record = record.map_err(|_| "CSV / TSV 表格格式无效")?;
+                if let Some(value) = record.get(column).map(str::trim).filter(|s| !s.is_empty()) {
+                    summary.add(value.parse().ok());
+                }
+            }
+            return summary.result(name, None, offset, column);
+        }
+    };
     let mut text = format!(
-        "表格：{}\n{LIMITS}\n从第 {} 行读取。",
+        "表格：{}\n{LIMITS}\n从第 {} 行、{} 列读取。",
         json!(name),
-        offset.saturating_add(1)
+        offset.saturating_add(1),
+        column_name(column_offset)
     );
-    let mut page = Page::new(offset, TEXT_BYTES - text.len() - FOOTER_BYTES);
+    let mut page = Page::new(
+        offset,
+        column_offset,
+        TEXT_BYTES - text.len() - FOOTER_BYTES,
+    );
     'records: for (row, record) in reader.records().enumerate() {
         let record = record.map_err(|_| "CSV / TSV 表格格式无效")?;
         if row < offset {
@@ -126,9 +251,11 @@ pub(super) fn csv(name: &str, bytes: &[u8], delimiter: u8, offset: usize) -> Res
             }
         }
     }
-    let (truncated, next) = (page.truncated, page.next);
+    let (truncated, next, next_column) = (page.truncated, page.next, page.next_column);
     page.render(&mut text, false);
-    Ok(json!({"name":name,"kind":"table","text":text,"truncated":truncated,"next_offset":next}))
+    Ok(
+        json!({"name":name,"kind":"table","text":text,"truncated":truncated,"next_offset":next,"next_column_offset":next_column}),
+    )
 }
 
 fn check_workbook(bytes: &[u8]) -> Result<(), String> {
@@ -212,6 +339,7 @@ pub(super) fn xlsx(
     bytes: &[u8],
     offset: usize,
     selected: Option<&str>,
+    columns: Columns,
 ) -> Result<Value, String> {
     check_workbook(bytes)?;
     let mut workbook = Xlsx::new(Cursor::new(bytes)).map_err(|_| "无法读取 XLSX 工作簿")?;
@@ -228,10 +356,41 @@ pub(super) fn xlsx(
             .ok_or("工作表名称不存在")?],
         None => names.iter().take(SHEETS).collect(),
     };
+    let column_offset = match columns {
+        Columns::Window(start) => start,
+        Columns::Summary(column) => {
+            let [sheet] = shown.as_slice() else {
+                return Err("整列汇总需要唯一工作表，请先读取表名并指定 sheet".into());
+            };
+            let mut cells = workbook
+                .worksheet_cells_reader(sheet)
+                .map_err(|_| "无法读取工作表")?;
+            let mut summary = Summary::default();
+            while let Some(cell) = cells
+                .next_cell_with_formula_metadata()
+                .map_err(|_| "无法解析工作表单元格")?
+            {
+                if (cell.pos.0 as usize) < offset || cell.pos.1 as usize != column {
+                    continue;
+                }
+                let number = match cell.value {
+                    DataRef::Int(n) => Some(n as f64),
+                    DataRef::Float(n) => Some(n),
+                    DataRef::Empty if cell.formula.is_none() => continue,
+                    DataRef::String(s) if s.trim().is_empty() => continue,
+                    DataRef::SharedString(s) if s.trim().is_empty() => continue,
+                    _ => None,
+                };
+                summary.add(number);
+            }
+            return summary.result(name, Some(sheet), offset, column);
+        }
+    };
     let mut text = format!(
-        "工作簿包含 {} 张工作表。\n{LIMITS}\n从第 {} 行读取。\n",
+        "工作簿包含 {} 张工作表。\n{LIMITS}\n从第 {} 行、{} 列读取。\n",
         names.len(),
-        offset.saturating_add(1)
+        offset.saturating_add(1),
+        column_name(column_offset)
     );
     if shown.len() != 1 {
         let mut index = String::new();
@@ -260,10 +419,12 @@ pub(super) fn xlsx(
     }
     let per_sheet = (TEXT_BYTES - text.len() - 16) / shown.len().max(1);
     let mut next = None;
+    let mut next_column = None;
     for sheet in &shown {
         let heading = format!("\n工作表：{}", json!(prefix(sheet, 128)));
         let mut page = Page::new(
             offset,
+            column_offset,
             per_sheet.saturating_sub(heading.len() + FOOTER_BYTES),
         );
         text.push_str(&heading);
@@ -287,7 +448,10 @@ pub(super) fn xlsx(
         if shown.len() == 1 {
             next = page.next;
         }
+        next_column = next_column.or(page.next_column);
         page.render(&mut text, shown.len() > 1);
     }
-    Ok(json!({"name":name,"kind":"table","text":text,"truncated":truncated,"next_offset":next}))
+    Ok(
+        json!({"name":name,"kind":"table","text":text,"truncated":truncated,"next_offset":next,"next_column_offset":next_column}),
+    )
 }

@@ -342,9 +342,13 @@ export function downloadTemplateItem(id) {
   });
 }
 
-export function fetchExportTasks(params = {}) {
+export function fetchExportTasks(params = {}, options = {}) {
   const query = new URLSearchParams(params).toString();
-  return request(`/export/list${query ? `?${query}` : ''}`);
+  return request(`/export/list${query ? `?${query}` : ''}`, options);
+}
+
+export function fetchExportTask(id, options = {}) {
+  return request(`/export/detail?id=${encodeURIComponent(id)}`, options);
 }
 
 export function createExportTask(payload) {
@@ -975,6 +979,14 @@ export function fetchInternshipStats(params = {}) {
   return internshipList('stats', params);
 }
 
+export function exportInternshipStatistics(payload) {
+  return internshipPost('export-statistics', payload);
+}
+
+export function exportPracticeSchedules(moduleType, payload) {
+  return practicePost(moduleType, 'export-schedules', payload);
+}
+
 export function exportPracticeScoreSheet(payload = {}) {
   return internshipPost('export-practice-score-sheet', payload);
 }
@@ -1256,7 +1268,7 @@ export function fetchPracticeScheduleWeek(moduleType, params = {}) {
 }
 
 function socialPracticeQuery(path, params = {}) {
-  const query = new URLSearchParams(params).toString();
+  const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value != null)).toString();
   return request(`/social-practice/${path}${query ? `?${query}` : ''}`);
 }
 
@@ -1277,6 +1289,10 @@ export function fetchSocialPracticeStatistics(params = {}) {
 
 export function exportSocialPracticeStatistics(payload = {}) {
   return socialPracticePost('export-statistics', payload);
+}
+
+export function exportSocialPracticeDocuments(payload) {
+  return socialPracticePost('export-documents', payload);
 }
 
 export function fetchSocialPracticePlanImportTemplate() {

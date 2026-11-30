@@ -1,6 +1,12 @@
 <template>
   <section class="support-panel export-task-panel">
-    <div class="support-toolbar list-toolbar">
+    <div v-if="focused.id" class="support-toolbar list-toolbar target-toolbar">
+      <el-button :icon="ArrowLeft" @click="showList">返回列表</el-button>
+      <strong ref="targetHeading" tabindex="-1">任务 #{{ focused.id }}</strong>
+      <el-button :icon="RefreshCw" :loading="focused.loading" @click="locateTask({ id: focused.id })">刷新</el-button>
+      <p v-if="focused.reason" class="export-reason" role="status"><strong>失败原因</strong> {{ focused.reason }}</p>
+    </div>
+    <div v-show="!focused.id" class="support-toolbar list-toolbar">
       <FilterToolbar class="list-filter-controls" :values="filters">
         <el-select v-model="filters.status" placeholder="请选择任务状态" @change="loadTasks(1)">
           <el-option label="全部状态" value="all" />
@@ -14,15 +20,18 @@
         <template #actions><el-button type="primary" :icon="Search" :loading="loading" @click="loadTasks(1)">查询</el-button>
         <el-button :icon="RefreshCw" :loading="loading" @click="loadTasks(pagination.page)">刷新</el-button>
       </template></FilterToolbar>
-      <div class="list-toolbar-actions">
+      <div v-if="canCreate" class="list-toolbar-actions">
         <el-button type="primary" :icon="Plus" @click="openCreateDialog">创建任务</el-button>
       </div>
     </div>
 
     <section class="support-table">
-      <el-table width-storage-key="export-task-center:tasks" :data="tasks" height="100%" stripe v-loading="loading">
-        <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
-        <el-table-column prop="file_name" label="文件名" min-width="220" />
+      <el-table ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
+        <el-table-column v-if="focused.id" prop="id" label="任务号" width="80" align="center" />
+        <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
+        <el-table-column prop="file_name" label="文件名" min-width="220">
+          <template #default="{ row }">{{ exportTaskName(row) }}</template>
+        </el-table-column>
         <el-table-column prop="type" label="类型" width="140" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
@@ -34,7 +43,7 @@
             <el-progress :percentage="Number(row.progress || 0)" :stroke-width="8" />
           </template>
         </el-table-column>
-        <el-table-column prop="total_rows" label="行数" width="90" />
+        <el-table-column prop="total_rows" label="记录数" width="90" />
         <el-table-column prop="user_name" label="创建人" width="120" />
         <el-table-column prop="created_at" label="创建时间" width="168" />
         <el-table-column prop="finished_at" label="完成时间" width="168" />
@@ -45,12 +54,16 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :disabled="!row.file_url" @click="openFile(row)">下载</el-button>
-            <el-button link type="primary" :disabled="!['failed', 'timeout'].includes(row.status)" @click="retryTask(row)">重试</el-button>
+            <el-button v-if="['failed', 'timeout'].includes(row.status)" link type="primary" @click="locateTask({ id: row.id, action: 'reason' })">查看原因</el-button>
+            <el-button v-else link type="primary" :loading="downloading.has(row.id)" :disabled="row.status !== 'completed' || !(row.download_url || row.file_url)" @click="openFile(row)">{{ row.reminder_acknowledged_at ? '再次下载' : '下载' }}</el-button>
+            <template v-if="canRetry">
+              <small v-if="row.params?.demo_operator && ['failed', 'timeout'].includes(row.status)">请从业务页面重新导出</small>
+              <el-button v-else link type="primary" :disabled="saving || !['failed', 'timeout'].includes(row.status)" @click="retryTask(row)">重试</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>
-      <div class="file-pagination">
+      <div v-if="!focused.id" class="file-pagination">
         <span>共 {{ pagination.total }} 个任务</span>
         <ListPagination
           size="small"
@@ -63,7 +76,7 @@
       </div>
     </section>
 
-    <small v-if="message">{{ message }}</small>
+    <small v-if="message" role="status">{{ message }}</small>
 
     <OperationDialog
       :visible="createDialog.visible"
@@ -96,16 +109,28 @@
 
 <script setup>
 import FilterToolbar from './FilterToolbar.vue';
-import { onMounted, reactive, ref } from 'vue';
-import { Plus, RefreshCw, Save, Search } from '@lucide/vue';
-import { createExportTask, fetchExportTasks, retryExportTask } from '../api/system';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { ArrowLeft, Plus, RefreshCw, Save, Search } from '@lucide/vue';
+import { createExportTask, fetchExportTask, fetchExportTasks, retryExportTask } from '../api/system';
+import { request } from '../api/client';
+import { acknowledgeExportTask, downloadExportTask, exportTaskName } from '../../../shared/exportDownload';
 import { tableSequence } from '../utils/table';
 import OperationDialog from './OperationDialog.vue';
 
+const props = defineProps({ canCreate: Boolean, canRetry: Boolean, accountId: Number, target: Object });
 const loading = ref(false);
 const saving = ref(false);
 const message = ref('');
 const tasks = ref([]);
+const taskTable = ref(null);
+const targetHeading = ref(null);
+const focused = reactive({ id: 0, task: null, reason: '', loading: false });
+const visibleTasks = computed(() => focused.id ? (focused.task ? [focused.task] : []) : tasks.value);
+const downloading = reactive(new Set());
+const lifetime = new AbortController();
+let detailRevision = 0;
+let listRevision = 0;
+let missingReminder = 0;
 const filters = reactive({
   status: 'all',
   keyword: '',
@@ -124,9 +149,81 @@ const createDialog = reactive({
   },
 });
 
-onMounted(() => loadTasks(1));
+watch(() => [props.target?.id, props.target?.action, props.target?.nonce], async ([id, action]) => {
+  if (!id) return showList();
+  locateTask({ id: Number(id), action });
+  await nextTick();
+  if (focused.id === Number(id)) {
+    targetHeading.value?.focus({ preventScroll: true });
+    taskTable.value?.setScrollLeft(0);
+  }
+}, { immediate: true });
+
+onMounted(() => window.addEventListener('practical:export-reminders-refreshed', syncFocusedTask));
+onBeforeUnmount(() => {
+  window.removeEventListener('practical:export-reminders-refreshed', syncFocusedTask);
+  detailRevision++;
+  listRevision++;
+  lifetime.abort();
+});
+
+function syncFocusedTask(event) {
+  const task = focused.task;
+  if (!task || focused.loading || Number(task.user_id) !== props.accountId || !['pending', 'processing'].includes(task.status)) return;
+  const reminder = event.detail.find(item => Number(item.id) === task.id);
+  if (reminder) {
+    missingReminder = 0;
+    if (['pending', 'processing'].includes(reminder.status)) {
+      task.status = reminder.status;
+      task.progress = reminder.progress;
+      return;
+    }
+  } else {
+    if (missingReminder === task.id) return;
+    missingReminder = task.id;
+  }
+  locateTask({ id: task.id });
+}
+
+function showList() {
+  detailRevision++;
+  missingReminder = 0;
+  Object.assign(focused, { id: 0, task: null, reason: '', loading: false });
+  loadTasks(pagination.page);
+}
+
+async function locateTask({ id, action = 'locate' }) {
+  const revision = ++detailRevision;
+  if (focused.id !== id) missingReminder = 0;
+  Object.assign(focused, { id, task: focused.id === id ? focused.task : null, reason: '', loading: true });
+  message.value = '';
+  try {
+    const { task } = await fetchExportTask(id, { signal: lifetime.signal });
+    if (revision !== detailRevision) return;
+    focused.task = task;
+    focused.loading = false;
+    if (action === 'download') {
+      if (task.status === 'completed') await openFile(focused.task);
+      else message.value = '任务状态已更新，当前无法下载';
+    } else if (action === 'reason' && ['failed', 'timeout'].includes(task.status)) {
+      focused.reason = task.error_message || (task.status === 'timeout' ? '任务处理超时' : '任务生成失败，后台未提供详细原因');
+      await nextTick();
+      if (revision === detailRevision && Number(task.user_id) === props.accountId) {
+        await acknowledgeExportTask(request, task, null, lifetime.signal);
+      }
+    }
+  } catch (error) {
+    if (revision === detailRevision) {
+      if (focused.loading) focused.task = null;
+      message.value = error.message;
+    }
+  } finally {
+    if (revision === detailRevision) focused.loading = false;
+  }
+}
 
 async function loadTasks(page = 1) {
+  const revision = ++listRevision;
   loading.value = true;
   message.value = '';
   try {
@@ -135,13 +232,14 @@ async function loadTasks(page = 1) {
       page_size: pagination.page_size,
       status: filters.status,
       keyword: filters.keyword,
-    });
+    }, { signal: lifetime.signal });
+    if (revision !== listRevision) return;
     tasks.value = data.items || [];
     Object.assign(pagination, data.pagination || {});
   } catch (error) {
-    message.value = error.message;
+    if (revision === listRevision && !focused.id) message.value = error.message;
   } finally {
-    loading.value = false;
+    if (revision === listRevision) loading.value = false;
   }
 }
 
@@ -177,11 +275,13 @@ async function createTask() {
 }
 
 async function retryTask(row) {
+  if (saving.value) return;
   saving.value = true;
   message.value = '';
   try {
     await retryExportTask(row.id);
-    await loadTasks(pagination.page || 1);
+    if (focused.id === row.id) await locateTask({ id: row.id });
+    else await loadTasks(pagination.page || 1);
     message.value = '已重新排队';
   } catch (error) {
     message.value = error.message;
@@ -190,9 +290,21 @@ async function retryTask(row) {
   }
 }
 
-function openFile(row) {
-  if (row.file_url) {
-    window.open(row.file_url, '_blank', 'noopener');
+async function openFile(row) {
+  if (downloading.has(row.id)) return;
+  downloading.add(row.id);
+  message.value = '';
+  try {
+    const ownTask = Number(row.user_id) === props.accountId;
+    const result = await downloadExportTask(request, row, lifetime.signal, ownTask);
+    if (result?.reminder_acknowledged_at) {
+      row.reminder_acknowledged_at = result.reminder_acknowledged_at;
+      if (focused.task?.id === row.id) focused.task.reminder_acknowledged_at = result.reminder_acknowledged_at;
+    }
+  } catch (error) {
+    if (!lifetime.signal.aborted && (!focused.id || focused.id === row.id)) message.value = error.message;
+  } finally {
+    downloading.delete(row.id);
   }
 }
 
@@ -254,4 +366,8 @@ function statusTagType(status) {
   height: var(--control-height);
   margin: 0;
 }
+
+.target-toolbar { align-items: center; }
+.export-task-panel :deep(.located-export > td.el-table__cell) { background-color: var(--primary-soft); }
+.export-reason { flex-basis: 100%; margin: 0; max-height: 8rem; overflow: auto; color: var(--el-color-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

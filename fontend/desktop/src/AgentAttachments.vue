@@ -4,9 +4,10 @@
       <img v-if="file.kind === 'image'" :src="'data:' + file.mime_type + ';base64,' + file.data"
         :width="25" :height="25" alt="" />
       <FileSpreadsheet v-else-if="file.kind === 'table'" :size="16" aria-hidden="true" />
+      <Presentation v-else-if="/\.pptx$/i.test(file.name)" :size="16" aria-hidden="true" />
       <FileText v-else :size="16" aria-hidden="true" />
       <span :title="file.name">{{ file.name }}</span>
-      <small v-if="file.truncated">已截断</small>
+      <small v-if="file.truncated">{{ file.attachment_id ? '部分预览' : '已截断' }}</small>
       <button type="button" :disabled="disabled || picking" :aria-label="'移除 ' + file.name"
         @click="items = items.filter((_, position) => position !== index)">
         <X :size="13" aria-hidden="true" />
@@ -17,13 +18,13 @@
 
 <script setup>
 import { onScopeDispose, ref } from 'vue';
-import { FileSpreadsheet, FileText, X } from '@lucide/vue';
+import { FileSpreadsheet, FileText, Presentation, X } from '@lucide/vue';
 
 const items = defineModel({ type: Array, required: true });
 const props = defineProps({ pick: { type: Function, required: true }, disabled: Boolean });
 const emit = defineEmits(['error']);
 const picking = ref(false);
-const help = '可选 JPEG、PNG、WebP、XLSX、CSV、TSV 和文本。每次最多 4 个，单个原文件不超过 16 MiB，随本条消息发送的附件合计最多 192 KiB。图片会缩至最长边 1280 像素、每张最多 88 KiB，文本和表格每件最多 24 KiB。';
+const help = '添加 Word（DOCX）、PPT（PPTX）、Excel（XLSX、CSV、TSV）、图片或文本。每条消息最多 4 个附件，单个原文件最多 16 MiB，预览合计最多 192 KiB。办公插件可在当前会话继续读取。';
 let active = true;
 onScopeDispose(() => { active = false; });
 

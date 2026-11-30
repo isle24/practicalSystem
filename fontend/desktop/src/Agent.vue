@@ -1,145 +1,94 @@
 <template>
-  <main class="agent-shell" :class="{ 'awaiting-command': commandApproval }" :aria-busy="loading">
-    <aside class="navigation" aria-label="Agent 导航">
-      <div class="brand">
-        <span class="brand-mark">A</span>
-        <div>
+  <main class="agent-shell" :class="{ 'awaiting-command': commandApproval }" :aria-busy="loading" @keydown.esc="dismissMenuOnEscape">
+    <button v-if="sidebarOpen" type="button" class="sidebar-backdrop" tabindex="-1" aria-label="关闭侧栏" @click="toggleSidebar"></button>
+    <aside v-show="sidebarOpen" id="agent-sidebar" class="navigation" aria-label="Agent 导航">
+      <div class="sidebar-brand">
+        <button type="button" class="brand" title="返回当前会话" @click="openSection('chat')">
+          <SquareTerminal :size="23" :stroke-width="1.7" aria-hidden="true" />
           <strong>Agent</strong>
-          <small>实践系统客户端</small>
-        </div>
+        </button>
+        <button type="button" class="icon-button" title="收起侧栏" aria-label="收起侧栏" aria-controls="agent-sidebar" :aria-expanded="sidebarOpen" @click="toggleSidebar">
+          <PanelLeftClose :size="17" aria-hidden="true" />
+        </button>
       </div>
-      <nav>
-        <button
-          v-for="entry in navigation"
-          :key="entry.id"
-          type="button"
-          :class="{ selected: section === entry.id }"
-          :aria-current="section === entry.id ? 'page' : undefined"
-          @click="section = entry.id"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.6"
-            aria-hidden="true"
-          >
-            <path :d="entry.path" />
-          </svg>
-          {{ entry.label }}
-          <span v-if="entry.id === 'tasks' && missedItems" class="count">
-            {{ missedItems }}
-          </span>
+      <nav aria-label="工作区">
+        <button type="button" :disabled="blocked" @click="newConversation">
+          <SquarePen :size="17" aria-hidden="true" />新建会话
+        </button>
+        <button v-for="entry in mainNavigation" :key="entry.id" type="button"
+          :class="{ selected: section === entry.id }" :aria-current="section === entry.id ? 'page' : undefined"
+          @click="openSection(entry.id)">
+          <component :is="entry.icon" :size="17" aria-hidden="true" />{{ entry.label }}
+          <span v-if="entry.id === 'tasks' && missedItems" class="count">{{ missedItems }}</span>
         </button>
       </nav>
-      <div class="navigation-footer">
-        <span class="status-dot" :class="{ working: busy }"></span>
-        {{ statusText }}
-        <small v-if="scope">
-          学校 {{ scope.school_id }} · 账号 {{ scope.account_id }}
-        </small>
-        <button
-          v-if="legacyStoragePending"
-          type="button"
-          :disabled="loading || pending || busy"
-          @click="bootstrap('migrate')"
-        >
-          授权从钥匙串迁移旧资料
-        </button>
-        <button
-          v-else-if="!scope || localRefreshBlocked"
-          type="button"
-          :disabled="loading || pending"
-          @click="bootstrap('retry')"
-        >
-          重新加载
-        </button>
-        <button
-          v-if="scope"
-          type="button"
-          :disabled="blocked || editorDialog?.open"
-          @click="syncProfiles()"
-        >
-          {{ syncing ? '同步中' : '同步配置' }}
-        </button>
-      </div>
+      <section class="conversation-sidebar" aria-label="会话列表">
+        <h2 class="sidebar-heading" title="会话加密保存在本机">最近会话</h2>
+        <label class="conversation-search">
+          <Search :size="14" aria-hidden="true" />
+          <input v-model="search" type="search" aria-label="搜索会话" placeholder="搜索会话" />
+        </label>
+        <div class="conversation-items">
+          <button v-for="item in filteredConversations" :key="item.id" type="button"
+            class="conversation-item" :class="{ active: section === 'chat' && item.id === workspace.active_conversation_id }"
+            :aria-current="section === 'chat' && item.id === workspace.active_conversation_id ? 'page' : undefined"
+            :title="(item.title || '新会话') + ' · ' + lastMessage(item)"
+            :disabled="blocked && item.id !== workspace.active_conversation_id" @click="selectConversation(item)">
+            <span>{{ item.title || '新会话' }}</span>
+            <small>{{ formatTime(item.updated_at || item.created_at) }}</small>
+          </button>
+          <p v-if="!filteredConversations.length" class="list-empty">{{ search ? '未找到会话' : '暂无会话' }}</p>
+        </div>
+      </section>
+      <footer class="navigation-footer">
+        <button v-if="legacyStoragePending" type="button" :disabled="loading || pending || busy" @click="bootstrap('migrate')">授权从钥匙串迁移旧资料</button>
+        <button v-else-if="!scope || localRefreshBlocked" type="button" :disabled="loading || pending" @click="bootstrap('retry')">重新加载</button>
+        <div class="sidebar-account" data-agent-menu="settings">
+          <button id="agent-menu-settings" type="button" class="account-trigger" aria-label="设置" :title="'设置 · ' + statusText"
+            aria-controls="agent-settings" :aria-expanded="openMenu === 'settings'" @click="toggleMenu('settings')">
+            <CircleUserRound :size="24" :stroke-width="1.5" aria-hidden="true" />
+            <span><strong>设置</strong><small>{{ scope ? '学校 ' + scope.school_id + ' · 账号 ' + scope.account_id : statusText }}</small></span>
+            <Settings2 :size="16" aria-hidden="true" />
+          </button>
+          <div v-if="openMenu === 'settings'" id="agent-settings" class="agent-popover menu-actions" role="group" aria-label="设置">
+            <button v-for="entry in settingsNavigation" :key="entry.id" type="button"
+              :aria-current="section === entry.id ? 'page' : undefined" @click="openSection(entry.id)">
+              <component :is="entry.icon" :size="16" aria-hidden="true" />{{ entry.label }}
+            </button>
+            <button v-if="scope" type="button" :disabled="blocked || editorDialog?.open" @click="closeMenu(true); syncProfiles()">
+              <RefreshCw :size="16" aria-hidden="true" />{{ syncing ? '同步中' : '同步配置' }}
+            </button>
+          </div>
+        </div>
+      </footer>
     </aside>
 
-    <aside
-      v-if="section === 'chat'"
-      class="conversation-sidebar"
-      aria-label="会话列表"
-    >
-      <div class="sidebar-heading">
-        <h2>聊天</h2>
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="新建会话"
-          title="新建会话"
-          :disabled="blocked"
-          @click="newConversation"
-        >
-          ＋
-        </button>
-      </div>
-      <label class="sr-only" for="conversation-search">搜索会话</label>
-      <input
-        id="conversation-search"
-        v-model="search"
-        class="conversation-search"
-        placeholder="搜索会话"
-        type="search"
-      />
-      <div class="conversation-items">
-        <button
-          v-for="item in filteredConversations"
-          :key="item.id"
-          type="button"
-          class="conversation-item"
-          :class="{ active: item.id === workspace.active_conversation_id }"
-          :disabled="blocked"
-          @click="selectConversation(item)"
-        >
-          <strong>{{ item.title || '新会话' }}</strong>
-          <span>{{ lastMessage(item) }}</span>
-          <small>{{ formatTime(item.updated_at || item.created_at) }}</small>
-        </button>
-        <p v-if="!filteredConversations.length" class="list-empty">
-          {{ search ? '未找到会话' : '新建会话，开始处理任务。' }}
-        </p>
-      </div>
-      <p class="local-label">会话仅加密保存在本机</p>
-    </aside>
-
-    <section class="main-panel" :class="{ 'chat-panel': section === 'chat' }">
+    <section class="main-panel" :class="{ 'chat-panel': section === 'chat', 'new-chat': section === 'chat' && emptyChat }">
       <div class="agent-panel-content">
       <header class="panel-heading">
-        <div>
-          <span v-if="section !== 'chat'" class="eyebrow">独立工作区</span>
-          <h1>
-            {{
-              section === 'chat'
-                ? activeConversation?.title || '新会话'
-                : sectionLabel
-            }}
-          </h1>
+        <div class="heading-title">
+          <button v-if="!sidebarOpen" id="agent-show-sidebar" type="button" class="icon-button" title="展开侧栏" aria-label="展开侧栏"
+            aria-controls="agent-sidebar" :aria-expanded="sidebarOpen" @click="toggleSidebar">
+            <PanelLeftOpen :size="17" aria-hidden="true" />
+          </button>
+          <h1>{{ section === 'chat' ? activeConversation?.title || '新会话' : sectionLabel }}</h1>
         </div>
         <div v-if="section === 'chat'" class="header-actions">
-          <button
-            type="button"
-            :disabled="blocked || !activeConversation"
-            @click="openEditor('conversation', activeConversation)"
-          >
-            重命名
+          <button v-if="workspace.plugins.some(item => item.id === 'builtin-practical-system' && item.enabled)" type="button" class="connection-shortcut" :class="toolConnectionTone" :title="toolConnectionMessage"
+            :aria-label="toolConnectionTitle + '，查看插件连接详情'" @click="openSection('plugins')">
+            <span class="business-connection-dot" aria-hidden="true"></span>{{ toolConnectionTitle }}
           </button>
-          <button
-            type="button"
-            :disabled="blocked || !activeConversation"
-            @click="confirmDelete('conversations', activeConversation)"
-          >
-            删除会话
-          </button>
+          <div class="conversation-actions" data-agent-menu="conversation">
+            <button id="agent-menu-conversation" type="button" class="icon-button" title="会话操作" aria-label="会话操作"
+              :disabled="blocked || !activeConversation" aria-controls="agent-conversation-actions"
+              :aria-expanded="openMenu === 'conversation'" @click="toggleMenu('conversation')">
+              <Ellipsis :size="18" aria-hidden="true" />
+            </button>
+            <div v-if="openMenu === 'conversation'" id="agent-conversation-actions" class="agent-popover menu-actions" role="group" aria-label="会话操作">
+              <button type="button" @click="openEditor('conversation', activeConversation)"><Pencil :size="15" aria-hidden="true" />重命名</button>
+              <button type="button" @click="confirmDelete('conversations', activeConversation)"><Trash2 :size="15" aria-hidden="true" />删除会话</button>
+            </div>
+          </div>
         </div>
         <button
           v-else-if="section === 'models'"
@@ -150,19 +99,6 @@
         >
           添加提供方
         </button>
-        <div v-else-if="section === 'plugins'" class="header-actions">
-          <button type="button" :disabled="blocked" @click="importSkill">
-            导入 Skill
-          </button>
-          <button
-            type="button"
-            class="primary"
-            :disabled="blocked"
-            @click="openEditor('plugin')"
-          >
-            添加 MCP
-          </button>
-        </div>
         <button
           v-else-if="['memories', 'tasks', 'reminders'].includes(section)"
           type="button"
@@ -178,7 +114,9 @@
                 : '添加提醒'
           }}
         </button>
-        <button type="button" :disabled="!menuGuide || Boolean(commandApproval)" @click="menuGuideDialog?.showModal()">操作说明</button>
+        <button type="button" class="icon-button" title="操作说明" aria-label="操作说明" :disabled="!menuGuide || Boolean(commandApproval)" @click="menuGuideDialog?.showModal()">
+          <CircleHelp :size="17" aria-hidden="true" />
+        </button>
       </header>
       <div class="feedback" aria-live="polite">
         <p v-if="error" class="notice error" role="alert">{{ error }}</p>
@@ -190,44 +128,6 @@
       </div>
 
       <template v-if="section === 'chat'">
-        <section
-          class="business-connection"
-          :class="toolConnectionTone"
-          aria-label="业务工具连接"
-          aria-live="polite"
-        >
-          <div class="business-connection-copy">
-            <strong><span class="business-connection-dot" aria-hidden="true"></span>{{ toolConnectionTitle }}</strong>
-            <p v-if="toolConnectionMessage && toolConnectionTone !== 'ready'">{{ toolConnectionMessage }}</p>
-            <p v-if="toolRetryAfter > 0" aria-live="off">请在 {{ toolRetryAfter }} 秒后重试。</p>
-            <p v-if="toolConnection?.action === 'review_result'">请先查看操作回执并核对实际结果。</p>
-            <details class="business-connection-details">
-              <summary>连接详情</summary>
-              <p v-if="toolConnectionMessage && toolConnectionTone === 'ready'">{{ toolConnectionMessage }}</p>
-              <dl>
-                <dt>连接阶段</dt><dd>{{ toolConnectionStage }}</dd>
-                <dt>错误码</dt><dd><code>{{ toolConnection?.error || '未记录' }}</code></dd>
-                <dt>HTTP 状态</dt><dd>{{ toolConnection?.http_status ?? '未记录' }}</dd>
-                <dt>已注册 school_capability</dt>
-                <dd>{{ toolRegistration?.school_capability === true ? '是' : toolRegistration?.school_capability === false ? '否' : '未知' }}</dd>
-                <dt>已注册工具数量</dt><dd>{{ toolRegistration?.tool_count ?? '未知' }}</dd>
-                <dt>已注册学校能力数量</dt><dd>{{ toolRegistration?.capability_count ?? '未知' }}</dd>
-                <dt>已加入模型请求的 school_capability</dt>
-                <dd>{{ toolDispatch?.school_capability === true ? '是' : toolDispatch?.school_capability === false ? '否' : '尚未构建请求或状态未知' }}</dd>
-                <dt>模型请求携带工具数量</dt><dd>{{ toolDispatch?.tool_count ?? '尚未构建请求或状态未知' }}</dd>
-              </dl>
-              <p>工具记录来自最近一轮模型任务。注册和加入请求不代表模型已接受或调用工具，也不代表业务执行成功。</p>
-            </details>
-          </div>
-          <button
-            v-if="toolActionLabel"
-            type="button"
-            :disabled="toolActionBlocked"
-            @click="handleToolConnectionAction"
-          >
-            {{ toolActionPending ? '处理中…' : toolActionLabel }}
-          </button>
-        </section>
         <div
           ref="messageList"
           class="message-list"
@@ -235,11 +135,10 @@
           aria-label="会话消息"
         >
           <div
-            v-if="!history.length && !activeText && !busy"
+            v-if="emptyChat"
             class="empty-state"
           >
-            <h2>开始一段对话</h2>
-            <p>输入任务，或添加附件、选择本机工作区。</p>
+            <h2>想处理什么任务？</h2>
           </div>
           <article
             v-for="(message, index) in renderedHistory"
@@ -247,7 +146,7 @@
             class="message"
             :class="message.role"
           >
-            <h3>{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
+            <h3 :class="{ 'sr-only': message.role === 'user' }">{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
             <div
               v-if="message.role === 'assistant'"
               class="agent-markdown"
@@ -259,6 +158,8 @@
               <p>{{ message.text }}</p>
               <ul v-if="message.attachments?.length" class="message-files" aria-label="消息附件"><li v-for="(file, i) in message.attachments" :key="i">{{ file }}</li></ul>
             </template>
+            <button v-if="message.role === 'assistant' && message.text" type="button" class="copy-reply"
+              aria-label="复制回复" title="复制回复" @click="copyReply(message.text)"><Copy :size="14" aria-hidden="true" /></button>
             <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
           </article>
           <article v-if="busy || activeText" class="message assistant">
@@ -307,7 +208,7 @@
           <p v-if="providerChanged || folderName || attachments.length" class="composer-hint">
             {{ providerChanged ? '发送时会把可见会话带给所选提供方。' : '附件和读取的工作区内容会发送给所选模型。' }}
           </p>
-          <form class="composer" @submit.prevent="send" @keydown.esc="dismissComposerOnEscape">
+          <form class="composer" @submit.prevent="send">
             <AgentAttachments :key="workspace.active_conversation_id" ref="attachmentPicker"
               v-model="attachments" :disabled="blocked" :pick="pickAttachments" @error="message => error = message" />
             <label class="sr-only" for="agent-prompt">任务内容</label>
@@ -317,7 +218,7 @@
               v-model="prompt"
               rows="2"
               maxlength="12000"
-              :placeholder="workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '发送消息，或添加图片、表格和其他附件'"
+              :placeholder="workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '发送消息，或添加 Word、Excel、PPT 等附件'"
               :disabled="!scope || loading || pending || busy"
               @keydown="handlePromptKeydown"
             ></textarea>
@@ -329,22 +230,6 @@
                   :title="attachmentPicker?.help || '添加附件'" @click="attachmentPicker?.choose()">
                   <Plus :size="19" aria-hidden="true" />
                 </button>
-                <div class="composer-menu" data-composer-menu="workspace">
-                  <button id="agent-composer-workspace" type="button" class="composer-control composer-workspace"
-                    :disabled="blocked" :title="activeConversation?.project_root || '选择本机工作区'"
-                    :aria-expanded="folderName ? composerMenu === 'workspace' : undefined"
-                    :aria-controls="folderName ? 'composer-workspace-options' : undefined"
-                    @click="folderName ? toggleComposerMenu('workspace') : chooseFolder(false)">
-                    <Folder :size="15" aria-hidden="true" />
-                    <span>{{ folderName || '工作区' }}</span>
-                  </button>
-                  <div v-show="composerMenu === 'workspace'" id="composer-workspace-options"
-                    class="composer-popover composer-choice-list" role="group" aria-label="工作区">
-                    <p class="composer-path">{{ activeConversation?.project_root }}</p>
-                    <button type="button" @click="chooseFolder(false)">更换工作区</button>
-                    <button type="button" @click="chooseFolder(true)">解除绑定</button>
-                  </div>
-                </div>
                 <label class="composer-mode">
                   <span class="sr-only">工作模式</span>
                   <select v-model="workMode" :disabled="blocked">
@@ -354,41 +239,17 @@
                   </select>
                   <ChevronDown :size="13" aria-hidden="true" />
                 </label>
-                <div class="composer-menu" data-composer-menu="access">
-                  <button id="agent-composer-access" type="button" class="composer-control composer-access"
-                    :disabled="blocked" :aria-label="'运行权限，' + accessLabel"
-                    :aria-expanded="composerMenu === 'access'" aria-controls="composer-access-options"
-                    @click="toggleComposerMenu('access')">
-                    <ShieldCheck v-if="readOnly" :size="15" aria-hidden="true" />
-                    <Shield v-else :size="15" aria-hidden="true" />
-                    <span>{{ accessLabel }}</span>
-                    <ChevronDown :size="13" aria-hidden="true" />
-                  </button>
-                  <div v-show="composerMenu === 'access'" id="composer-access-options"
-                    class="composer-popover composer-choice-list" role="group" aria-label="运行权限">
-                    <button type="button" :aria-pressed="readOnly" @click="chooseAccess('read')">
-                      <ShieldCheck :size="17" aria-hidden="true" />
-                      <span>仅可查看<small>分析附件，使用已授权的读取工具</small></span>
-                      <Check v-if="readOnly" :size="15" aria-hidden="true" />
-                    </button>
-                    <button type="button" :aria-pressed="!readOnly" :disabled="workMode === 'plan'" @click="chooseAccess('confirm')">
-                      <Shield :size="17" aria-hidden="true" />
-                      <span>确认后修改<small>{{ workMode === 'plan' ? 'Plan 使用只读权限' : '写文件、修改学校数据或调用 MCP 前确认' }}</small></span>
-                      <Check v-if="!readOnly" :size="15" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
               </div>
               <div class="composer-right">
-                <div class="composer-menu composer-model" data-composer-menu="model">
+                <div class="composer-menu composer-model" data-agent-menu="model">
                   <button id="agent-composer-model" type="button" class="composer-control composer-model-trigger"
                     :disabled="blocked" :title="model || '选择模型'" :aria-label="'选择模型，' + (model || '尚未选择')"
-                    :aria-expanded="composerMenu === 'model'" aria-controls="composer-model-options"
-                    @click="toggleComposerMenu('model')">
+                    :aria-expanded="openMenu === 'model'" aria-controls="composer-model-options"
+                    @click="toggleMenu('model')">
                     <span>{{ model || '选择模型' }}</span>
                     <ChevronDown :size="14" aria-hidden="true" />
                   </button>
-                  <div v-show="composerMenu === 'model'" id="composer-model-options"
+                  <div v-show="openMenu === 'model'" id="composer-model-options"
                     class="composer-popover composer-model-picker" role="group" aria-label="模型选择">
                     <label for="chat-provider">模型来源</label>
                     <select id="chat-provider" v-model="source" :disabled="blocked" @change="sourceChanged">
@@ -401,12 +262,12 @@
                     <label for="chat-model">当前模型</label>
                     <input id="chat-model" v-model="model" :list="source === 'school' ? undefined : 'chat-model-options'"
                       :readonly="source === 'school'" :disabled="blocked" placeholder="选择或输入模型"
-                      @keydown.enter.prevent="closeComposerMenu(true)" />
+                      @keydown.enter.prevent="closeMenu(true)" />
                     <datalist id="chat-model-options">
                       <option v-for="item in chatModels" :key="item.id" :value="item.id" />
                     </datalist>
                     <div class="composer-model-actions">
-                      <button type="button" @click="section = 'models'">模型设置</button>
+                      <button type="button" @click="openSection('models')">模型设置</button>
                       <button v-if="source !== 'school'" type="button" :disabled="blocked || listingChatModels" @click="loadChatModels">
                         {{ listingChatModels ? '获取中' : '获取模型' }}
                       </button>
@@ -431,6 +292,43 @@
             </div>
           </form>
           <div class="chat-footnote">
+            <div class="run-controls">
+              <div class="composer-menu" data-agent-menu="workspace">
+                <button id="agent-composer-workspace" type="button" class="composer-control composer-workspace"
+                  :disabled="blocked" :title="activeConversation?.project_root || '选择本机工作区'"
+                  :aria-expanded="folderName ? openMenu === 'workspace' : undefined"
+                  :aria-controls="folderName ? 'composer-workspace-options' : undefined"
+                  @click="folderName ? toggleMenu('workspace') : chooseFolder(false)">
+                  <Folder :size="15" aria-hidden="true" />
+                  <span>{{ folderName || '选择工作区' }}</span>
+                  <ChevronDown :size="12" aria-hidden="true" />
+                </button>
+                <div v-show="openMenu === 'workspace'" id="composer-workspace-options"
+                  class="composer-popover composer-choice-list" role="group" aria-label="工作区">
+                  <p class="composer-path">{{ activeConversation?.project_root }}</p>
+                  <button type="button" @click="chooseFolder(false)">更换工作区</button>
+                  <button type="button" @click="chooseFolder(true)">解除绑定</button>
+                </div>
+              </div>
+              <div class="composer-menu" data-agent-menu="access">
+                <button id="agent-composer-access" type="button" class="composer-control composer-access"
+                  :class="{ 'full-access': selectedAccess.id === 'full' }"
+                  :disabled="blocked" :aria-label="'运行权限，' + selectedAccess.label"
+                  :aria-expanded="openMenu === 'access'" aria-controls="composer-access-options" @click="toggleMenu('access')">
+                  <component :is="selectedAccess.icon" :size="15" aria-hidden="true" />
+                  <span>{{ selectedAccess.label }}</span><ChevronDown :size="12" aria-hidden="true" />
+                </button>
+                <div v-show="openMenu === 'access'" id="composer-access-options" class="composer-popover composer-choice-list" role="group" aria-label="运行权限">
+                  <p class="menu-label">{{ workMode === 'plan' ? '运行权限 · Plan 仅可查看' : '运行权限' }}</p>
+                  <button v-for="option in accessOptions" :key="option.id" type="button" :aria-pressed="selectedAccess.id === option.id"
+                    :disabled="workMode === 'plan' && option.id !== 'read'" @click="chooseAccess(option.id)">
+                    <component :is="option.icon" :size="16" aria-hidden="true" />
+                    <span>{{ option.label }}<small>{{ option.description }}</small></span>
+                    <Check v-if="selectedAccess.id === option.id" :size="15" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </div>
             <AgentUsage :key="workspace.active_conversation_id" :turn="busy ? liveUsage : activeConversation?.last_usage"
               :totals="activeConversation?.usage_total" :running="busy" />
             <span v-if="prompt.length >= 11000" class="composer-limit">{{ prompt.length }} / 12000</span>
@@ -569,92 +467,80 @@
         </template>
 
         <template v-if="section === 'plugins'">
-          <p class="section-description">
-            Skill 提供指令与文本资源。MCP
-            提供外部工具。每次调用时，请在聊天里核对操作并选择是否允许。本机命令以当前用户权限运行。
-          </p>
-          <article
-            v-for="item in workspace.plugins"
-            :key="item.id"
-            class="item-card"
-          >
-            <div class="item-heading">
-              <div>
-                <h2>
-                  {{ item.name }}
-                  <span class="badge">
-                    {{ item.type === 'skill' ? 'Skill' : 'MCP' }}
-                  </span>
-                  <span v-if="item.builtin" class="badge">内置</span>
-                </h2>
-                <p>
-                  {{
-                    item.description ||
-                    (item.transport === 'stdio' ? '本机 stdio' : item.url)
-                  }}
-                </p>
-              </div>
-              <label class="check-label">
-                <input
-                  type="checkbox"
-                  :checked="item.enabled"
-                  :disabled="blocked"
-                  @change="toggleItem('plugins', item, $event.target.checked)"
-                />
-                启用
-              </label>
-            </div>
-            <div class="item-footer">
-              <span class="muted">
-                {{
-                  item.type === 'skill'
-                    ? `${Object.keys(item.resources || {}).length} 项文本资源`
-                    : item.has_token
-                      ? '访问凭据已保存'
-                      : '外部工具服务'
-                }}
-              </span>
-              <div class="item-actions">
-                <button
-                  v-if="item.type === 'mcp'"
-                  type="button"
-                  :disabled="blocked"
-                  @click="probeMcp(item)"
-                >
-                  连接并列出工具
-                </button>
-                <button
-                  type="button"
-                  :disabled="blocked"
-                  @click="
-                    openEditor(item.type === 'skill' ? 'skill' : 'plugin', item)
-                  "
-                >
-                  {{ item.type === 'skill' ? '查看指令' : '编辑' }}
-                </button>
-                <button
-                  v-if="!item.builtin"
-                  type="button"
-                  :disabled="blocked"
-                  @click="confirmDelete('plugins', item)"
-                >
-                  删除
+          <section v-for="group in pluginGroups" :key="group.type" class="plugin-group" :aria-labelledby="'plugin-heading-' + group.type">
+            <header class="plugin-heading">
+              <h2 :id="'plugin-heading-' + group.type">{{ group.label }} <small v-if="scope && !loading">{{ group.items.length }}</small></h2>
+              <button type="button" :disabled="blocked" @click="group.type === 'skill' ? importSkill() : openEditor('plugin')">
+                <Plus :size="15" aria-hidden="true" />{{ group.type === 'skill' ? '导入 Skill' : '添加 MCP' }}
+              </button>
+            </header>
+            <article v-for="item in group.items" :key="item.id" class="plugin-item">
+              <div class="plugin-row">
+                <div class="plugin-icon"><component :is="officeIcons[item.id] || group.icon" :size="20" aria-hidden="true" /></div>
+                <div class="plugin-copy">
+                  <h3>{{ item.name }} <span v-if="item.builtin" class="badge">内置</span></h3>
+                  <p>{{ item.description || (item.transport === 'stdio' ? '本机 stdio' : item.url) }}</p>
+                </div>
+                <button type="button" class="plugin-switch" role="switch" :aria-checked="item.enabled" :disabled="blocked"
+                  :aria-label="'启用' + item.name" @click="toggleItem('plugins', item, !item.enabled)">
+                  <span aria-hidden="true"></span>
                 </button>
               </div>
-            </div>
-            <div v-if="mcpResults[item.id]" class="probe-results">
-              <p>{{ mcpResults[item.id].message }}</p>
-              <ul v-if="mcpResults[item.id].tools?.length">
-                <li v-for="tool in mcpResults[item.id].tools" :key="tool.name">
-                  <strong>{{ tool.name }}</strong>
-                  <span>{{ tool.description }}</span>
-                </li>
-              </ul>
-            </div>
-          </article>
-          <p v-if="!workspace.plugins.length" class="list-empty">
-            导入 SKILL.md 或文本资源包，或添加一个 MCP 工具服务。
-          </p>
+              <div class="plugin-controls">
+                <small v-if="item.type === 'mcp' || item.resources?.length">{{ item.type === 'skill' ? item.resources.length + ' 项参考资源' : item.has_token ? '访问凭据已保存' : '外部工具服务' }}</small>
+                <div class="item-actions">
+                  <button v-if="item.type === 'mcp'" type="button" :disabled="blocked" @click="probeMcp(item)">连接并列出工具</button>
+                  <button type="button" :disabled="blocked" @click="openEditor(item.type === 'skill' ? 'skill' : 'plugin', item)">{{ item.type === 'skill' ? '查看指令' : '编辑' }}</button>
+                  <button v-if="!item.builtin" type="button" :disabled="blocked" @click="confirmDelete('plugins', item)">删除</button>
+                </div>
+              </div>
+              <section v-if="item.id === 'builtin-practical-system'"
+                class="business-connection"
+                :class="toolConnectionTone"
+                aria-label="业务工具连接"
+                aria-live="polite"
+              >
+                <div class="business-connection-copy">
+                  <strong><span class="business-connection-dot" aria-hidden="true"></span>{{ toolConnectionTitle }}</strong>
+                  <p v-if="toolConnectionMessage && toolConnectionTone !== 'ready'">{{ toolConnectionMessage }}</p>
+                  <p v-if="toolRetryAfter > 0" aria-live="off">请在 {{ toolRetryAfter }} 秒后重试。</p>
+                  <p v-if="toolConnection?.action === 'review_result'">请先查看操作回执并核对实际结果。</p>
+                  <details class="business-connection-details">
+                    <summary>连接详情</summary>
+                    <p v-if="toolConnectionMessage && toolConnectionTone === 'ready'">{{ toolConnectionMessage }}</p>
+                    <dl>
+                      <dt>连接阶段</dt><dd>{{ toolConnectionStage }}</dd>
+                      <dt>错误码</dt><dd><code>{{ toolConnection?.error || '未记录' }}</code></dd>
+                      <dt>HTTP 状态</dt><dd>{{ toolConnection?.http_status ?? '未记录' }}</dd>
+                      <dt>已注册 school_capability</dt>
+                      <dd>{{ toolRegistration?.school_capability === true ? '是' : toolRegistration?.school_capability === false ? '否' : '未知' }}</dd>
+                      <dt>已注册工具数量</dt><dd>{{ toolRegistration?.tool_count ?? '未知' }}</dd>
+                      <dt>已注册学校能力数量</dt><dd>{{ toolRegistration?.capability_count ?? '未知' }}</dd>
+                      <dt>已加入模型请求的 school_capability</dt>
+                      <dd>{{ toolDispatch?.school_capability === true ? '是' : toolDispatch?.school_capability === false ? '否' : '尚未构建请求或状态未知' }}</dd>
+                      <dt>模型请求携带工具数量</dt><dd>{{ toolDispatch?.tool_count ?? '尚未构建请求或状态未知' }}</dd>
+                    </dl>
+                    <p>工具记录来自最近一轮模型任务。注册和加入请求不代表模型已接受或调用工具，也不代表业务执行成功。</p>
+                  </details>
+                </div>
+                <button
+                  v-if="toolActionLabel"
+                  type="button"
+                  :disabled="toolActionBlocked"
+                  @click="handleToolConnectionAction"
+                >
+                  {{ toolActionPending ? '处理中…' : toolActionLabel }}
+                </button>
+              </section>
+              <div v-if="mcpResults[item.id]" class="probe-results" role="status">
+                <p>{{ mcpResults[item.id].message }}</p>
+                <ul v-if="mcpResults[item.id].tools?.length">
+                  <li v-for="tool in mcpResults[item.id].tools" :key="tool.name"><strong>{{ tool.name }}</strong><span>{{ tool.description }}</span></li>
+                </ul>
+              </div>
+            </article>
+            <p v-if="scope && !loading && !group.items.length" class="plugin-empty">{{ group.type === 'skill' ? '暂无已集成的 Skill' : '尚未添加 MCP 服务' }}</p>
+          </section>
         </template>
 
         <template v-if="section === 'memories'">
@@ -1221,7 +1107,12 @@
 
 <script setup>
 import { invoke } from '@tauri-apps/api/core';
-import { ArrowUp, Check, ChevronDown, Folder, Plus, Shield, ShieldCheck, Square } from '@lucide/vue';
+import {
+  Activity, ArrowUp, Bell, BookOpen, Brain, Cable, Check, ChevronDown, CircleHelp,
+  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, PanelLeftClose, PanelLeftOpen, Pencil,
+  Plus, Presentation, Puzzle, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, ShieldOff,
+  Square, SquarePen, SquareTerminal, Trash2
+} from '@lucide/vue';
 import AgentAttachments from './AgentAttachments.vue';
 import AgentUsage from './AgentUsage.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
@@ -1237,39 +1128,23 @@ import {
 import menuGuides from '../../shared/operation-guides.json';
 import { renderAgentMarkdown, resolveAgentMarkdownUrl } from '../../shared/agentMarkdown';
 import { useWindowAppearance } from './useWindowAppearance';
-const navigation = [
-  {
-    id: 'chat',
-    label: '聊天',
-    path: 'M21 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18 0Z M7 10h8M7 14h5'
-  },
-  {
-    id: 'models',
-    label: '模型',
-    path: 'm12 2 9 5v10l-9 5-9-5V7l9-5Zm0 0v10m9-5-9 5-9-5m9 5v10'
-  },
-  {
-    id: 'plugins',
-    label: '插件',
-    path: 'M8 3H3v5h3a3 3 0 1 1 0 6H3v7h7v-3a3 3 0 1 1 6 0v3h5v-7h-3a3 3 0 1 1 0-6h3V3h-7v3a3 3 0 1 1-6 0V3Z'
-  },
-  {
-    id: 'memories',
-    label: '记忆',
-    path: 'M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3M8 2h8v4H8V2Zm-1 9h10M7 15h10'
-  },
-  {
-    id: 'tasks',
-    label: '定时任务',
-    path: 'M12 8v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'
-  },
-  {
-    id: 'reminders',
-    label: '提醒',
-    path: 'M5 9a7 7 0 0 1 14 0v7l2 3H3l2-3V9Zm5 13h4'
-  },
-  { id: 'status', label: '状态', path: 'M3 12h4l3-8 4 16 3-8h4' }
+const mainNavigation = [
+  { id: 'plugins', label: '插件', icon: Puzzle },
+  { id: 'tasks', label: '定时任务', icon: Clock3 },
+  { id: 'reminders', label: '提醒', icon: Bell }
 ];
+const settingsNavigation = [
+  { id: 'models', label: '模型', icon: Server },
+  { id: 'memories', label: '记忆', icon: Brain },
+  { id: 'status', label: '运行状态', icon: Activity }
+];
+const accessOptions = [
+  { id: 'read', label: '仅可查看', icon: ShieldCheck, description: '读取附件、工作区和已授权的学校数据。' },
+  { id: 'confirm', label: '确认后修改', icon: Shield, description: '写入文件、修改学校数据或调用 MCP 前逐次确认。' },
+  { id: 'full', label: '完全访问', icon: ShieldOff, description: '直接写入所选工作区、调用已启用的 MCP。学校写操作仍需确认。' }
+];
+const compactWindow = window.matchMedia('(max-width: 720px)');
+const sidebarOpen = ref(!compactWindow.matches);
 const emptyWorkspace = () => ({
   active_conversation_id: '',
   conversations: [],
@@ -1295,9 +1170,14 @@ const conflictSides = [
   { id: 'cloud', label: '云端' }
 ];
 const workspace = reactive(emptyWorkspace());
+const officeIcons = { 'builtin-excel': FileSpreadsheet, 'builtin-word': FileText, 'builtin-ppt-master': Presentation };
+const pluginGroups = computed(() => [
+  { type: 'skill', label: 'Skills', icon: BookOpen, items: workspace.plugins.filter(item => item.type === 'skill') },
+  { type: 'mcp', label: 'MCP 服务', icon: Cable, items: workspace.plugins.filter(item => item.type === 'mcp') }
+]);
 const workMode = ref('chat'), attachments = ref([]), liveUsage = ref(null), liveGoal = ref(null);
 const accessMode = ref('confirm');
-const composerMenu = ref('');
+const openMenu = ref('');
 const attachmentPicker = ref(null);
 let sentDraft = null;
 const goalStates = { active: '进行中', paused: '已暂停', completed: '已完成', blocked: '需要处理' };
@@ -1366,7 +1246,7 @@ const toolRetryAfter = computed(() => Math.max(0, Math.ceil((toolRetryAt.value -
 const toolActionLabel = computed(() => {
   if (toolConnection.value?.action === 'authorize' && !toolConnection.value.can_manage_cli) return '';
   return ({ connect: '连接业务工具', retry: '重试连接', authorize: '打开 CLI 授权', login: '重新登录业务工具',
-    binding: '打开绑定设置', new_task: '新建业务任务', review_result: '核对结果后继续', enable_plugin: '管理插件' })[toolConnection.value?.action] || '';
+    binding: '打开绑定设置', new_task: '新建业务任务', review_result: '核对结果后继续' })[toolConnection.value?.action] || '';
 });
 const toolActionBlocked = computed(() => blocked.value || bootstrapping || editorDialog.value?.open
   || modelLoading.value || listingChatModels.value || toolConnection.value?.state === 'connecting' || toolRetryAfter.value > 0);
@@ -1414,7 +1294,7 @@ watch(
   }
 );
 const sectionLabel = computed(
-  () => navigation.find((item) => item.id === section.value)?.label || 'Agent'
+  () => [...mainNavigation, ...settingsNavigation].find((item) => item.id === section.value)?.label || 'Agent'
 );
 const activeConversation = computed(() =>
   workspace.conversations.find(
@@ -1429,12 +1309,15 @@ const currentGoal = computed(() => {
   return goal;
 });
 const resumeGoal = computed(() => ['active', 'paused', 'blocked'].includes(currentGoal.value?.status));
-const readOnly = computed(() => workMode.value === 'plan' || accessMode.value === 'read');
-const accessLabel = computed(() => readOnly.value ? '仅可查看' : '确认后修改');
+const selectedAccess = computed(() => {
+  const mode = workMode.value === 'plan' ? 'read' : accessMode.value;
+  return accessOptions.find(option => option.id === mode);
+});
 const sendLabel = computed(() => resumeGoal.value ? '继续目标'
   : { chat: '发送', plan: '生成计划', goal: '开始目标' }[workMode.value]);
 const operations = computed(() => (Array.isArray(activeConversation.value?.operations)
   ? activeConversation.value.operations : []).slice(-50).reverse());
+const emptyChat = computed(() => !history.value.length && !busy.value && !activeText.value && !currentGoal.value && !operations.value.length);
 const operationStorageError = ref('');
 
 function receiptUrl(item) {
@@ -1477,6 +1360,11 @@ async function copyOperation(item) {
   try { if (await request('copy-operation', { operation_id: item.operation_id })) notice.value = '回执地址已复制。'; }
   catch { notice.value = '未能访问剪贴板，请选择上方回执地址手动复制。'; }
 }
+async function copyReply(text) {
+  try {
+    if (await request('copy-reply', { text })) notice.value = '回复已复制。';
+  } catch (reason) { error.value = reason.message; }
+}
 const filteredConversations = computed(() =>
   workspace.conversations
     .filter((item) =>
@@ -1505,7 +1393,7 @@ const missedItems = computed(
 const blocked = computed(
   () => !scope.value || loading.value || pending.value || busy.value
 );
-watch([blocked, section, commandApproval], () => closeComposerMenu());
+watch([blocked, section, commandApproval], () => closeMenu());
 const canSend = computed(
   () =>
     !blocked.value &&
@@ -1680,7 +1568,7 @@ function wipe() {
   attachments.value = [];
   workMode.value = 'chat';
   accessMode.value = 'confirm';
-  closeComposerMenu();
+  closeMenu();
   liveUsage.value = null;
   liveGoal.value = null;
   sentDraft = null;
@@ -1750,7 +1638,7 @@ async function refreshApproval() {
     if (next) {
       menuGuideDialog.value?.close();
       confirmDialog.value?.close();
-      if (next.run_id && !approvalInEditor.value) section.value = 'chat';
+      if (next.run_id && !approvalInEditor.value) openSection('chat');
       await nextTick();
       if (commandApproval.value?.id === next.id) approvalDetails.value?.focus({ preventScroll: true });
     }
@@ -1804,11 +1692,11 @@ function applyWorkspace(value, select = false) {
     if (!retainedIds.has(id)) promptDrafts.delete(id);
   }
   if (transitioned) {
-    closeComposerMenu();
+    closeMenu();
     prompt.value = promptDrafts.get(nextId)?.prompt || '';
     attachments.value = promptDrafts.get(nextId)?.files || [];
     const access = promptDrafts.get(nextId)?.access ?? activeConversation.value?.access_mode;
-    accessMode.value = access === 'read' ? 'read' : 'confirm';
+    accessMode.value = accessOptions.some(option => option.id === access) ? access : 'confirm';
     liveUsage.value = null;
     liveGoal.value = null;
   }
@@ -2125,14 +2013,17 @@ async function newConversation() {
     source.value = previousSource;
     model.value =
       previousSource === 'school' ? school.value.model : previousModel;
-    section.value = 'chat';
+    openSection('chat');
     prompt.value = '';
     await nextTick();
     promptInput.value?.focus();
   }
 }
 async function selectConversation(item) {
-  if (item.id === workspace.active_conversation_id) return;
+  if (item.id === workspace.active_conversation_id) {
+    openSection('chat');
+    return;
+  }
   const value = await workspaceEdit(
     'conversations',
     'select',
@@ -2141,7 +2032,7 @@ async function selectConversation(item) {
     '',
     true
   );
-  if (value) scrollMessages();
+  if (value) openSection('chat');
 }
 function sourceChanged() {
   model.value = defaultModel(source.value);
@@ -2408,6 +2299,7 @@ async function saveEditor() {
       applyProfiles(value.profiles);
       resetConflicts();
     } else if (!applyWorkspace(value)) await refreshWorkspace();
+    if (type === 'plugin' && item) delete mcpResults[item.id];
     notice.value = type === 'profile'
       ? '已加密保存到本机，待手动同步云端。'
       : '已保存。';
@@ -2465,43 +2357,66 @@ async function toggleItem(target, item, enabled) {
     null,
     enabled ? '已启用。' : '已停用。'
   );
-  if (!value) await refreshWorkspace().catch(() => {});
+  if (value && item.builtin) await refreshStatus();
+  else if (!value) await refreshWorkspace().catch(() => {});
 }
 async function importSkill() {
   await perform('import-skill', {}, 'Skill 已导入。', { refresh: true });
 }
-function closeComposerMenu(returnFocus = false) {
-  const menu = composerMenu.value;
+function openSection(id) {
+  section.value = id;
+  closeMenu();
+  if (compactWindow.matches) sidebarOpen.value = false;
+  if (id === 'chat') scrollMessages();
+}
+function toggleSidebar() {
+  sidebarOpen.value = !sidebarOpen.value;
+  closeMenu();
+  nextTick(() => document.querySelector(sidebarOpen.value ? '.sidebar-brand .icon-button' : '#agent-show-sidebar')?.focus());
+}
+function fitSidebar() {
+  sidebarOpen.value = !compactWindow.matches;
+  closeMenu();
+}
+function closeMenu(returnFocus = false) {
+  const menu = openMenu.value;
   if (!menu) return;
-  composerMenu.value = '';
-  if (returnFocus) document.getElementById('agent-composer-' + menu)?.focus();
+  openMenu.value = '';
+  if (returnFocus) document.querySelector(`[data-agent-menu="${menu}"] > button`)?.focus();
 }
-function toggleComposerMenu(menu) {
-  composerMenu.value = composerMenu.value === menu ? '' : menu;
+function toggleMenu(menu) {
+  openMenu.value = openMenu.value === menu ? '' : menu;
 }
-function dismissComposerMenu(event) {
-  if (!composerMenu.value) return;
-  const menu = event.target instanceof Element ? event.target.closest('[data-composer-menu]') : null;
-  if (menu?.dataset.composerMenu !== composerMenu.value) closeComposerMenu();
+function dismissMenu(event) {
+  if (!openMenu.value) return;
+  const menu = event.target instanceof Element ? event.target.closest('[data-agent-menu]') : null;
+  if (menu?.dataset.agentMenu !== openMenu.value) closeMenu();
 }
-function dismissComposerOnEscape(event) {
-  if (!composerMenu.value) return;
+function dismissMenuOnEscape(event) {
+  if (!openMenu.value) {
+    if (compactWindow.matches && sidebarOpen.value && !event.target.closest('dialog')) toggleSidebar();
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
-  closeComposerMenu(true);
+  closeMenu(true);
 }
 function chooseAccess(access) {
   if (workMode.value !== 'plan') accessMode.value = access;
-  closeComposerMenu(true);
+  closeMenu(true);
 }
 function chooseFolder(clear) {
-  closeComposerMenu();
+  closeMenu();
   return perform(clear ? 'clear-folder' : 'pick-folder', { conversation_id: workspace.active_conversation_id }, '', { refresh: true });
 }
 function pickAttachments() {
-  return perform('pick-attachments', {}, '');
+  return perform('pick-attachments', {
+    conversation_id: workspace.active_conversation_id,
+    retained_ids: attachments.value.map(file => file.attachment_id).filter(Boolean)
+  }, '');
 }
 function executePlan() {
+  if (workMode.value === 'plan' && accessMode.value === 'full') accessMode.value = 'confirm';
   workMode.value = 'goal';
   prompt.value = ['按上一条计划执行。', prompt.value.trim()].filter(Boolean).join('\n');
   return send(true);
@@ -2514,6 +2429,7 @@ async function probeProfile(item) {
   }
 }
 async function probeMcp(item) {
+  delete mcpResults[item.id];
   const value = await perform('probe-mcp', { id: item.id }, '');
   if (value)
     mcpResults[item.id] = {
@@ -2667,7 +2583,6 @@ async function stop() {
 async function handleToolConnectionAction() {
   if (toolActionBlocked.value || bootstrapping) return;
   const action = toolConnection.value?.action;
-  if (action === 'enable_plugin') { section.value = 'plugins'; return; }
   const requestAction = ({ connect: 'reconnect', retry: 'reconnect', login: 'reconnect',
     authorize: 'open-cli-authorization', binding: 'open-binding', new_task: 'restart-business-task', review_result: 'reconnect' })[action];
   if (!requestAction) return;
@@ -2747,9 +2662,10 @@ function restoreVisibility() {
   }
 }
 onMounted(() => {
+  compactWindow.addEventListener('change', fitSidebar);
   window.addEventListener('practical-agent-confirmation', refreshApproval);
-  document.addEventListener('pointerdown', dismissComposerMenu);
-  document.addEventListener('focusin', dismissComposerMenu);
+  document.addEventListener('pointerdown', dismissMenu);
+  document.addEventListener('focusin', dismissMenu);
   bootstrap().then(refreshApproval);
   statusTimer = setInterval(refreshStatus, 5000);
   clockTimer = setInterval(() => { clockNow.value = Date.now(); }, 1000);
@@ -2757,9 +2673,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  compactWindow.removeEventListener('change', fitSidebar);
   window.removeEventListener('practical-agent-confirmation', refreshApproval);
-  document.removeEventListener('pointerdown', dismissComposerMenu);
-  document.removeEventListener('focusin', dismissComposerMenu);
+  document.removeEventListener('pointerdown', dismissMenu);
+  document.removeEventListener('focusin', dismissMenu);
   clearInterval(statusTimer);
   clearInterval(clockTimer);
   wipe();
@@ -2797,15 +2714,15 @@ onBeforeUnmount(() => {
 @media (max-width: 640px) {
   .main-panel .agent-approval-card { position: fixed; inset: auto 10px 10px; z-index: 2; margin: 0; }
 }
-.business-connection { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 28px 8px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 7px; background: var(--sidebar); }
+.business-connection { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 12px 0 0 48px; padding: 9px 12px; border-radius: 8px; background: var(--sidebar); }
 .business-connection-copy { min-width: 0; }
 .business-connection strong { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.7; font-weight: 600; }
 .business-connection p { margin-top: 3px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .business-connection button { flex: none; }
 .business-connection-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-.business-connection.ready .business-connection-dot { background: #247b50; }
-.business-connection.connecting .business-connection-dot { background: var(--primary); }
-.business-connection.unavailable .business-connection-dot { background: var(--error); }
+.ready .business-connection-dot { background: #44825e; }
+.connecting .business-connection-dot { background: var(--primary); }
+.unavailable .business-connection-dot { background: var(--caution); }
 .business-connection-details { margin-top: 7px; font-size: 12px; }
 .business-connection-details summary { cursor: pointer; line-height: 1.7; }
 .business-connection-details dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(72px, 1fr); gap: 6px 16px; margin: 9px 0; }
@@ -2815,8 +2732,8 @@ onBeforeUnmount(() => {
 .business-connection.ready .business-connection-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 .business-connection.ready .business-connection-details { margin-top: 0; }
 .business-connection.ready .business-connection-details[open] { flex-basis: 100%; }
-@media (max-width: 900px) {
-  .business-connection { align-items: flex-start; flex-wrap: wrap; margin-right: 16px; margin-left: 16px; gap: 8px; }
+@media (max-width: 720px) {
+  .business-connection { margin-left: 0; }
 }
 .operation-receipts { margin: 20px 0; padding: 14px; border: 1px solid var(--line, #d9dce3); border-radius: 8px; }
 .operation-receipts summary { cursor: pointer; font-weight: 600; }
@@ -2829,8 +2746,8 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
-.menu-guide-dialog { box-sizing: border-box; width: min(760px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; padding: 24px; }
-.menu-guide-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.menu-guide-dialog { box-sizing: border-box; width: min(760px, calc(100vw - 32px)); max-height: 85vh; overflow: auto; padding: 0 24px 24px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); color: inherit; }
+.menu-guide-dialog header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 16px; background: var(--surface); }
 .menu-guide-dialog h2 { margin: 0; font-size: 20px; }
 .menu-guide-dialog h3 { margin: 24px 0 8px; font-size: 15px; }
 .menu-guide-dialog p, .menu-guide-dialog li { font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }

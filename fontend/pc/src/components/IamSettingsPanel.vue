@@ -137,9 +137,9 @@ async function reviewConflict(row) {
     if (current(token)) state.conflictError = error.message || '绑定迁移未完成';
   } finally { if (current(token)) state.approvingId = 0; }
 }
-async function copyCallback() {
-  try { await navigator.clipboard.writeText(state.settings.callback_url); state.notice = '回调地址已复制。'; }
-  catch { state.error = '复制失败，请在回调地址中手动选择并复制。'; }
+async function copyUrl(url, label) {
+  try { await navigator.clipboard.writeText(url); state.notice = `${label}已复制。`; }
+  catch { state.error = `复制失败，请在${label}中手动选择并复制。`; }
 }
 watch(() => props.sessionKey, () => {
   generation++;
@@ -169,8 +169,14 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
       <section v-if="state.settings" class="iam-callback">
         <h3>校方登记回调</h3>
         <p class="iam-help">将此完整地址登记到校方应用的回调配置；本系统不能核实校方是否已登记。</p>
-        <el-input :model-value="state.settings.callback_url" readonly aria-label="学校回调地址"><template #append><el-button :icon="Copy" @click="copyCallback">复制</el-button></template></el-input>
-        <p class="iam-help">保存并登记回调后，退出到当前学校登录页，选择统一身份认证完成授权。仅关联已开通的本校学号或工号账号。</p>
+        <el-input :model-value="state.settings.callback_url" readonly aria-label="学校回调地址"><template #append><el-button :icon="Copy" @click="copyUrl(state.settings.callback_url, '回调地址')">复制</el-button></template></el-input>
+        <p class="iam-help">登记回调后可使用本校学号或工号登录。首次登录缺少账号时，系统核对本校教务档案并为符合条件的教师或学生开户。</p>
+      </section>
+      <section v-if="state.settings?.login_url" class="iam-callback">
+        <h3>固定登录入口</h3>
+        <p class="iam-help">可用于学校门户链接或浏览器收藏。访问后自动前往校方认证，完成后返回本系统；单账号自动登录，多账号由本人选择。</p>
+        <el-input :model-value="state.settings.login_url" readonly aria-label="统一认证固定登录地址"><template #append><el-button :icon="Copy" @click="copyUrl(state.settings.login_url, '固定登录地址')">复制</el-button></template></el-input>
+        <p class="iam-help">手机默认进入移动端，电脑默认进入 PC 端。固定入口用于发起登录，校方回调仍登记上方回调地址。</p>
       </section>
       <section v-if="state.settings" class="iam-callback iam-conflicts" aria-label="身份绑定冲突">
         <div class="iam-heading">

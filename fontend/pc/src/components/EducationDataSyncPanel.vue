@@ -12,6 +12,10 @@ const props = defineProps({
 });
 
 const resources = [{ value: 'student', label: '学生' }, { value: 'teacher', label: '教职工' }];
+const accountRules = {
+  student: '学生同步只维护档案，学生账号可在用户管理中开通。',
+  teacher: '新增教职工会以工号开通教师账号。已有档案仅在按完整工号同步时补开账号。',
+};
 const activeStatuses = ['queued', 'fetching', 'applying', 'retry_wait'];
 const statusNames = {
   queued: '等待执行', fetching: '拉取中', applying: '写入中', retry_wait: '等待自动重试',
@@ -345,7 +349,7 @@ async function startFiltered() {
   const checked = state.filteredProbe;
   const sequence = filteredSequence;
   try {
-    await ElMessageBox.confirm(`当前条件检查匹配 ${numberText(checked.total)} 条${resourceLabel(resource)}，将按这些条件重新拉取并同步档案。来源数据可能变化，实际匹配数量以任务结果为准。仍按学号或工号匹配档案、跳过管理员；保留已有密码、角色及绑定，不删除来源中缺失的记录，新档案不自动开户。`, '按条件同步', {
+    await ElMessageBox.confirm(`当前条件匹配 ${numberText(checked.total)} 条${resourceLabel(resource)}，实际数量以重新拉取的结果为准。${accountRules[resource]}同步跳过管理员，保留已有账号的密码、角色和绑定，以及本次来源中缺失的档案。`, '按条件同步', {
       confirmButtonText: '按条件同步', cancelButtonText: '返回', type: 'warning',
     });
   } catch { return; }
@@ -382,7 +386,7 @@ async function startJob(resource, previousJob = null) {
   const filteredRetry = previousJob?.scope === 'filtered';
   const action = previousJob ? (filteredRetry ? '按原条件重新拉取' : '重新完整拉取') : '发起同步';
   try {
-    await ElMessageBox.confirm(`${resourceLabel(resource)}按学号或工号新增、更新基础档案，跳过管理员；保留已有密码、角色及账号绑定，不删除来源中缺失的记录，新档案不会自动开户。${previousJob ? (filteredRetry ? '将使用原任务的查询条件创建新任务，从第一页重新拉取；条件不可用时会报错，实际匹配数量以新任务结果为准。' : '将创建新任务从第一页拉取。') : ''}`, action, {
+    await ElMessageBox.confirm(`${accountRules[resource]}同步跳过管理员，保留已有账号的密码、角色和绑定，以及本次来源中缺失的档案。${previousJob ? (filteredRetry ? '将按原任务条件从第一页重新拉取，实际匹配数量以新任务为准。' : '将从第一页重新完整拉取。') : ''}`, action, {
       confirmButtonText: action, cancelButtonText: '返回', type: 'warning',
     });
   } catch { return; }
@@ -406,7 +410,7 @@ async function cancelJob(job) {
   if (pendingRequest.value || !isActive(job)) return;
   const token = generation;
   try {
-    await ElMessageBox.confirm('取消后停止后续处理，已写入的档案不会回滚。', '取消同步任务', { confirmButtonText: '取消任务', cancelButtonText: '继续执行', type: 'warning' });
+    await ElMessageBox.confirm('取消后停止后续处理，已写入的档案和已开通的账号会保留。', '取消同步任务', { confirmButtonText: '取消任务', cancelButtonText: '继续执行', type: 'warning' });
   } catch { return; }
   if (!isCurrent(token)) return;
   await mutate(`cancel:${job.id}`, async current => {
@@ -612,12 +616,12 @@ onBeforeUnmount(() => {
 
         <section class="sync-section">
           <div class="sync-section-heading"><div><h3>人员同步</h3><span>教务计划、课表：等待接口文档，暂未接入。</span></div></div>
-          <p class="sync-help">按学号、工号增改；跳过管理员，保留密码、角色及绑定。不删除来源中缺失的记录，新档案不自动开户。</p>
+          <p class="sync-help">按本校学号或工号匹配档案，跳过管理员，保留已有账号的密码、角色和绑定，以及本次来源中缺失的档案。</p>
           <p class="sync-help">拉取 → 页面队列 → 档案写入。页面消费完成后才核对最终结果，拉取完成不代表同步成功。</p>
           <div v-for="resource in resources" :key="resource.value" class="sync-resource-row">
             <strong>{{ resource.label }}</strong>
             <span v-if="resource.value === 'student'">{{ { active_new: '新增仅在校；已有档案继续同步学籍，不自动停用登录', all: '全部历史学生', existing: '仅更新已有学生档案' }[state.settings?.student_policy] || '请先读取配置' }}</span>
-            <span v-else>按工号匹配；管理员整条跳过</span>
+            <span v-else>{{ accountRules.teacher }}</span>
             <div class="sync-actions">
               <el-button :disabled="!canRun || hasActiveJob" :loading="state.busy === `probe:${resource.value}`" @click="probe(resource.value)">检查连接</el-button>
               <el-button type="primary" :disabled="!canRun || hasActiveJob" :loading="state.busy === `start:${resource.value}`" @click="startJob(resource.value)">同步{{ resource.label }}</el-button>

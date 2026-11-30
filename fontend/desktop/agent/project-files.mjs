@@ -9,8 +9,8 @@ export function projectFileTool({ writable, rpc, countTool }) {
   return {
     name: 'project_file',
     label: '本机项目文件',
-    description: '列出绑定项目目录、读取文本和表格。图片识别需要用户从聊天输入框添加附件。'
-      + (writable ? '在现有目录中写入文本前，Agent 窗口向用户展示完整文件路径和新内容，用户仅可批准本次写入。' : ''),
+    description: '列出绑定项目目录，读取文本和已启用插件支持的 Word、Excel、PPT 文件。图片可从聊天输入框添加。'
+      + (writable ? '可按当前会话的运行权限，在项目已有目录中创建或替换文本文件。' : ''),
     parameters: { type: 'object', properties, required: ['action'], additionalProperties: false },
     executionMode: 'sequential',
     async execute(_id, params, signal) {

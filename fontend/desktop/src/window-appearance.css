@@ -78,7 +78,7 @@
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.switch-school,.add-school) {
   color: var(--window-accent);
 }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.domain-field, .connection-form > input, .agent-shell :where(button, input, select, textarea)) {
+:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.domain-field, .connection-form > input) {
   border-radius: var(--control-radius);
 }
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) .connect-button {
@@ -87,29 +87,7 @@
 :root[data-ui-style="liquid_glass"] .connect-button {
   box-shadow: inset 0 1px 0 #ffffff55, 0 5px 14px #164a8720;
 }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) .agent-shell { background: var(--skin-canvas); }
-:root[data-ui-style="liquid_glass"] .agent-shell :is(.navigation, .conversation-sidebar, .main-panel) {
-  background: var(--skin-pane);
-  border-color: var(--skin-edge);
-}
-:root[data-ui-style="liquid_glass"] .agent-shell .navigation {
-  background: var(--skin-chrome);
-  -webkit-backdrop-filter: var(--skin-dock-blur, none);
-  backdrop-filter: var(--skin-dock-blur, none);
-  box-shadow: var(--skin-rim);
-}
-:root[data-ui-style="liquid_glass"] .agent-shell .composer {
-  background: var(--skin-card);
-  border-radius: var(--composer-radius, var(--skin-card-radius));
-  box-shadow: var(--skin-rim), 0 4px 14px #182e4e10;
-}
-:root[data-ui-style="obsidian_pro"] .brand-mark { border-radius: 4px; }
-:root[data-ui-style="obsidian_pro"] .navigation { background: var(--skin-canvas); }
-:root[data-ui-style="ivory_editorial"] :is(.panel-heading h1,.brand strong) {
-  font-family: var(--skin-heading-font);
-}
-:root[data-ui-style="ivory_editorial"] .panel-heading { border-top: 3px solid var(--skin-ink); }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.product-name,.school-identity,.recent-schools h2,.school-row,footer) {
+:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.product-name,.school-identity,.recent-schools h2,.school-row,.connection-page footer) {
   color: var(--connection-muted);
 }
 :root[data-ui-style="liquid_glass"][data-window-inactive] {

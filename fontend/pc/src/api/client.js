@@ -2,6 +2,12 @@ import { createSessionCoordination, isCookieSessionRequest, isSessionMutation } 
 import { schoolDemo, schoolDemoHeaders } from '../../../shared/schoolDemo';
 
 export const apiBase = import.meta.env.VITE_API_BASE || '/api';
+const exportTaskActions = new Set([
+  '/export/create', '/export/retry', '/expense/export',
+  '/internship/export-base-word', '/internship/export-implementation-pdf',
+  '/internship/export-practice-score-sheet', '/internship/export-statistics',
+  '/practice/export-schedules', '/social-practice/export-statistics', '/social-practice/export-documents',
+]);
 let refreshPromise = null;
 let sessionGeneration = 0;
 let sessionChanging = false;
@@ -73,6 +79,7 @@ async function sendRequest(path, options = {}, canRefresh = true) {
   const {
     timeoutMs: rawTimeoutMs,
     refreshOnUnauthorized = true,
+    readAttachment,
     isCurrent = () => true,
     signal: externalSignal,
     headers = {},
@@ -128,11 +135,13 @@ async function sendRequest(path, options = {}, canRefresh = true) {
           ...fetchOptions,
           signal: abortController?.signal || externalSignal,
         });
-        payload = await response.json().catch(error => {
-          if (error?.name === 'AbortError') throw error;
-          if (mutation) throw new Error('接口响应格式错误', { cause: error });
-          return { code: response.status, message: '接口响应格式错误', data: null };
-        });
+        payload = readAttachment && response.ok && /^attachment\b/i.test(response.headers.get('Content-Disposition') || '')
+          ? { code: 0, data: await readAttachment(response) }
+          : await response.json().catch(error => {
+            if (error?.name === 'AbortError') throw error;
+            if (mutation) throw new Error('接口响应格式错误', { cause: error });
+            return { code: response.status, message: '接口响应格式错误', data: null };
+          });
         if (mutation) {
           if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Number.isFinite(payload.code)) {
             throw new Error('接口响应格式错误');
@@ -192,7 +201,17 @@ async function sendRequest(path, options = {}, canRefresh = true) {
     throw error;
   }
 
-  return payload.data;
+  const data = payload.data;
+  if (fetchOptions.method === 'POST' && exportTaskActions.has(path.split('?')[0])) {
+    const record = data?.task ?? data?.export_task ?? data?.item ?? data;
+    const id = Number(record?.id ?? record?.task_id ?? record?.export_task_id ?? record);
+    if (Number.isSafeInteger(id) && id > 0) {
+      const task = { ...(typeof record === 'object' ? record : {}), id };
+      window.dispatchEvent(new CustomEvent('practical:export-task-created', { detail: task }));
+      return { ...data, task };
+    }
+  }
+  return data;
 }
 
 export async function waitForPendingRefresh() {

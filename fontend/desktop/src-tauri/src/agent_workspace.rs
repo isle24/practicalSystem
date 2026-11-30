@@ -11,14 +11,145 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
-const BUILTIN_ID: &str = "builtin-practical-system";
 const MAX_BYTES: usize = 3 * 1024 * 1024;
 const SKILL_BYTES: usize = 1024 * 1024;
-const BUILTIN_CONTENT: &str = include_str!("../../agent/skills/practical-system/SKILL.md");
-const BUILTIN_WORKFLOWS: &str =
-    include_str!("../../agent/skills/practical-system/references/workflows.md");
-const BUILTIN_MENUS: &str =
-    include_str!("../../agent/skills/practical-system/references/menu-guides.json");
+
+struct SkillResource {
+    path: &'static str,
+    content: &'static str,
+    in_prompt: bool,
+}
+
+struct BuiltinSkill {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    extensions: &'static [&'static str],
+    content: &'static str,
+    resources: &'static [SkillResource],
+}
+
+const SCHOOL_SKILL: BuiltinSkill = BuiltinSkill {
+    id: "builtin-practical-system",
+    name: "实习实践系统",
+    description: "本项目内置流程、逐菜单操作说明与已授权工具。",
+    extensions: &[],
+    content: include_str!("../../agent/skills/practical-system/SKILL.md"),
+    resources: &[
+        SkillResource {
+            path: "references/workflows.md",
+            content: include_str!("../../agent/skills/practical-system/references/workflows.md"),
+            in_prompt: true,
+        },
+        SkillResource {
+            path: "references/menu-guides.json",
+            content: include_str!(
+                "../../agent/skills/practical-system/references/menu-guides.json"
+            ),
+            in_prompt: false,
+        },
+    ],
+};
+
+const BUILTIN_SKILLS: &[BuiltinSkill] = &[
+    SCHOOL_SKILL,
+    BuiltinSkill {
+        id: "builtin-ppt-master",
+        name: "PPTMaster",
+        description: "读取 PPTX，按演示目标整理逐页大纲、版式建议与讲者备注。",
+        extensions: &["pptx"],
+        content: include_str!("../../agent/skills/ppt-master/SKILL.md"),
+        resources: &[
+            SkillResource {
+                path: "references/instructional.md",
+                content: include_str!("../../agent/skills/ppt-master/references/instructional.md"),
+                in_prompt: true,
+            },
+            SkillResource {
+                path: "LICENSE",
+                content: include_str!("../../agent/skills/ppt-master/LICENSE"),
+                in_prompt: false,
+            },
+        ],
+    },
+    BuiltinSkill {
+        id: "builtin-word",
+        name: "Word",
+        description: "读取 DOCX，校对、改写或起草可复制到 Word 的文稿。",
+        extensions: &["docx"],
+        content: include_str!("../../agent/skills/word/SKILL.md"),
+        resources: &[],
+    },
+    BuiltinSkill {
+        id: "builtin-excel",
+        name: "Excel",
+        description: "按工作表和行读取 XLSX、CSV、TSV，核对数据并整理表格或公式。",
+        extensions: &["xlsx", "csv", "tsv"],
+        content: include_str!("../../agent/skills/excel/SKILL.md"),
+        resources: &[],
+    },
+];
+
+impl BuiltinSkill {
+    fn settings(&self, enabled: bool) -> Value {
+        json!({"id":self.id,"type":"skill","name":self.name,"description":self.description,"enabled":enabled,"builtin":true})
+    }
+
+    fn add_content(&self, plugin: &mut Value) {
+        plugin["content"] = json!(self.content);
+        plugin["resources"] = Value::Array(
+            self.resources
+                .iter()
+                .map(|r| json!({"path":r.path,"content":r.content}))
+                .collect(),
+        );
+    }
+
+    fn instructions(&self) -> String {
+        let mut text = self.content.to_owned();
+        for resource in self.resources.iter().filter(|resource| resource.in_prompt) {
+            text.push_str("\n\n");
+            text.push_str(resource.content);
+        }
+        text
+    }
+}
+
+fn builtin_skill(id: &str) -> Option<&'static BuiltinSkill> {
+    BUILTIN_SKILLS.iter().find(|skill| skill.id == id)
+}
+
+pub(crate) fn is_builtin_skill(id: &str) -> bool {
+    builtin_skill(id).is_some()
+}
+
+fn skill_enabled(data: &Value, id: &str) -> bool {
+    data["plugins"].as_array().is_some_and(|plugins| {
+        plugins
+            .iter()
+            .any(|item| item["id"] == id && item["enabled"] == true)
+    })
+}
+
+pub(crate) fn school_skill_enabled(data: &Value) -> bool {
+    skill_enabled(data, SCHOOL_SKILL.id)
+}
+
+pub(crate) fn office_skill_id(extension: &str) -> Option<&'static str> {
+    BUILTIN_SKILLS
+        .iter()
+        .find(|skill| {
+            skill
+                .extensions
+                .iter()
+                .any(|ext| ext.eq_ignore_ascii_case(extension))
+        })
+        .map(|skill| skill.id)
+}
+
+pub(crate) fn office_skill_enabled(data: &Value, extension: &str) -> bool {
+    office_skill_id(extension).is_some_and(|id| skill_enabled(data, id))
+}
 
 fn now() -> i64 {
     SystemTime::now()
@@ -34,10 +165,6 @@ fn id() -> String {
 fn conversation() -> Value {
     let timestamp = now();
     json!({"id":id(),"title":"新会话","created_at":timestamp,"updated_at":timestamp,"mode":"school","work_mode":"chat","access_mode":"confirm","profile_id":"","model":"","revision":"","messages":[],"history":[]})
-}
-
-fn builtin(enabled: bool) -> Value {
-    json!({"id":BUILTIN_ID,"type":"skill","name":"实习实践系统","description":"本项目内置流程、逐菜单操作说明与已授权工具。","enabled":enabled,"content":BUILTIN_CONTENT,"resources":[{"path":"references/workflows.md","content":BUILTIN_WORKFLOWS},{"path":"references/menu-guides.json","content":BUILTIN_MENUS}],"builtin":true})
 }
 
 pub fn normalize(scope: &Value, stored: Value) -> Value {
@@ -102,13 +229,23 @@ pub fn normalize(scope: &Value, stored: Value) -> Value {
         data["active_conversation_id"] = data["conversations"][0]["id"].clone();
     }
     let plugins = data["plugins"].as_array_mut().unwrap();
-    let enabled = plugins
-        .iter()
-        .find(|item| item["id"] == BUILTIN_ID)
-        .and_then(|item| item["enabled"].as_bool())
-        .unwrap_or(true);
-    plugins.retain(|item| item["id"] != BUILTIN_ID);
-    plugins.insert(0, builtin(enabled));
+    let stored_plugins = std::mem::take(plugins);
+    for skill in BUILTIN_SKILLS {
+        let enabled = stored_plugins
+            .iter()
+            .find(|item| item["id"] == skill.id)
+            .and_then(|item| item["enabled"].as_bool())
+            .unwrap_or(true);
+        plugins.push(skill.settings(enabled));
+    }
+    for mut item in stored_plugins {
+        if !item["id"].as_str().is_some_and(is_builtin_skill) {
+            if item["builtin"] == true {
+                item["builtin"] = json!(false);
+            }
+            plugins.push(item);
+        }
+    }
     data
 }
 
@@ -122,7 +259,7 @@ pub fn view(data: &Value) -> Value {
     if let Some(items) = visible["conversations"].as_array_mut() {
         for item in items {
             let show_project = item["project_scope"] == data["scope"];
-            let show_goal = item["execution_scope"] == data["scope"];
+            let same_execution_scope = item["execution_scope"] == data["scope"];
             if let Some(object) = item.as_object_mut() {
                 object
                     .entry("access_mode")
@@ -134,15 +271,20 @@ pub fn view(data: &Value) -> Value {
                 if !show_project {
                     object.remove("project_root");
                 }
-                if !show_goal {
+                if !same_execution_scope {
                     object.remove("goal");
+                    if object.get("access_mode").is_some_and(|mode| mode == "full") {
+                        object.insert("access_mode".into(), json!("confirm"));
+                    }
                 }
             }
         }
     }
     if let Some(items) = visible["plugins"].as_array_mut() {
         for item in items {
-            if item["type"] == "mcp" {
+            if let Some(skill) = item["id"].as_str().and_then(builtin_skill) {
+                skill.add_content(item);
+            } else if item["type"] == "mcp" {
                 let has_token = item["token"].as_str().is_some_and(|s| !s.is_empty());
                 let has_env = item["env"].as_object().is_some_and(|v| !v.is_empty());
                 if let Some(object) = item.as_object_mut() {
@@ -292,10 +434,12 @@ fn edit_inner(data: &mut Value, input: &Value) -> Result<Value, String> {
     } else {
         supplied_id.to_string()
     };
-    if item_id == BUILTIN_ID && section != "plugins" {
-        return Err("内置 Skill ID 不可用于其他分区".into());
-    }
-    if item_id != BUILTIN_ID {
+    let builtin_id = is_builtin_skill(&item_id);
+    if builtin_id {
+        if section != "plugins" {
+            return Err("内置 Skill ID 不可用于其他分区".into());
+        }
+    } else {
         checked_id(&item_id)?;
     }
     let list = data[section].as_array().ok_or("工作区分区无效")?;
@@ -312,7 +456,7 @@ fn edit_inner(data: &mut Value, input: &Value) -> Result<Value, String> {
         return Ok(json!({"section":section,"operation":operation,"id":item_id}));
     }
     if operation == "delete" {
-        if item_id == BUILTIN_ID {
+        if builtin_id {
             return Err("内置 Skill 不能删除".into());
         }
         if previous
@@ -381,7 +525,7 @@ fn edit_inner(data: &mut Value, input: &Value) -> Result<Value, String> {
     }
     let limit = match section {
         "conversations" => 30,
-        "plugins" => 30,
+        "plugins" => 29 + BUILTIN_SKILLS.len(),
         _ => 100,
     };
     if position.is_none() && list.len() >= limit {
@@ -424,14 +568,15 @@ fn edit_inner(data: &mut Value, input: &Value) -> Result<Value, String> {
 }
 
 fn plugin(item: &Value, previous: Option<&Value>, item_id: &str) -> Result<Value, String> {
-    if item_id == BUILTIN_ID {
-        let previous = previous.ok_or("内置 Skill 不存在")?;
+    if let Some(skill) = builtin_skill(item_id) {
+        let mut current = previous.ok_or("内置 Skill 不存在")?.clone();
+        skill.add_content(&mut current);
         for (field, value) in item.as_object().unwrap() {
-            if !["id", "enabled"].contains(&field.as_str()) && previous.get(field) != Some(value) {
+            if !["id", "enabled"].contains(&field.as_str()) && current.get(field) != Some(value) {
                 return Err("内置 Skill 仅允许修改启用状态".into());
             }
         }
-        return Ok(builtin(enabled(item, Some(previous))?));
+        return Ok(skill.settings(enabled(item, previous)?));
     }
     if item["builtin"].as_bool().unwrap_or(false) {
         return Err("不能创建内置 Skill".into());
@@ -664,7 +809,9 @@ pub fn context(data: &Value) -> Value {
         .into_iter()
         .flatten()
         .filter(|item| {
-            item["type"] == "skill" && item["enabled"] == true && item["id"] != BUILTIN_ID
+            item["type"] == "skill"
+                && item["enabled"] == true
+                && !item["id"].as_str().is_some_and(is_builtin_skill)
         })
     {
         let text = format!(
@@ -683,17 +830,19 @@ pub fn context(data: &Value) -> Value {
             append_context(&mut skills, &text, 16 * 1024);
         }
     }
-    let builtin_enabled = data["plugins"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .any(|item| item["id"] == BUILTIN_ID && item["enabled"] == true);
+    let builtin_enabled = school_skill_enabled(data);
     let builtin_skill = if builtin_enabled {
-        format!("{}\n\n{}", BUILTIN_CONTENT, BUILTIN_WORKFLOWS)
+        SCHOOL_SKILL.instructions()
     } else {
         String::new()
     };
-    json!({"memories":memories,"skills":skills,"builtin_skill":builtin_skill,"project_guide_enabled":builtin_enabled})
+    let office_skills = BUILTIN_SKILLS
+        .iter()
+        .filter(|skill| !skill.extensions.is_empty() && skill_enabled(data, skill.id))
+        .map(BuiltinSkill::instructions)
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    json!({"memories":memories,"skills":skills,"builtin_skill":builtin_skill,"office_skills":office_skills,"project_guide_enabled":builtin_enabled})
 }
 
 fn advance(item: &mut Value, timestamp: i64) {

@@ -9,25 +9,18 @@
       <div><dt>审核意见</dt><dd>{{ snapshot.reviews?.length ?? '—' }}</dd></div>
       <div><dt>成绩</dt><dd>{{ snapshot.scores?.at(-1)?.final_score ?? '—' }}</dd></div>
     </dl>
-    <button type="button" @click="downloadEvidence">下载本版本归档依据</button>
+    <button type="button" :disabled="busy" @click="emit('export', { kind: 'evidence', archive_id: recordId })">导出第 {{ version }} 版归档依据</button>
   </section>
 </template>
 
 <script setup>
-const props = defineProps({
+defineProps({
   snapshot: { type: Object, default: null },
   recordId: { type: [Number, String], default: '' },
   version: { type: [Number, String], default: 1 },
+  busy: { type: Boolean, default: false },
 });
-
-function downloadEvidence() {
-  const href = URL.createObjectURL(new Blob([JSON.stringify(props.snapshot, null, 2)], { type: 'application/json;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = `社会实践归档-${props.recordId}-第${props.version}版.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
+const emit = defineEmits(['export']);
 </script>
 
 <style scoped>
