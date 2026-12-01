@@ -1184,7 +1184,13 @@ pub async fn agent_request(
     let action = input["action"].as_str().unwrap_or("");
     let (connection, _session) = if matches!(
         action,
-        "poll" | "cancel" | "pending-confirmation" | "decide-confirmation"
+        "poll"
+            | "cancel"
+            | "queue-message"
+            | "remove-queued"
+            | "steer"
+            | "pending-confirmation"
+            | "decide-confirmation"
     ) {
         let (context, _) = state
             .lock
@@ -1206,6 +1212,7 @@ pub async fn agent_request(
                 | "workspace-edit"
                 | "pick-folder"
                 | "clear-folder"
+                | "preview-file"
                 | "pick-attachments"
                 | "import-skill"
                 | "probe-mcp"

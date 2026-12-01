@@ -164,7 +164,7 @@ fn id() -> String {
 
 fn conversation() -> Value {
     let timestamp = now();
-    json!({"id":id(),"title":"新会话","created_at":timestamp,"updated_at":timestamp,"mode":"school","work_mode":"chat","access_mode":"confirm","profile_id":"","model":"","revision":"","messages":[],"history":[]})
+    json!({"id":id(),"title":"新会话","created_at":timestamp,"updated_at":timestamp,"mode":"school","work_mode":"chat","access_mode":"confirm","profile_id":"","model":"","revision":"","messages":[],"history":[],"edited_files":[]})
 }
 
 pub fn normalize(scope: &Value, stored: Value) -> Value {
@@ -228,6 +228,29 @@ pub fn normalize(scope: &Value, stored: Value) -> Value {
     {
         data["active_conversation_id"] = data["conversations"][0]["id"].clone();
     }
+    for item in data["conversations"].as_array_mut().unwrap() {
+        if item["edited_files"].is_array() {
+            continue;
+        }
+        let files: Vec<_> = item["goal_file_writes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                item["execution_scope"].is_object()
+                    && entry["project_root"].is_string()
+                    && entry["receipt"]["status"] == "written"
+                    && entry["receipt"]["path"].is_string()
+            })
+            .map(|entry| {
+                json!({
+                    "scope":item["execution_scope"], "root":entry["project_root"],
+                    "path":entry["receipt"]["path"], "revision":0
+                })
+            })
+            .collect();
+        item["edited_files"] = json!(files);
+    }
     let plugins = data["plugins"].as_array_mut().unwrap();
     let stored_plugins = std::mem::take(plugins);
     for skill in BUILTIN_SKILLS {
@@ -260,6 +283,19 @@ pub fn view(data: &Value) -> Value {
         for item in items {
             let show_project = item["project_scope"] == data["scope"];
             let same_execution_scope = item["execution_scope"] == data["scope"];
+            let show_files = show_project && item["id"] == data["active_conversation_id"];
+            let files: Vec<_> = item["edited_files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|file| {
+                    show_files
+                        && file["scope"] == data["scope"]
+                        && file["root"] == item["project_root"]
+                })
+                .map(|file| json!({"path":file["path"],"revision":file["revision"]}))
+                .collect();
+            item["edited_files"] = json!(files);
             if let Some(object) = item.as_object_mut() {
                 object
                     .entry("access_mode")
@@ -318,27 +354,45 @@ pub fn conversation_mut<'a>(data: &'a mut Value, id: &str) -> Result<&'a mut Val
         .ok_or_else(|| "本机会话不存在".into())
 }
 
-pub fn write_goal_file(
+pub fn write_project_file(
     data: &mut Value,
     id: &str,
     root: &Value,
     path: &Value,
+    goal: bool,
     save: impl Fn(&Value) -> Result<(), String>,
     apply: impl FnOnce() -> Result<Value, String>,
 ) -> Result<Value, String> {
-    let item = conversation_mut(data, id)?;
-    if !item["goal_file_writes"].is_array() {
-        item["goal_file_writes"] = json!([]);
-    }
-    let writes = item["goal_file_writes"].as_array_mut().unwrap();
-    writes.retain(|entry| &entry["project_root"] != root || &entry["receipt"]["path"] != path);
-    let index = writes.len();
-    writes.push(json!({"project_root":root,"receipt":{"status":"unverified","path":path}}));
-    save(data)?;
+    let pending = if goal {
+        let item = conversation_mut(data, id)?;
+        if !item["goal_file_writes"].is_array() {
+            item["goal_file_writes"] = json!([]);
+        }
+        let writes = item["goal_file_writes"].as_array_mut().unwrap();
+        writes.retain(|entry| &entry["project_root"] != root || &entry["receipt"]["path"] != path);
+        let index = writes.len();
+        writes.push(json!({"project_root":root,"receipt":{"status":"unverified","path":path}}));
+        save(data)?;
+        Some(index)
+    } else {
+        None
+    };
     let result = apply()?;
-    let entry = &mut conversation_mut(data, id)?["goal_file_writes"][index];
-    entry["receipt"] = result.clone();
-    entry["receipt"]["status"] = json!("written");
+    let scope = data["scope"].clone();
+    let item = conversation_mut(data, id)?;
+    if let Some(index) = pending {
+        let receipt = &mut item["goal_file_writes"][index]["receipt"];
+        *receipt = result.clone();
+        receipt["status"] = json!("written");
+    }
+    let files = item["edited_files"]
+        .as_array_mut()
+        .ok_or("会话文件记录无效")?;
+    let written_path = &result["path"];
+    files.retain(|file| {
+        file["scope"] != scope || &file["root"] != root || &file["path"] != written_path
+    });
+    files.push(json!({"scope":scope,"root":root,"path":written_path,"revision":Uuid::new_v4().to_string()}));
     save(data).map_err(|error| format!("文件已写入，回执保存失败，请先核对文件：{error}"))?;
     Ok(result)
 }
@@ -804,7 +858,7 @@ pub fn context(data: &Value) -> Value {
         );
         append_context(&mut memories, &text, 16 * 1024);
     }
-    for item in data["plugins"]
+    let imported: Vec<_> = data["plugins"]
         .as_array()
         .into_iter()
         .flatten()
@@ -813,21 +867,29 @@ pub fn context(data: &Value) -> Value {
                 && item["enabled"] == true
                 && !item["id"].as_str().is_some_and(is_builtin_skill)
         })
-    {
+        .collect();
+    let selection = &data["selected_resources"];
+    let explicit = selection.as_array().is_some_and(|items| !items.is_empty());
+    for (index, item) in imported.iter().enumerate() {
+        let limit = if explicit {
+            skills.len() + (16 * 1024 - skills.len()) / (imported.len() - index)
+        } else {
+            16 * 1024
+        };
         let text = format!(
             "\n{}\n{}\n{}\n",
             item["name"].as_str().unwrap_or(""),
             item["description"].as_str().unwrap_or(""),
             item["content"].as_str().unwrap_or("")
         );
-        append_context(&mut skills, &text, 16 * 1024);
+        append_context(&mut skills, &text, limit);
         for resource in item["resources"].as_array().into_iter().flatten() {
             let text = format!(
                 "\n{}\n{}\n",
                 resource["path"].as_str().unwrap_or(""),
                 resource["content"].as_str().unwrap_or("")
             );
-            append_context(&mut skills, &text, 16 * 1024);
+            append_context(&mut skills, &text, limit);
         }
     }
     let builtin_enabled = school_skill_enabled(data);
@@ -842,7 +904,7 @@ pub fn context(data: &Value) -> Value {
         .map(BuiltinSkill::instructions)
         .collect::<Vec<_>>()
         .join("\n\n");
-    json!({"memories":memories,"skills":skills,"builtin_skill":builtin_skill,"office_skills":office_skills,"project_guide_enabled":builtin_enabled})
+    json!({"memories":memories,"skills":skills,"builtin_skill":builtin_skill,"office_skills":office_skills,"project_guide_enabled":builtin_enabled,"selected_resources":selection})
 }
 
 fn advance(item: &mut Value, timestamp: i64) {

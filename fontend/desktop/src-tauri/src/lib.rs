@@ -4,6 +4,7 @@ mod agent_models;
 mod agent_process;
 mod agent_profile_sync;
 mod agent_profiles;
+mod agent_queue;
 mod agent_store;
 mod agent_workspace;
 mod business_tools;

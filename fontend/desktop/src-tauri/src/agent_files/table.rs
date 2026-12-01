@@ -17,6 +17,7 @@ const LIMITS: &str = "每张表每页最多读取 40 行、16 列，每个单元
 #[derive(Clone, Copy)]
 pub(super) enum Columns {
     Window(usize),
+    Preview(usize),
     Summary(usize),
 }
 
@@ -110,6 +111,7 @@ impl Summary {
 
 struct Page {
     text: String,
+    rows: Option<Vec<(usize, Vec<String>)>>,
     offset: usize,
     column_offset: usize,
     bytes: usize,
@@ -121,9 +123,10 @@ struct Page {
 }
 
 impl Page {
-    fn new(offset: usize, column_offset: usize, bytes: usize) -> Self {
+    fn new(offset: usize, column_offset: usize, bytes: usize, preview: bool) -> Self {
         Self {
             text: String::new(),
+            rows: preview.then(Vec::new),
             offset,
             column_offset,
             bytes,
@@ -166,6 +169,9 @@ impl Page {
             self.truncated = true;
             if same_row && self.row_start > 0 {
                 self.text.truncate(self.row_start);
+                if let Some(rows) = &mut self.rows {
+                    rows.pop();
+                }
             }
             self.next = Some(row);
             return false;
@@ -177,8 +183,29 @@ impl Page {
             self.text.push('\n');
         }
         self.text.push_str(&cell);
+        if let Some(rows) = &mut self.rows {
+            if !same_row {
+                rows.push((row + 1, Vec::new()));
+            }
+            let cells = &mut rows.last_mut().unwrap().1;
+            let index = column - self.column_offset;
+            cells.resize(cells.len().max(index + 1), String::new());
+            cells[index] = format!("{clipped}{suffix}");
+        }
         self.last_row = Some(row);
         true
+    }
+
+    fn preview(&mut self, name: &str) -> Option<Value> {
+        let rows = self.rows.take()?;
+        let width = rows.iter().map(|(_, cells)| cells.len()).max().unwrap_or(0);
+        let columns: Vec<_> = (0..width)
+            .map(|i| column_name(self.column_offset + i))
+            .collect();
+        Some(
+            json!({"name":name,"kind":"grid","rows":rows,"columns":columns,"truncated":self.truncated,
+            "next_offset":self.next,"next_column_offset":self.next_column}),
+        )
     }
 
     fn render(self, output: &mut String, multiple_sheets: bool) {
@@ -217,7 +244,7 @@ pub(super) fn csv(
         .flexible(true)
         .from_reader(decoded.as_bytes());
     let column_offset = match columns {
-        Columns::Window(start) => start,
+        Columns::Window(start) | Columns::Preview(start) => start,
         Columns::Summary(column) => {
             let mut summary = Summary::default();
             for record in reader.records().skip(offset) {
@@ -239,6 +266,7 @@ pub(super) fn csv(
         offset,
         column_offset,
         TEXT_BYTES - text.len() - FOOTER_BYTES,
+        matches!(columns, Columns::Preview(_)),
     );
     'records: for (row, record) in reader.records().enumerate() {
         let record = record.map_err(|_| "CSV / TSV 表格格式无效")?;
@@ -250,6 +278,9 @@ pub(super) fn csv(
                 break 'records;
             }
         }
+    }
+    if let Some(grid) = page.preview(name) {
+        return Ok(grid);
     }
     let (truncated, next, next_column) = (page.truncated, page.next, page.next_column);
     page.render(&mut text, false);
@@ -349,15 +380,19 @@ pub(super) fn xlsx(
         .filter(|sheet| sheet.typ == SheetType::WorkSheet)
         .map(|sheet| sheet.name.clone())
         .collect();
+    let preview = matches!(columns, Columns::Preview(_));
     let shown: Vec<_> = match selected {
         Some(sheet) => vec![names
             .iter()
             .find(|name| name.as_str() == sheet)
             .ok_or("工作表名称不存在")?],
-        None => names.iter().take(SHEETS).collect(),
+        None => names
+            .iter()
+            .take(if preview { 1 } else { SHEETS })
+            .collect(),
     };
     let column_offset = match columns {
-        Columns::Window(start) => start,
+        Columns::Window(start) | Columns::Preview(start) => start,
         Columns::Summary(column) => {
             let [sheet] = shown.as_slice() else {
                 return Err("整列汇总需要唯一工作表，请先读取表名并指定 sheet".into());
@@ -426,6 +461,7 @@ pub(super) fn xlsx(
             offset,
             column_offset,
             per_sheet.saturating_sub(heading.len() + FOOTER_BYTES),
+            preview,
         );
         text.push_str(&heading);
         let mut cells = workbook
@@ -443,6 +479,11 @@ pub(super) fn xlsx(
             ) {
                 break;
             }
+        }
+        if let Some(mut grid) = page.preview(name) {
+            grid["sheet"] = json!(sheet);
+            grid["sheets"] = json!(names);
+            return Ok(grid);
         }
         truncated |= page.truncated;
         if shown.len() == 1 {

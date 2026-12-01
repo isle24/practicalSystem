@@ -30,7 +30,7 @@ const SECTIONS: [&str; 6] = [
     "events",
 ];
 
-pub fn acquire(app: &AppHandle, scope: &Value) -> Result<fs::File, String> {
+pub(crate) fn lock_file(app: &AppHandle, scope: &Value) -> Result<fs::File, String> {
     let key = scope_key(scope)?;
     let scoped = scope.get("storage").is_some();
     let path = file(app, if scoped { &key } else { WORKSPACE_KEY })?.with_extension("lock");
@@ -38,15 +38,19 @@ pub fn acquire(app: &AppHandle, scope: &Value) -> Result<fs::File, String> {
     fs::create_dir_all(path.parent().ok_or("本机记忆目录无效")?)
         .map_err(|_| "无法创建本机记忆目录")?;
     let _ = checked_file(&path)?;
-    let file = fs::OpenOptions::new()
+    fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path)
-        .map_err(|_| "无法锁定本机记忆")?;
+        .map_err(|_| "无法打开本机记忆锁".into())
+}
+
+pub fn acquire(app: &AppHandle, scope: &Value) -> Result<fs::File, String> {
+    let file = lock_file(app, scope)?;
     file.try_lock_exclusive().map_err(|_| {
-        if scoped {
+        if scope.get("storage").is_some() {
             "另一个客户端正在使用此账号的 Agent 记忆，请结束后重试"
         } else {
             "另一个客户端正在使用本机 Agent 工作区，请结束后重试"

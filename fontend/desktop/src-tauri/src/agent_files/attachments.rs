@@ -18,7 +18,7 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_FILES: usize = 4;
 const MESSAGE_BYTES: usize = 192 * 1024;
-const IMAGE_BYTES: usize = 88 * 1024;
+pub(super) const IMAGE_BYTES: usize = 88 * 1024;
 const IMAGE_EDGE: u32 = 1280;
 const INPUT_PIXELS: u64 = 32_000_000;
 
@@ -145,11 +145,16 @@ pub(super) fn decode_text(bytes: &[u8]) -> Result<Cow<'_, str>, String> {
     Ok(text)
 }
 
-pub(super) fn text_page(name: &str, text: &str, offset: usize) -> Result<Value, String> {
+pub(super) fn text_page(
+    name: &str,
+    text: &str,
+    offset: usize,
+    limit: usize,
+) -> Result<Value, String> {
     let rest = text
         .get(offset..)
         .ok_or("偏移量需要位于文本字符边界内，请使用 next_offset")?;
-    let page = prefix(rest, TEXT_BYTES);
+    let page = prefix(rest, limit);
     let truncated = page.len() < rest.len();
     Ok(
         json!({"name":name,"kind":"text","text":page,"truncated":truncated,"next_offset":truncated.then_some(offset + page.len())}),
@@ -177,7 +182,14 @@ pub(super) fn document(
         "doc" | "ppt" | "xls" => {
             Err("请将旧版 Office 文件另存为 DOCX、PPTX 或 XLSX 后再添加".into())
         }
-        _ => text_page(name, &decode_text(bytes)?, offset),
+        _ => {
+            let limit = if matches!(columns, table::Columns::Preview(_)) {
+                super::WRITE_BYTES
+            } else {
+                TEXT_BYTES
+            };
+            text_page(name, &decode_text(bytes)?, offset, limit)
+        }
     }
 }
 
@@ -193,7 +205,7 @@ fn image_format(bytes: &[u8]) -> Result<ImageFormat, String> {
         .ok_or_else(|| "只支持有效的 JPEG、PNG 和 WebP 图片".into())
 }
 
-fn image_attachment(name: &str, bytes: &[u8], budget: usize) -> Result<Value, String> {
+pub(super) fn image_attachment(name: &str, bytes: &[u8], budget: usize) -> Result<Value, String> {
     let format = image_format(bytes)?;
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = Limits::default();

@@ -62,8 +62,8 @@ pub(crate) fn spawn_runtime(app: &AppHandle) -> Result<RuntimeChild, String> {
         .map_err(|_| "无法启动随包 Agent 运行环境".into())
 }
 
-pub(crate) fn plugin_configs(data: &Value) -> Value {
-    let plugins = data["plugins"]
+pub(crate) fn plugin_configs(data: &Value) -> Vec<Value> {
+    data["plugins"]
         .as_array()
         .into_iter()
         .flatten()
@@ -85,8 +85,7 @@ pub(crate) fn plugin_configs(data: &Value) -> Value {
             }
             plugin
         })
-        .collect::<Vec<_>>();
-    json!(plugins)
+        .collect()
 }
 
 pub(crate) async fn probe_mcp(
@@ -100,7 +99,7 @@ pub(crate) async fn probe_mcp(
     let mut chosen = plugin.clone();
     chosen["enabled"] = json!(true);
     let configs = plugin_configs(&json!({"plugins":[chosen]}));
-    let packet = json!({"type":"probe_mcp","plugin":configs[0]});
+    let packet = json!({"type":"probe_mcp","plugin":configs.first()});
     send(&mut stdin, &packet).await?;
     let operation = async {
         loop {

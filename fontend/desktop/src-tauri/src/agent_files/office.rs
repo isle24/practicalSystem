@@ -318,5 +318,5 @@ pub(super) fn read(name: &str, ext: &str, bytes: &[u8], offset: usize) -> Result
         }
         _ => return Err("不支持此 Office 文件格式".into()),
     }
-    text_page(name, &text, offset)
+    text_page(name, &text, offset, super::TEXT_BYTES)
 }

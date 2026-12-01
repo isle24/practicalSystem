@@ -78,6 +78,11 @@
             :aria-label="toolConnectionTitle + '，查看插件连接详情'" @click="openSection('plugins')">
             <span class="business-connection-dot" aria-hidden="true"></span>{{ toolConnectionTitle }}
           </button>
+          <button id="agent-preview-toggle" type="button" class="file-preview-toggle" :disabled="!activeConversation || !scope || (commandApproval && !previewDocked)"
+            :aria-expanded="filePreviewOpen" aria-controls="agent-file-preview" :aria-label="'已编辑文件，' + editedFiles.length + ' 个'"
+            title="已编辑文件" @click="toggleFilePreview(!filePreviewOpen)">
+            <PanelRightOpen :size="16" aria-hidden="true" /><span>已编辑文件</span><small v-if="editedFiles.length">{{ editedFiles.length }}</small>
+          </button>
           <div class="conversation-actions" data-agent-menu="conversation">
             <button id="agent-menu-conversation" type="button" class="icon-button" title="会话操作" aria-label="会话操作"
               :disabled="blocked || !activeConversation" aria-controls="agent-conversation-actions"
@@ -144,9 +149,10 @@
             v-for="(message, index) in renderedHistory"
             :key="index"
             class="message"
-            :class="message.role"
+            :class="message.role === 'subtasks' ? 'assistant' : message.role"
           >
             <h3 :class="{ 'sr-only': message.role === 'user' }">{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
+            <AgentSubtasks :tasks="message.subtasks" />
             <div
               v-if="message.role === 'assistant'"
               class="agent-markdown"
@@ -155,8 +161,14 @@
               @auxclick="openMarkdownLink"
             ></div>
             <template v-else>
-              <p>{{ message.text }}</p>
+              <p v-if="message.role !== 'subtasks' || message.text !== message.subtasks?.at(-1)?.result">{{ message.text }}</p>
+              <small v-if="message.run_status" class="muted">{{ message.run_status === 'cancelled' ? '本轮已停止' : '本轮未完成' }}</small>
               <ul v-if="message.attachments?.length" class="message-files" aria-label="消息附件"><li v-for="(file, i) in message.attachments" :key="i">{{ file }}</li></ul>
+              <ul v-if="message.resources?.length" class="message-files message-resources" aria-label="消息指定的技能和插件">
+                <li v-for="item in message.resources" :key="item.id">
+                  <component :is="item.type === 'skill' ? BookOpen : Puzzle" :size="13" aria-hidden="true" />{{ item.name }}
+                </li>
+              </ul>
             </template>
             <button v-if="message.role === 'assistant' && message.text" type="button" class="copy-reply"
               aria-label="复制回复" title="复制回复" @click="copyReply(message.text)"><Copy :size="14" aria-hidden="true" /></button>
@@ -167,6 +179,7 @@
               Agent
               <span v-if="busy" class="muted"> · {{ toolStatus || '处理中' }}</span>
             </h3>
+            <AgentSubtasks :tasks="liveSubtasks" />
             <div
               v-if="activeText"
               class="agent-markdown"
@@ -174,7 +187,7 @@
               @click="openMarkdownLink"
               @auxclick="openMarkdownLink"
             ></div>
-            <p v-else>正在处理任务…</p>
+            <p v-else-if="!liveSubtasks.length">正在处理任务…</p>
           </article>
           <details v-if="currentGoal" class="agent-goal" open>
             <summary>目标进度 · {{ goalStates[currentGoal.status] }}</summary>
@@ -205,12 +218,25 @@
           </details>
         </div>
         <div v-if="!commandApproval" class="chat-bottom">
+          <AgentMessageQueue :items="conversationQueue" :plugins="workspace.plugins" :steering="steering" :busy="busy"
+            :disabled="pending || loading" :can-steer="steerOpen" :has-draft="Boolean(prompt || attachments.length || selectedResourceIds.length)"
+            @next="sendNextQueued" @steer="steerQueued" @remove="removeQueued" @restore="item => removeQueued(item, true)" />
           <p v-if="providerChanged || folderName || attachments.length" class="composer-hint">
             {{ providerChanged ? '发送时会把可见会话带给所选提供方。' : '附件和读取的工作区内容会发送给所选模型。' }}
           </p>
-          <form class="composer" @submit.prevent="send">
+          <form class="composer" @submit.prevent="send()">
             <AgentAttachments :key="workspace.active_conversation_id" ref="attachmentPicker"
-              v-model="attachments" :disabled="blocked" :pick="pickAttachments" @error="message => error = message" />
+              v-model="attachments" :disabled="!scope || loading || pending" :pick="pickAttachments" @error="message => error = message" />
+            <ul v-if="selectedResources.length" class="composer-resources" aria-label="本条消息指定的技能和插件">
+              <li v-for="item in selectedResources" :key="item.id">
+                <component :is="item.type === 'skill' ? BookOpen : Puzzle" :size="14" aria-hidden="true" />
+                <span :title="item.name">{{ item.name }}</span>
+                <button type="button" :aria-label="'移除' + item.name" :disabled="loading || pending"
+                  @click="selectedResourceIds = selectedResourceIds.filter(id => id !== item.id)">
+                  <X :size="13" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
             <label class="sr-only" for="agent-prompt">任务内容</label>
             <textarea
               id="agent-prompt"
@@ -218,24 +244,22 @@
               v-model="prompt"
               rows="2"
               maxlength="12000"
-              :placeholder="workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '发送消息，或添加 Word、Excel、PPT 等附件'"
-              :disabled="!scope || loading || pending || busy"
+              :placeholder="busy ? '补充要求，Enter 加入队列' : workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '描述你想处理的任务'"
+              :disabled="!scope || loading || pending"
               @keydown="handlePromptKeydown"
             ></textarea>
             <div class="composer-toolbar">
               <div class="composer-left">
-                <button type="button" class="composer-control composer-add"
-                  :disabled="blocked || attachmentPicker?.picking || attachments.length >= 4"
-                  :aria-label="attachmentPicker?.picking ? '正在读取附件' : '添加附件'"
-                  :title="attachmentPicker?.help || '添加附件'" @click="attachmentPicker?.choose()">
-                  <Plus :size="19" aria-hidden="true" />
-                </button>
+                <AgentComposerAdd v-model="selectedResourceIds" :plugins="workspace.plugins" :open="openMenu === 'add'"
+                  :disabled="!scope || loading || pending" :attachment-help="attachmentPicker?.help"
+                  :attachment-reason="attachmentReason" :plugin-reason="pluginReason"
+                  @toggle="toggleMenu('add')" @attach="chooseAttachment" @manage="openSection('plugins')" @delegate="draftDelegation" />
                 <label class="composer-mode">
                   <span class="sr-only">工作模式</span>
                   <select v-model="workMode" :disabled="blocked">
                     <option value="chat">对话</option>
-                    <option value="plan">Plan</option>
-                    <option value="goal">Goal</option>
+                    <option value="plan">计划模式</option>
+                    <option value="goal">目标模式</option>
                   </select>
                   <ChevronDown :size="13" aria-hidden="true" />
                 </label>
@@ -274,6 +298,12 @@
                     </div>
                   </div>
                 </div>
+                <template v-if="busy && prompt.trim()">
+                  <button type="submit" class="composer-control queue-submit" :disabled="!canSend">加入队列</button>
+                  <button type="button" class="composer-control queue-steer" :disabled="!canSend || !steerOpen || !!selectedResourceIds.length"
+                    :title="selectedResourceIds.length ? '指定的技能或插件将在下一轮加载' : steerOpen ? '立即将补充要求发给当前智能体' : '当前任务无法接收转向，可以加入队列'"
+                    @click="queueDraft(true)">立即转向</button>
+                </template>
                 <button
                   v-if="busy"
                   type="button"
@@ -319,7 +349,7 @@
                   <span>{{ selectedAccess.label }}</span><ChevronDown :size="12" aria-hidden="true" />
                 </button>
                 <div v-show="openMenu === 'access'" id="composer-access-options" class="composer-popover composer-choice-list" role="group" aria-label="运行权限">
-                  <p class="menu-label">{{ workMode === 'plan' ? '运行权限 · Plan 仅可查看' : '运行权限' }}</p>
+                  <p class="menu-label">{{ workMode === 'plan' ? '运行权限 · 计划模式仅可查看' : '运行权限' }}</p>
                   <button v-for="option in accessOptions" :key="option.id" type="button" :aria-pressed="selectedAccess.id === option.id"
                     :disabled="workMode === 'plan' && option.id !== 'read'" @click="chooseAccess(option.id)">
                     <component :is="option.icon" :size="16" aria-hidden="true" />
@@ -746,6 +776,10 @@
       </Teleport>
     </section>
 
+    <AgentFilePreview v-if="section === 'chat' && activeConversation && filePreviewOpen"
+      :key="activeConversation.id + ':' + (activeConversation.project_root || '')" :files="editedFiles"
+      :read="readEditedFile" :docked="previewDocked" @close="toggleFilePreview(false)" @open-link="openMarkdownLink" />
+
     <dialog
       ref="editorDialog"
       class="editor-dialog"
@@ -1109,12 +1143,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity, ArrowUp, Bell, BookOpen, Brain, Cable, Check, ChevronDown, CircleHelp,
-  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, PanelLeftClose, PanelLeftOpen, Pencil,
+  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, PanelLeftClose, PanelLeftOpen, PanelRightOpen, Pencil,
   Plus, Presentation, Puzzle, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, ShieldOff,
-  Square, SquarePen, SquareTerminal, Trash2
+  Square, SquarePen, SquareTerminal, Trash2, X
 } from '@lucide/vue';
 import AgentAttachments from './AgentAttachments.vue';
+import AgentMessageQueue from './AgentMessageQueue.vue';
+import AgentSubtasks from './AgentSubtasks.vue';
+import AgentComposerAdd from './AgentComposerAdd.vue';
 import AgentUsage from './AgentUsage.vue';
+import AgentFilePreview from './AgentFilePreview.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import {
   computed,
@@ -1179,7 +1217,14 @@ const workMode = ref('chat'), attachments = ref([]), liveUsage = ref(null), live
 const accessMode = ref('confirm');
 const openMenu = ref('');
 const attachmentPicker = ref(null);
+const selectedResourceIds = ref([]);
 let sentDraft = null;
+const queuedTurns = ref([]), steering = ref([]), steerOpen = ref(false);
+let continueQueueFor = '';
+const conversationQueue = computed(() => queuedTurns.value.filter(item =>
+  item.conversation_id === workspace.active_conversation_id &&
+  !steering.value.some(entry => entry.id === item.id && entry.status === 'applied')
+));
 const goalStates = { active: '进行中', paused: '已暂停', completed: '已完成', blocked: '需要处理' };
 const stepStates = { pending: '待办', active: '进行中', done: '已完成' };
 const history = ref([]),
@@ -1199,6 +1244,7 @@ const renderedHistory = computed(() => history.value.map(message => ({
   html: message.role === 'assistant' ? renderAgentMarkdown(message.text, scope.value?.origin) : ''
 })));
 const activeMarkdown = computed(() => renderAgentMarkdown(activeText.value, scope.value?.origin));
+const liveSubtasks = ref([]);
 const error = ref(''),
   notice = ref(''),
   toolStatus = ref('');
@@ -1302,6 +1348,24 @@ const activeConversation = computed(() =>
   )
 );
 const folderName = computed(() => activeConversation.value?.project_root?.split(/[\\/]/).filter(Boolean).at(-1) || activeConversation.value?.project_root || '');
+const editedFiles = computed(() => activeConversation.value?.edited_files || []);
+const previewWindow = window.matchMedia('(min-width: 1100px)');
+const previewDocked = ref(previewWindow.matches);
+const filePreviewChoice = ref(null);
+const filePreviewOpen = computed(() => (previewDocked.value || !commandApproval.value)
+  && (filePreviewChoice.value ?? (editedFiles.value.length > 0 && previewDocked.value)));
+watch([() => workspace.active_conversation_id, () => activeConversation.value?.project_root], () => { filePreviewChoice.value = null; });
+function fitFilePreview(event) {
+  previewDocked.value = event.matches;
+}
+function toggleFilePreview(open) {
+  closeMenu();
+  filePreviewChoice.value = open;
+  nextTick(() => document.getElementById(open ? 'agent-preview-close' : 'agent-preview-toggle')?.focus());
+}
+function readEditedFile(path, cursor) {
+  return request('preview-file', { conversation_id: workspace.active_conversation_id, path, ...cursor }, 'file-preview');
+}
 const currentGoal = computed(() => {
   if (workMode.value !== 'goal') return null;
   const goal = (busy.value && liveGoal.value) || activeConversation.value?.goal;
@@ -1313,11 +1377,25 @@ const selectedAccess = computed(() => {
   const mode = workMode.value === 'plan' ? 'read' : accessMode.value;
   return accessOptions.find(option => option.id === mode);
 });
+const pluginReason = computed(() => workMode.value === 'plan' ? '计划模式无法调用 MCP 插件'
+  : accessMode.value === 'read' ? '仅可查看时无法调用 MCP 插件' : '');
+const attachmentReason = computed(() => attachmentPicker.value?.picking ? '正在读取附件'
+  : busy.value ? '当前任务结束后可添加附件' : attachments.value.length >= 4 ? '每条消息最多 4 个附件' : '');
+const selectedResources = computed(() => workspace.plugins.filter(item =>
+  selectedResourceIds.value.includes(item.id) && item.enabled &&
+  (item.type === 'skill' || (item.type === 'mcp' && !pluginReason.value))
+));
+watch(selectedResources, items => {
+  if (items.length !== selectedResourceIds.value.length) {
+    selectedResourceIds.value = items.map(item => item.id);
+    notice.value = '已移除当前不可用的技能或插件。';
+  }
+});
 const sendLabel = computed(() => resumeGoal.value ? '继续目标'
   : { chat: '发送', plan: '生成计划', goal: '开始目标' }[workMode.value]);
 const operations = computed(() => (Array.isArray(activeConversation.value?.operations)
   ? activeConversation.value.operations : []).slice(-50).reverse());
-const emptyChat = computed(() => !history.value.length && !busy.value && !activeText.value && !currentGoal.value && !operations.value.length);
+const emptyChat = computed(() => !history.value.length && !busy.value && !activeText.value && !currentGoal.value && !operations.value.length && !conversationQueue.value.length);
 const operationStorageError = ref('');
 
 function receiptUrl(item) {
@@ -1393,15 +1471,15 @@ const missedItems = computed(
 const blocked = computed(
   () => !scope.value || loading.value || pending.value || busy.value
 );
-watch([blocked, section, commandApproval], () => closeMenu());
+watch([blocked, loading, pending, section, commandApproval], () => closeMenu());
 const canSend = computed(
   () =>
-    !blocked.value &&
-    (prompt.value.trim() || attachments.value.length || resumeGoal.value) &&
-    model.value.trim() &&
-    (source.value === 'school'
+    scope.value && !loading.value && !pending.value && !commandApproval.value &&
+    (busy.value ? runId.value && prompt.value.trim() && !attachments.value.length :
+      (prompt.value.trim() || attachments.value.length || resumeGoal.value) &&
+      model.value.trim() && (source.value === 'school'
       ? school.value.enabled
-      : enabledProfiles.value.some((item) => item.id === source.value))
+      : enabledProfiles.value.some((item) => item.id === source.value)))
 );
 const statusText = computed(() =>
   loading.value
@@ -1478,7 +1556,7 @@ function readHistory(value) {
     ? value
         .filter(
           (item) =>
-            ['user', 'assistant'].includes(item?.role) &&
+            ['user', 'assistant', 'subtasks'].includes(item?.role) &&
             typeof item.text === 'string'
         )
         .slice(-60)
@@ -1566,12 +1644,18 @@ function wipe() {
   history.value = [];
   prompt.value = '';
   attachments.value = [];
+  selectedResourceIds.value = [];
   workMode.value = 'chat';
   accessMode.value = 'confirm';
   closeMenu();
   liveUsage.value = null;
   liveGoal.value = null;
+  liveSubtasks.value = [];
   sentDraft = null;
+  queuedTurns.value = [];
+  steering.value = [];
+  steerOpen.value = false;
+  continueQueueFor = '';
   activeText.value = '';
   runId.value = '';
   pollError.value = '';
@@ -1672,7 +1756,7 @@ function applyWorkspace(value, select = false) {
   const nextId = text(data.active_conversation_id);
   const transitioned = nextId !== previousId;
   if (transitioned && previousId) {
-    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, mode: workMode.value, access: accessMode.value });
+    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, resourceIds: selectedResourceIds.value, mode: workMode.value, access: accessMode.value });
   }
   Object.assign(workspace, {
     active_conversation_id: nextId,
@@ -1692,13 +1776,17 @@ function applyWorkspace(value, select = false) {
     if (!retainedIds.has(id)) promptDrafts.delete(id);
   }
   if (transitioned) {
+    continueQueueFor = '';
+    steering.value = [];
     closeMenu();
     prompt.value = promptDrafts.get(nextId)?.prompt || '';
     attachments.value = promptDrafts.get(nextId)?.files || [];
+    selectedResourceIds.value = promptDrafts.get(nextId)?.resourceIds || [];
     const access = promptDrafts.get(nextId)?.access ?? activeConversation.value?.access_mode;
     accessMode.value = accessOptions.some(option => option.id === access) ? access : 'confirm';
     liveUsage.value = null;
     liveGoal.value = null;
+    liveSubtasks.value = [];
   }
   if (select || transitioned) {
     history.value = readHistory(activeConversation.value?.history);
@@ -1888,6 +1976,10 @@ function applyBootstrap(value) {
   }
   if (source.value === 'school') model.value = school.value.model;
   const run = value.run;
+  if (Array.isArray(value.queued_turns)) queuedTurns.value = value.queued_turns;
+  steering.value = run?.steering || [];
+  steerOpen.value = run?.steer_open === true;
+  liveSubtasks.value = run?.subtasks || [];
   liveUsage.value = run?.usage || null;
   liveGoal.value = run?.goal || null;
   applyOperationState(run || value);
@@ -2415,6 +2507,22 @@ function pickAttachments() {
     retained_ids: attachments.value.map(file => file.attachment_id).filter(Boolean)
   }, '');
 }
+function chooseAttachment() {
+  closeMenu(true);
+  attachmentPicker.value?.choose();
+}
+function draftDelegation() {
+  closeMenu();
+  const instruction = '请委派一个只读子智能体，独立分析下列问题并说明依据。\n';
+  if (!prompt.value.startsWith(instruction)) {
+    if (prompt.value.length + instruction.length > promptInput.value.maxLength) {
+      error.value = '草稿已接近字数上限，请缩短后再添加委派要求。';
+    } else {
+      prompt.value = instruction + prompt.value;
+    }
+  }
+  nextTick(() => promptInput.value?.focus());
+}
 function executePlan() {
   if (workMode.value === 'plan' && accessMode.value === 'full') accessMode.value = 'confirm';
   workMode.value = 'goal';
@@ -2448,12 +2556,82 @@ async function runScheduled(target, item) {
   );
   if (value) await bootstrap();
 }
-async function send(newGoal = false) {
-  if (!canSend.value) return;
-  const content = prompt.value.trim();
-  const files = attachments.value.slice();
+async function directQueuedToRun(item, id) {
+  const value = await request('steer', { run_id: id, conversation_id: item.conversation_id, id: item.id });
+  if (value && busy.value && id === runId.value) {
+    if (!steering.value.some(entry => entry.id === item.id)) steering.value = [...steering.value, { id: item.id, status: 'pending' }];
+    schedulePoll(0);
+  }
+}
+async function queueDraft(redirect = false) {
+  if (!busy.value || !canSend.value || (redirect && (!steerOpen.value || selectedResourceIds.value.length))) return;
+  const version = generation, id = runId.value;
+  const item = { conversation_id: workspace.active_conversation_id, id: crypto.randomUUID(), prompt: prompt.value.trim(), resource_ids: [...selectedResourceIds.value] };
+  mutationRevision++;
+  pending.value = true;
+  error.value = '';
+  try {
+    const value = await request('queue-message', { ...item, run_id: id });
+    if (!value) return;
+    queuedTurns.value = value.queued_turns;
+    prompt.value = '';
+    selectedResourceIds.value = [];
+    if (redirect && busy.value) await directQueuedToRun(item, id);
+  } catch (reason) {
+    if (version === generation) error.value = reason.message;
+  } finally {
+    if (version === generation) {
+      pending.value = false;
+      resumeQueueIfReady();
+      nextTick(() => promptInput.value?.focus());
+    }
+  }
+}
+async function steerQueued(item) {
+  if (pending.value || !busy.value || !steerOpen.value) return;
+  const version = generation;
+  pending.value = true;
+  error.value = '';
+  try { await directQueuedToRun(item, runId.value); }
+  catch (reason) { if (version === generation) error.value = reason.message; }
+  finally { if (version === generation) { pending.value = false; resumeQueueIfReady(); } }
+}
+async function removeQueued(item, restore = false) {
+  if (pending.value) return;
+  const version = generation;
+  mutationRevision++;
+  pending.value = true;
+  try {
+    const value = await request('remove-queued', { id: item.id, conversation_id: item.conversation_id });
+    if (!value) return;
+    queuedTurns.value = value.queued_turns;
+    if (restore) {
+      prompt.value = item.prompt;
+      selectedResourceIds.value = (item.resource_ids || []).filter(id => workspace.plugins.some(plugin => plugin.id === id && plugin.enabled));
+      if (selectedResourceIds.value.length < (item.resource_ids?.length || 0)) notice.value = '部分技能或插件已停用，请重新选择本条消息的资源。';
+      nextTick(() => promptInput.value?.focus());
+    }
+  } catch (reason) { if (version === generation) error.value = reason.message; }
+  finally { if (version === generation) { pending.value = false; resumeQueueIfReady(); } }
+}
+function resumeQueueIfReady() {
+  if (!continueQueueFor || busy.value || pending.value || loading.value || disposed) return;
+  const same = workspace.active_conversation_id === continueQueueFor;
+  continueQueueFor = '';
+  if (same) sendNextQueued();
+}
+function sendNextQueued() {
+  const next = conversationQueue.value[0];
+  if (next && !blocked.value) return send(false, next);
+}
+async function send(newGoal = false, queued = null) {
+  if (busy.value) return queueDraft();
+  if (queued ? blocked.value : !canSend.value) return;
+  const version = generation;
+  const content = queued ? queued.prompt : prompt.value.trim();
+  const files = queued ? [] : attachments.value.slice();
+  const resourceIds = queued ? queued.resource_ids ?? [] : [...selectedResourceIds.value];
   const resume = newGoal !== true && resumeGoal.value;
-  const displayPrompt = content || (resume ? '继续当前目标，核对已完成步骤后推进剩余事项。' : '请分析所附文件。');
   mutationRevision++;
   if (source.value === 'school') model.value = school.value.model;
   pending.value = true;
@@ -2461,7 +2639,7 @@ async function send(newGoal = false) {
   notice.value = '';
   activeText.value = '';
   try {
-    const value = await request('start', {
+    const value = queued ? await request('start-queued', { id: queued.id, conversation_id: queued.conversation_id }) : await request('start', {
       mode: source.value === 'school' ? 'school' : 'personal',
       ...(source.value !== 'school' ? { profile_id: source.value } : {}),
       model: model.value.trim(),
@@ -2469,6 +2647,7 @@ async function send(newGoal = false) {
       access_mode: accessMode.value,
       resume_goal: resume,
       attachments: files,
+      resource_ids: resourceIds,
       conversation_id: workspace.active_conversation_id || undefined,
       prompt: content
     });
@@ -2477,14 +2656,24 @@ async function send(newGoal = false) {
       throw new Error('客户端未返回任务编号，请同步配置。');
     applyToolConnection(value);
     applyToolMetadata(value, value.run_id);
-    history.value = [...history.value, { role: 'user', text: displayPrompt, attachments: files.map(file => file.name), work_mode: workMode.value }].slice(
-      -60
-    );
-    prompt.value = '';
-    attachments.value = [];
-    sentDraft = workMode.value === 'goal' ? null : { conversation: workspace.active_conversation_id, prompt: content, files };
+    history.value = readHistory(value.history);
+    if (queued) {
+      queuedTurns.value = value.queued_turns;
+      workMode.value = queued.work_mode;
+      accessMode.value = queued.access_mode;
+      source.value = queued.mode === 'school' ? 'school' : queued.profile_id;
+      model.value = queued.model;
+    } else {
+      prompt.value = '';
+      attachments.value = [];
+      selectedResourceIds.value = [];
+    }
+    sentDraft = workMode.value === 'goal' ? null : { conversation: value.conversation_id, prompt: content, files, resourceIds };
+    steering.value = [];
+    steerOpen.value = value.steer_open === true;
     liveUsage.value = null;
     liveGoal.value = null;
+    liveSubtasks.value = [];
     toolStatus.value = text(value.tools_status || value.tool_status);
     runId.value = value.run_id;
     pollError.value = '';
@@ -2493,9 +2682,9 @@ async function send(newGoal = false) {
     schedulePoll();
     scrollMessages();
   } catch (reason) {
-    error.value = reason.message;
+    if (version === generation) error.value = reason.message;
   } finally {
-    pending.value = false;
+    if (version === generation) pending.value = false;
   }
 }
 function schedulePoll(delay = 600) {
@@ -2517,10 +2706,17 @@ async function poll() {
     pollError.value = '';
     applyToolConnection(value);
     applyToolMetadata(value, id);
-    applyWorkspace(value);
+    const refreshed = applyWorkspace(value);
     applyOperationState(value);
+    const nextSteering = value.steering || [];
+    if (nextSteering.some((entry, index) => entry.status === 'applied' && steering.value[index]?.status !== 'applied')) {
+      history.value = readHistory(value.history);
+    }
+    steering.value = nextSteering;
+    steerOpen.value = value.steer_open === true;
     liveUsage.value = value.usage || null;
     liveGoal.value = value.goal || null;
+    liveSubtasks.value = value.subtasks || [];
     activeText.value = text(value.text);
     toolStatus.value = text(value.tools_status || value.tool_status);
     if (value.status === 'running') schedulePoll();
@@ -2538,13 +2734,23 @@ async function poll() {
         error.value = text(value.error) || '任务执行失败。';
       if (value.status === 'cancelled')
         notice.value = text(value.error) || '任务已停止。';
-      if (value.status !== 'done' && sentDraft?.conversation === workspace.active_conversation_id) {
+      const redirected = steering.value.some(item => item.status === 'applied');
+      if (redirected) queuedTurns.value = queuedTurns.value.filter(item => !steering.value.some(entry => entry.id === item.id && entry.status === 'applied'));
+      if (value.status !== 'done' && !redirected && sentDraft?.conversation === workspace.active_conversation_id && !prompt.value && !attachments.value.length && !selectedResourceIds.value.length) {
         prompt.value = sentDraft.prompt;
         attachments.value = sentDraft.files;
+        selectedResourceIds.value = sentDraft.resourceIds;
       }
       if (value.progress_error) error.value = `运行记录保存失败，${value.progress_error}`;
       sentDraft = null;
-      if (!applyWorkspace(value)) await refreshWorkspace();
+      if (!refreshed) await refreshWorkspace();
+      steering.value = [];
+      steerOpen.value = false;
+      if (value.status === 'done' && !value.progress_error && !value.operation_pending &&
+        !['blocked', 'paused'].includes(value.goal?.status) && value.operation_state !== 'unknown') {
+        continueQueueFor = value.conversation_id;
+        resumeQueueIfReady();
+      }
     } else throw new Error('客户端返回的任务状态无效。');
     scrollMessages();
   } catch (reason) {
@@ -2657,12 +2863,14 @@ async function refreshStatus() {
 }
 function restoreVisibility() {
   if (!document.hidden) {
-    bootstrap();
+    if (busy.value) schedulePoll(0);
+    else bootstrap();
     refreshApproval();
   }
 }
 onMounted(() => {
   compactWindow.addEventListener('change', fitSidebar);
+  previewWindow.addEventListener('change', fitFilePreview);
   window.addEventListener('practical-agent-confirmation', refreshApproval);
   document.addEventListener('pointerdown', dismissMenu);
   document.addEventListener('focusin', dismissMenu);
@@ -2674,6 +2882,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   compactWindow.removeEventListener('change', fitSidebar);
+  previewWindow.removeEventListener('change', fitFilePreview);
   window.removeEventListener('practical-agent-confirmation', refreshApproval);
   document.removeEventListener('pointerdown', dismissMenu);
   document.removeEventListener('focusin', dismissMenu);
@@ -2685,6 +2894,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.file-preview-toggle { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 6px; color: var(--muted); background: transparent; }
+.file-preview-toggle[aria-expanded="true"] { color: inherit; background: var(--sidebar); }
+.file-preview-toggle small { font-variant-numeric: tabular-nums; }
+@media (max-width: 1099px) { .file-preview-toggle span { display: none; } }
 .agent-panel-content { display: contents; }
 .chat-panel .agent-panel-content { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; }
 .awaiting-command { min-height: 0; }

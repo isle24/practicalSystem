@@ -195,9 +195,17 @@ fn file_bytes(file: File, size: u64) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn read(root: &str, params: &Value) -> Result<Value, String> {
-    let list = match params["action"].as_str() {
-        Some("list") => true,
-        Some("read") => false,
+    read_project(root, params, false)
+}
+
+pub(crate) fn preview(root: &str, params: &Value) -> Result<Value, String> {
+    read_project(root, params, true)
+}
+
+fn read_project(root: &str, params: &Value, preview: bool) -> Result<Value, String> {
+    let list = match (preview, params["action"].as_str()) {
+        (false, Some("list")) => true,
+        (false, Some("read")) | (true, Some("preview-file")) => false,
         _ => return Err("未知的文件读取操作".into()),
     };
     let relative = match params.get("path") {
@@ -248,20 +256,44 @@ pub(crate) fn read(root: &str, params: &Value) -> Result<Value, String> {
     }
     let name = name.to_str().ok_or("文件名无法用 UTF-8 表示")?;
     let extension = attachments::extension(name);
-    if attachments::image_extension(&extension) {
+    let image = attachments::image_extension(&extension);
+    if image && !preview {
         return Ok(
             json!({"path":relative,"kind":"image","message":"请在聊天输入框使用“添加附件”选择这张图片，模型即可读取图像内容。"}),
         );
     }
     let bytes = file_bytes(file, meta.len())?;
-    let mut result = attachments::document(
-        name,
-        &extension,
-        &bytes,
-        offset,
-        params["sheet"].as_str(),
-        table::Columns::Window(0),
-    )?;
+    let content = if image {
+        attachments::image_attachment(name, &bytes, attachments::IMAGE_BYTES)
+    } else {
+        let columns = if preview {
+            let column = params
+                .get("column_offset")
+                .map_or(Some(0), Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or("列偏移量无效")?;
+            table::Columns::Preview(column)
+        } else {
+            table::Columns::Window(0)
+        };
+        attachments::document(
+            name,
+            &extension,
+            &bytes,
+            offset,
+            params["sheet"].as_str(),
+            columns,
+        )
+    };
+    let mut result = match content {
+        Err(message) if preview => {
+            let text = attachments::decode_text(&bytes).map_err(|_| message.clone())?;
+            let mut page = attachments::text_page(name, &text, offset, WRITE_BYTES)?;
+            page["notice"] = json!(format!("{message}。已显示文件的文本原文。"));
+            page
+        }
+        result => result?,
+    };
     result["path"] = json!(relative);
     Ok(result)
 }

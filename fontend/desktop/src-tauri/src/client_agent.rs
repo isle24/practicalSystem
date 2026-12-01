@@ -2,14 +2,16 @@ use crate::{
     agent_confirmation::View,
     agent_files, agent_models,
     agent_process::{bounded_line, plugin_configs, probe_mcp, send, spawn_runtime},
-    agent_profile_sync, agent_profiles, agent_store, agent_workspace,
+    agent_profile_sync, agent_profiles,
+    agent_queue::Queue,
+    agent_store, agent_workspace,
     business_tools::{self, Tools},
     connection::Connection,
     school_api,
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
@@ -44,6 +46,7 @@ struct Run {
     options: Value,
     office_files: Vec<agent_files::OfficeFile>,
     file_write: Arc<tokio::sync::Mutex<()>>,
+    steering_changed: tokio::sync::Notify,
 }
 
 struct ModelConfig(Value);
@@ -115,6 +118,26 @@ fn update(run: &Run, values: Value) {
             state[key] = value.clone();
         }
     }
+}
+
+fn take_steering(run: &Run, key: &str, closing: bool, accept: bool) -> Result<Vec<Value>, String> {
+    let mut state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+    let mut messages = Vec::new();
+    let steering = state["steering"].as_array_mut().ok_or("转向消息状态无效")?;
+    if accept {
+        for item in steering.iter_mut() {
+            if item["status"] == "pending" {
+                item["status"] = json!("delivering");
+                let mut prompt = item["prompt"].clone();
+                agent_models::redact(&mut prompt, key);
+                messages.push(json!({"id":item["id"],"text":prompt}));
+            }
+        }
+    }
+    if !accept || (closing && !steering.iter().any(|item| item["status"] == "delivering")) {
+        state["steer_open"] = json!(false);
+    }
+    Ok(messages)
 }
 
 pub(crate) fn page_session(connection: &Connection) -> Result<String, String> {
@@ -231,6 +254,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
         Err(message) => return Err(message),
     };
     value["personal"] = json!({});
+    value["queued_turns"] = json!(Queue::list(app, &scope)?);
     value["busy"] = json!(false);
     let active_run = running(owner).filter(|run| run.scope == value["scope"]);
     if let Some(run) = active_run {
@@ -400,22 +424,115 @@ pub async fn action(
             .map_err(|_| "无法复制回复，请选中正文手动复制")?;
         return Ok(json!({"ok":true}));
     }
-    if matches!(action, "poll" | "cancel") {
+    if action == "remove-queued" {
+        let scope = account_scope(connection)?;
+        let mut queue = Queue::open(app, &scope)?;
+        let position = queue.position(&input["conversation_id"], &input["id"])?;
+        if let Some(run) = running(owner).filter(|run| run.scope == scope) {
+            let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+            if state["steering"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["id"] == input["id"]))
+            {
+                return Err("这条转向消息已提交给当前运行".into());
+            }
+        }
+        queue.turns.remove(position);
+        queue.save(app)?;
+        return Ok(json!({"queued_turns":queue.turns}));
+    }
+    if matches!(action, "poll" | "cancel" | "queue-message" | "steer") {
         let run = owners()
             .lock()
             .map_err(|_| "Agent 状态不可用")?
             .get(owner)
             .and_then(|state| state.run.clone())
             .ok_or("Agent 运行已结束，请重新读取")?;
-        let account = connection
-            .operation_context
-            .as_ref()
-            .and_then(|value| value["account_id"].as_u64())
-            .unwrap_or(0);
         if run.id != input["run_id"].as_str().unwrap_or("")
-            || run.scope["account_id"].as_u64() != Some(account)
+            || run.scope != account_scope(connection)?
         {
             return Err("Agent 运行不属于当前账号".into());
+        }
+        if matches!(action, "queue-message" | "steer") {
+            if input["conversation_id"] != run.options["conversation_id"] {
+                return Err("消息不属于当前运行的会话".into());
+            }
+            let mut queue = Queue::open(app, &run.scope)?;
+            if action == "queue-message" {
+                let prompt = input["prompt"].as_str().unwrap_or("").trim();
+                if prompt.is_empty() || prompt.chars().count() > 12000 {
+                    return Err("请输入不超过 12000 字的后续要求".into());
+                }
+                uuid::Uuid::parse_str(input["id"].as_str().unwrap_or(""))
+                    .map_err(|_| "排队消息标识无效")?;
+                if !queue.turns.iter().any(|turn| turn["id"] == input["id"]) {
+                    let resource_ids: Vec<_> = {
+                        let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+                        selected_resources(
+                            &state["workspace"],
+                            input.get("resource_ids"),
+                            run.read_only(),
+                        )?
+                        .into_iter()
+                        .map(|mut item| item["id"].take())
+                        .collect()
+                    };
+                    let mut entry =
+                        json!({"id":input["id"],"prompt":prompt,"resource_ids":resource_ids});
+                    for key in [
+                        "conversation_id",
+                        "mode",
+                        "model",
+                        "profile_id",
+                        "work_mode",
+                        "access_mode",
+                        "project_root",
+                        "context_revision",
+                    ] {
+                        entry[key] = run.options[key].clone();
+                    }
+                    if run.options["scheduled"] == true {
+                        entry["access_mode"] = json!("read");
+                    }
+                    queue.turns.push(entry);
+                    queue.save(app)?;
+                }
+            } else {
+                let index = queue.position(&input["conversation_id"], &input["id"])?;
+                let entry = &queue.turns[index];
+                let mut state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+                if state["status"] != "running"
+                    || state["steer_open"] != true
+                    || run.interaction_ended()
+                {
+                    return Err("本轮已开始收尾，消息已保留在队列中".into());
+                }
+                if entry["resource_ids"]
+                    .as_array()
+                    .is_some_and(|ids| !ids.is_empty())
+                    || [
+                        "mode",
+                        "model",
+                        "profile_id",
+                        "work_mode",
+                        "access_mode",
+                        "project_root",
+                        "context_revision",
+                    ]
+                    .iter()
+                    .any(|key| entry[key] != run.options[key])
+                {
+                    return Err("这条消息使用独立的运行配置，请按队列发送".into());
+                }
+                let steering = state["steering"].as_array_mut().unwrap();
+                if !steering.iter().any(|item| item["id"] == entry["id"]) {
+                    steering.push(
+                        json!({"id":entry["id"],"prompt":entry["prompt"],"status":"pending"}),
+                    );
+                    run.steering_changed.notify_one();
+                }
+            }
+            return Ok(json!({"queued_turns":queue.turns}));
         }
         if action == "cancel" {
             run.cancel.cancel();
@@ -554,6 +671,36 @@ pub async fn action(
         return Ok(json!({"ok":true}));
     }
     let scope = account_scope(connection)?;
+    if action == "preview-file" {
+        let id = input["conversation_id"].as_str().ok_or("请选择会话")?;
+        let path = input["path"].as_str().ok_or("请选择已编辑的文件")?;
+        let preview_root = |workspace: &Value| -> Result<String, String> {
+            let item = agent_workspace::active(workspace)?;
+            if item["id"] != id
+                || !item["edited_files"]
+                    .as_array()
+                    .is_some_and(|files| files.iter().any(|file| file["path"] == path))
+            {
+                return Err("此文件没有当前会话工作区的写入记录".into());
+            }
+            item["project_root"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "当前会话尚未绑定工作区".into())
+        };
+        let root = if let Some(run) = running(owner).filter(|run| run.scope == scope) {
+            let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+            preview_root(&state["workspace"])?
+        } else {
+            let _guard = agent_store::acquire(app, &scope)?;
+            let data = agent_workspace::normalize(&scope, agent_store::read_locked(app, &scope)?);
+            preview_root(&agent_workspace::view(&data))?
+        };
+        let params = input.clone();
+        return tokio::task::spawn_blocking(move || agent_files::preview(&root, &params))
+            .await
+            .map_err(|_| "无法预览工作区文件")?;
+    }
     if matches!(action, "pick-folder" | "clear-folder" | "pick-attachments") {
         if running(owner).is_some() {
             return Err("请在当前运行结束后选择工作区或附件".into());
@@ -725,6 +872,7 @@ pub async fn action(
                     item["messages"] = json!([]);
                     item["goal"] = Value::Null;
                     item["goal_file_writes"] = json!([]);
+                    item["edited_files"] = json!([]);
                     item["last_usage"] = Value::Null;
                     item["usage_total"] = Value::Null;
                 }
@@ -776,9 +924,46 @@ pub async fn action(
                     .lock()
                     .map_err(|_| "附件状态不可用")?
                     .remove(id);
+                let mut queue = Queue::open(app, &scope)?;
+                let previous = queue.turns.len();
+                queue.turns.retain(|turn| turn["conversation_id"] != id);
+                if queue.turns.len() != previous {
+                    queue.save(app)?;
+                }
             }
         }
         return snapshot(&data);
+    }
+    if action == "start-queued" {
+        let mut queue = Queue::open(app, &scope)?;
+        let index = queue.position(&input["conversation_id"], &input["id"])?;
+        if config["conversation_id"] != input["conversation_id"] {
+            return Err("请先打开这条消息所属的会话".into());
+        }
+        let mut entry = queue.turns.remove(index);
+        let conversation = agent_workspace::active(&config["workspace"])?;
+        if entry["project_root"] != conversation["project_root"] {
+            return Err("会话工作区已更换，请取回消息并重新发送".into());
+        }
+        entry["resume_goal"] = json!(
+            entry["work_mode"] == "goal"
+                && matches!(
+                    conversation["goal"]["status"].as_str(),
+                    Some("active" | "paused" | "blocked")
+                )
+        );
+        queue.save(app)?;
+        return match start_run(app, connection, owner, cancel, Some(view), &entry, config).await {
+            Ok(mut result) => {
+                result["queued_turns"] = json!(queue.turns);
+                Ok(result)
+            }
+            Err(message) => {
+                queue.turns.insert(index, entry);
+                queue.save(app)?;
+                Err(message)
+            }
+        };
     }
     if action != "start" {
         return Err("Agent 操作无效".into());
@@ -793,7 +978,7 @@ fn require_office_plugin(data: &Value, name: &str) -> Result<(), String> {
     let plugin = data["plugins"]
         .as_array()
         .and_then(|items| items.iter().find(|item| item["id"] == id))
-        .ok_or("办公插件不可用")?;
+        .ok_or("本条消息缺少读取此格式所需的办公技能，请在输入框中选择后重试")?;
     if plugin["enabled"] == true {
         return Ok(());
     }
@@ -801,6 +986,68 @@ fn require_office_plugin(data: &Value, name: &str) -> Result<(), String> {
         "请在插件中启用 {} 后再读取「{name}」",
         plugin["name"].as_str().unwrap_or("办公插件")
     ))
+}
+
+fn selected_resources(
+    data: &Value,
+    requested: Option<&Value>,
+    read_only: bool,
+) -> Result<Vec<Value>, String> {
+    let ids = match requested {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(value) => value.as_array().ok_or("技能和插件必须以列表提交")?,
+    };
+    let plugins = data["plugins"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut selected = Vec::new();
+    for resource in ids {
+        let id = resource.as_str().ok_or("技能或插件标识无效")?;
+        let item = plugins
+            .iter()
+            .find(|item| {
+                item["id"] == id
+                    && item["enabled"] == true
+                    && matches!(item["type"].as_str(), Some("skill" | "mcp"))
+            })
+            .ok_or("所选技能或插件已停用或移除，请重新选择")?;
+        if read_only && item["type"] == "mcp" {
+            return Err("计划模式和仅可查看权限无法调用 MCP 插件".into());
+        }
+        if selected.iter().any(|item: &Value| item["id"] == id) {
+            return Err("请移除重复选择的技能或插件".into());
+        }
+        selected.push(json!({"id":id, "type":item["type"], "name":item["name"]}));
+    }
+    Ok(selected)
+}
+
+fn turn_resources(
+    data: &Value,
+    selected: &[Value],
+    attachments: &[Value],
+) -> Result<Value, String> {
+    let mut included: HashSet<_> = selected
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    for file in attachments {
+        let name = file["name"].as_str().unwrap_or("");
+        require_office_plugin(data, name)?;
+        if let Some(id) = agent_workspace::office_skill_id(&agent_files::extension(name)) {
+            included.insert(id);
+        }
+    }
+    let available: Vec<_> = data["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| {
+            selected.is_empty() || item["id"].as_str().is_some_and(|id| included.contains(id))
+        })
+        .collect();
+    Ok(json!({"plugins":available, "memories":data["memories"], "selected_resources":selected}))
 }
 
 async fn start_run(
@@ -889,6 +1136,12 @@ async fn start_run(
     } else {
         model_config["revision"].as_str().unwrap_or("")
     };
+    if input
+        .get("context_revision")
+        .is_some_and(|queued| queued != revision)
+    {
+        return Err("排队期间模型配置已更换，请取回消息后重新发送".into());
+    }
     let mut user_input = json!({"role":"pending_user","prompt":prompt,"attachments":attachments,"timestamp":now()*1000});
     if let Some(key) = model_config["api_key"]
         .as_str()
@@ -912,9 +1165,12 @@ async fn start_run(
         .flatten()
         .filter_map(|file| file["name"].as_str())
         .collect();
-    let display_input = json!({"role":"user","text":user_input["prompt"],"attachments":filenames,"work_mode":work_mode});
     let guard = agent_store::acquire(app, &scope)?;
     let mut stored = agent_workspace::normalize(&scope, agent_store::read_locked(app, &scope)?);
+    let read_only = access_mode == "read" || work_mode == "plan" || input["scheduled"] == true;
+    let chosen = selected_resources(&stored, input.get("resource_ids"), read_only)?;
+    let resources = turn_resources(&stored, &chosen, &attachments)?;
+    let display_input = json!({"role":"user","text":user_input["prompt"],"attachments":filenames,"resources":resources["selected_resources"],"work_mode":work_mode});
     if let Some(id) = input["conversation_id"]
         .as_str()
         .filter(|id| !id.is_empty())
@@ -928,9 +1184,6 @@ async fn start_run(
         .as_str()
         .ok_or("会话标识无效")?
         .to_owned();
-    for item in &attachments {
-        require_office_plugin(&stored, item["name"].as_str().unwrap_or(""))?;
-    }
     let item = agent_workspace::conversation_mut(&mut stored, &conversation_id)?;
     let project_root =
         if item["project_scope"] == scope && view.is_some() && input["scheduled"] != true {
@@ -991,7 +1244,7 @@ async fn start_run(
     item["mode"] = json!(mode);
     item["profile_id"] = json!(actual_profile);
     item["model"] = json!(model);
-    let options = json!({"mode":mode,"profile_id":actual_profile,"model":model,"context_revision":revision,"conversation_id":conversation_id,"work_mode":work_mode,"access_mode":access_mode,"project_root":project_root,"user_input":user_input,"display_input":display_input,"scheduled":input["scheduled"]==true,"task_id":input["task_id"]});
+    let options = json!({"mode":mode,"profile_id":actual_profile,"model":model,"context_revision":revision,"conversation_id":conversation_id,"work_mode":work_mode,"access_mode":access_mode,"read_only":read_only,"project_root":project_root,"user_input":user_input,"display_input":display_input,"scheduled":input["scheduled"]==true,"task_id":input["task_id"]});
     let office_files = if let Some(view) = view.as_ref().filter(|_| input["scheduled"] != true) {
         let mut all = view.office_files.lock().map_err(|_| "附件状态不可用")?;
         all.entry(conversation_id.clone())
@@ -999,7 +1252,10 @@ async fn start_run(
             .for_turn(&attachments)?
             .into_iter()
             .filter(|file| {
-                agent_workspace::office_skill_enabled(&stored, &agent_files::extension(&file.name))
+                agent_workspace::office_skill_enabled(
+                    &resources,
+                    &agent_files::extension(&file.name),
+                )
             })
             .collect()
     } else {
@@ -1007,17 +1263,24 @@ async fn start_run(
     };
     agent_store::write(app, &scope, &stored)?;
     let initial = snapshot(&stored)?;
+    let mut visible_history = initial["history"].as_array().cloned().unwrap_or_default();
+    if work_mode != "goal" {
+        visible_history.push(display_input);
+        visible_history.drain(..visible_history.len().saturating_sub(60));
+    }
+    let interactive = view.is_some() && input["scheduled"] != true;
     let run = Arc::new(Run {
         id: uuid::Uuid::new_v4().to_string(),
         scope: scope.clone(),
         view,
         cancel: cancel.child_token(),
         state: Mutex::new(
-            json!({"status":"running","text":"","history":initial["history"],"workspace":initial["workspace"],"conversation_id":conversation_id,"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
+            json!({"status":"running","text":"","history":visible_history,"workspace":initial["workspace"],"conversation_id":conversation_id,"steer_open":interactive,"steering":[],"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
         ),
         options,
         office_files,
         file_write: Default::default(),
+        steering_changed: Default::default(),
     });
     update(&run, json!({"run_id":run.id}));
     let tools = {
@@ -1048,7 +1311,6 @@ async fn start_run(
     };
     let app = app.clone();
     let connection = connection.clone();
-    let mode = mode.to_owned();
     let running = run.clone();
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
@@ -1056,7 +1318,7 @@ async fn start_run(
             _=running.cancel.cancelled()=>Err("运行已停止；已发送的写请求请先核对结果".to_owned()),
             _=connection.cancel.cancelled()=>Err("学校连接已关闭".to_owned()),
             _=tokio::time::sleep(Duration::from_secs(180))=>Err("运行达到 180 秒上限，已停止；写请求请先核对结果".to_owned()),
-            result=execute(&app,&connection,&running,&mode,model_config,stored,tools.clone())=>result,
+            result=execute(&app,&connection,&running,model_config,stored,resources,tools.clone())=>result,
         };
         // 文件写入和回执完成后再释放工作区锁。
         let _write = running.file_write.lock().await;
@@ -1079,6 +1341,15 @@ async fn start_run(
         } else {
             "failed"
         };
+        let interrupted_subtasks = result.as_ref().err().and_then(|message| {
+            let mut state = running.state.lock().ok()?;
+            let tasks = state.get_mut("subtasks")?.as_array_mut()?;
+            if let Some(task) = tasks.last_mut().filter(|task| task["status"] == "running") {
+                task["status"] = json!(status);
+                task["result"] = json!(message);
+            }
+            Some(json!({"role":"subtasks","text":message,"subtasks":tasks}))
+        });
         if let Ok(mut data) = agent_store::read_locked(&app, &running.scope)
             .map(|data| agent_workspace::normalize(&running.scope, data))
         {
@@ -1086,6 +1357,26 @@ async fn start_run(
                 &mut data,
                 running.options["conversation_id"].as_str().unwrap_or(""),
             ) {
+                if result.is_err() {
+                    if let Ok(state) = running.state.lock() {
+                        item["history"] = state["history"].clone();
+                        if let Some(message) = item["history"]
+                            .as_array_mut()
+                            .and_then(|history| history.last_mut())
+                            .filter(|message| message["role"] == "user")
+                        {
+                            message["run_status"] = json!(status);
+                        }
+                    }
+                }
+                if let (Some(record), Some(history)) =
+                    (interrupted_subtasks, item["history"].as_array_mut())
+                {
+                    history.push(record);
+                    if history.len() > 60 {
+                        history.drain(..history.len() - 60);
+                    }
+                }
                 if let Ok(state) = running.state.lock() {
                     if state["usage"].is_object() {
                         agent_workspace::record_usage(item, &state["usage"]);
@@ -1123,7 +1414,7 @@ async fn start_run(
         };
     });
     Ok(
-        json!({"run_id":run.id,"workspace":initial["workspace"],"history":initial["history"],"conversation_id":conversation_id}),
+        json!({"run_id":run.id,"workspace":initial["workspace"],"history":visible_history,"steer_open":interactive,"conversation_id":conversation_id}),
     )
 }
 
@@ -1136,9 +1427,7 @@ fn now() -> i64 {
 
 impl Run {
     fn read_only(&self) -> bool {
-        self.options["access_mode"] == "read"
-            || self.options["work_mode"] == "plan"
-            || self.options["scheduled"] == true
+        self.options["read_only"] == true
     }
 
     fn full_access(&self) -> bool {
@@ -1217,19 +1506,19 @@ async fn project_file(
         if run.interaction_ended() {
             return Err("本次工作区授权已结束".into());
         }
-        if run.options["work_mode"] != "goal" {
-            return proposal.apply(|| run.interaction_ended());
-        }
         let mut stored = agent_store::read_locked(&app, &run.scope)?;
         let id = run.options["conversation_id"].as_str().unwrap_or("");
-        agent_workspace::write_goal_file(
+        let result = agent_workspace::write_project_file(
             &mut stored,
             id,
             &run.options["project_root"],
             &path,
+            run.options["work_mode"] == "goal",
             |data| agent_store::write(&app, &run.scope, data),
             || proposal.apply(|| run.interaction_ended()),
-        )
+        )?;
+        update(&run, json!({"workspace":agent_workspace::view(&stored)}));
+        Ok(result)
     })
     .await
     .map_err(|_| "无法保存工作区文件")?
@@ -1632,7 +1921,7 @@ fn remember_operation(app: &AppHandle, run: &Run, operation: Value) -> Result<()
         }
         conversation["operations"] = json!(operations);
         agent_store::write(app, &run.scope, &data)?;
-        update(run, snapshot(&data)?);
+        update(run, json!({"workspace":agent_workspace::view(&data)}));
         Ok::<(), String>(())
     })();
     update(
@@ -1926,12 +2215,13 @@ async fn execute(
     app: &AppHandle,
     connection: &Connection,
     run: &Arc<Run>,
-    mode: &str,
     model: ModelConfig,
     mut stored: Value,
+    resources: Value,
     tools_state: Arc<tokio::sync::Mutex<Tools>>,
 ) -> Result<Value, String> {
     let conversation = agent_workspace::active(&stored)?.clone();
+    let mode = run.options["mode"].as_str().unwrap();
     let revision = model["revision"].as_str().unwrap_or("").to_owned();
     let actual_profile = run.options["profile_id"].as_str().unwrap_or("");
     let selected_model = model["model"].as_str().unwrap_or("").to_owned();
@@ -1953,20 +2243,26 @@ async fn execute(
         // 本轮输入在开始时已保存，发送给模型时使用独立的 prompt。
         messages.pop();
     }
-    let plugins = if run.read_only() {
-        json!([])
+    let (plugins, omitted): (Vec<_>, Vec<_>) = if run.read_only() {
+        (Vec::new(), Vec::new())
     } else {
-        plugin_configs(&stored)
+        let selected = resources["selected_resources"].as_array().unwrap();
+        plugin_configs(&stored).into_iter().partition(|plugin| {
+            selected.is_empty() || selected.iter().any(|item| item["id"] == plugin["id"])
+        })
     };
     let client = connection.client.clone();
     let mut session = tools_state.lock().await;
     let mut task_catalog = None;
-    let builtin_enabled = agent_workspace::school_skill_enabled(&stored);
-    let mut catalog = if !builtin_enabled {
+    let builtin_enabled = agent_workspace::school_skill_enabled(&resources);
+    let school_enabled = agent_workspace::school_skill_enabled(&stored);
+    let mut catalog = if !school_enabled {
         if !session.blocked {
             session.connection = json!({"state":"disabled","error":"builtin_disabled","message":"本项目内置 Skill 已停用，请在插件中启用","action":"enable_plugin"});
         }
         update(run, json!({"tool_connection":session.status()}));
+        json!([])
+    } else if !builtin_enabled {
         json!([])
     } else {
         match tools(connection, run, &mut session, &client, false).await {
@@ -2001,19 +2297,33 @@ async fn execute(
     if let Some(key) = model["api_key"].as_str() {
         agent_models::redact(&mut office_attachments, key);
     }
-    let packet = json!({
+    let mut packet = json!({
         "type":"start","run_id":run.id,"mode":mode,"work_mode":run.options["work_mode"],"read_only":run.read_only(),"full_access":run.full_access(),
+        "interactive":run.view.is_some() && run.options["scheduled"] != true,
         "config":{"model":model["model"]},"prompt":run.options["user_input"]["prompt"],"attachments":run.options["user_input"]["attachments"],
         "office_attachments":office_attachments,
         "goal":conversation["goal"],"file_receipts":file_receipts,"project_available":run.options["project_root"].is_string(),
         "messages":messages,"capabilities":catalog,"plugins":plugins,
-        "workspace_context":agent_workspace::context(&stored),"tool_connection":session.status()
+        "workspace_context":agent_workspace::context(&resources),
+        "tool_connection":if school_enabled && !builtin_enabled { json!({"message":"本条消息未选择实习实践系统技能。"}) } else { session.status() }
     });
+    let redactions: Vec<_> = omitted
+        .into_iter()
+        .filter(|item| {
+            item["token"].as_str().is_some_and(|s| !s.is_empty())
+                || item["env"].as_object().is_some_and(|env| !env.is_empty())
+        })
+        .map(|mut item| json!({"token":item["token"].take(), "env":item["env"].take()}))
+        .collect();
+    if !redactions.is_empty() {
+        packet["plugin_redactions"] = json!(redactions);
+    }
     let sent = send(&mut stdin, &packet).await;
     sent?;
     drop(packet);
     let mut reader = BufReader::new(stdout);
     let mut rpc_count = 0usize;
+    let mut subtasks: Vec<Value> = Vec::new();
     loop {
         if run.cancel.is_cancelled() || connection.cancel.is_cancelled() {
             return Err("运行已停止；已发送的写请求请先核对结果".into());
@@ -2033,7 +2343,20 @@ async fn execute(
                 }
                 Some("text") => agent_models::redact(&mut value["text"], key),
                 Some("goal") => agent_models::redact(&mut value["goal"], key),
-                Some("checkpoint") => {
+                Some("subtasks") => {
+                    for task in value["subtasks"].as_array_mut().into_iter().flatten() {
+                        agent_models::redact(&mut task["task"], key);
+                        if let Some(result) = task.get_mut("result") {
+                            agent_models::redact(result, key);
+                        }
+                    }
+                    false
+                }
+                Some("steered" | "checkpoint") => {
+                    if value["type"] == "steered" {
+                        agent_models::redact(&mut value["text"], key);
+                        agent_models::redact(&mut value["previous_text"], key);
+                    }
                     agent_models::redact_messages(&mut value["messages"], key);
                     false
                 }
@@ -2056,9 +2379,65 @@ async fn execute(
         } else {
             false
         };
+        let in_subtask = subtasks
+            .last()
+            .is_some_and(|task| task["status"] == "running");
         match value["type"].as_str().unwrap_or("") {
             "ready" => (),
+            "steered" => {
+                let id = &value["id"];
+                let conversation_id = &run.options["conversation_id"];
+                let mut queue = Queue::open(app, &run.scope)?;
+                let position = queue.position(conversation_id, id)?;
+                let mut history = {
+                    let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+                    if !state["steering"].as_array().is_some_and(|items| {
+                        items
+                            .iter()
+                            .any(|item| &item["id"] == id && item["status"] == "delivering")
+                    }) {
+                        return Err("转向消息与当前运行不匹配".into());
+                    }
+                    state["history"].as_array().cloned().unwrap_or_default()
+                };
+                if let Some(text) = value["previous_text"]
+                    .as_str()
+                    .filter(|text| !text.is_empty())
+                {
+                    history.push(json!({"role":"assistant","text":text}));
+                }
+                history.push(json!({"role":"user","text":value["text"],"work_mode":run.options["work_mode"]}));
+                history.drain(..history.len().saturating_sub(60));
+                stored = agent_store::read_locked(app, &run.scope)?;
+                let item = agent_workspace::conversation_mut(
+                    &mut stored,
+                    conversation_id.as_str().unwrap_or(""),
+                )?;
+                item["history"] = json!(history);
+                item["messages"] = value["messages"].take();
+                agent_store::write(app, &run.scope, &stored)?;
+                queue.turns.remove(position);
+                queue.save(app)?;
+                let mut state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+                if let Some(item) = state["steering"]
+                    .as_array_mut()
+                    .and_then(|items| items.iter_mut().find(|item| item["id"] == value["id"]))
+                {
+                    item["status"] = json!("applied");
+                    item.as_object_mut().unwrap().remove("prompt");
+                }
+                state["history"] = json!(history);
+                state["text"] = json!("");
+            }
             "usage" => update(run, json!({"usage":value["usage"]})),
+            "subtasks" => {
+                let tasks = value["subtasks"]
+                    .as_array_mut()
+                    .filter(|items| !items.is_empty() && items.len() <= 32)
+                    .ok_or("子任务记录格式无效")?;
+                subtasks = std::mem::take(tasks);
+                update(run, json!({"subtasks":subtasks}));
+            }
             "goal" | "checkpoint" if run.options["work_mode"] == "goal" => {
                 stored = agent_workspace::normalize(
                     &run.scope,
@@ -2108,19 +2487,68 @@ async fn execute(
                 {
                     return Err("工具参数包含受保护凭据，未执行，请移除凭据后重试".into());
                 }
+                if value["method"] == "take_steering" {
+                    let messages = take_steering(
+                        run,
+                        key,
+                        value["params"]["closing"] == true,
+                        value["params"]["accept"] == true,
+                    )?;
+                    send(
+                        &mut stdin,
+                        &json!({"type":"rpc_result","id":value["id"],"result":messages}),
+                    )
+                    .await?;
+                    continue;
+                }
                 rpc_count += 1;
                 if rpc_count > 44 {
                     return Err("Agent 调用次数达到上限".into());
                 }
-                if value["method"] == "personal_model" && mode == "personal" {
-                    update(run, json!({"tool_status":"本机模型推理中"}));
-                    let mut reply =
-                        match agent_models::complete(&model, &value["params"]["body"], &run.cancel)
+                if (value["method"] == "personal_model" && mode == "personal")
+                    || (value["method"] == "model" && mode == "school")
+                {
+                    update(
+                        run,
+                        json!({"tool_status":if mode == "personal" {"本机模型推理中"} else {"学校模型推理中"}}),
+                    );
+                    let inference = async {
+                        let body = &value["params"]["body"];
+                        if mode == "personal" {
+                            match agent_models::complete(&model, body, &run.cancel).await {
+                                Ok(result) => json!({"type":"rpc_result","result":result}),
+                                Err(failure) => failure.reply(),
+                            }
+                        } else {
+                            match agent_post(
+                                connection,
+                                run,
+                                "api/client-agent/model",
+                                &json!({"revision":revision,"body":body}),
+                            )
                             .await
-                        {
-                            Ok(result) => json!({"type":"rpc_result","result":result}),
-                            Err(failure) => failure.reply(),
-                        };
+                            {
+                                Ok(result) => json!({"type":"rpc_result","result":result}),
+                                Err(message) => json!({"type":"rpc_result","error":message}),
+                            }
+                        }
+                    };
+                    let mut reply = if value["params"]["steerable"] == true {
+                        tokio::pin!(inference);
+                        loop {
+                            let notified = run.steering_changed.notified();
+                            let messages = take_steering(run, key, false, true)?;
+                            if !messages.is_empty() {
+                                break json!({"type":"rpc_result","steering":messages});
+                            }
+                            tokio::select! { biased;
+                                _ = notified => continue,
+                                reply = &mut inference => break reply,
+                            }
+                        }
+                    } else {
+                        inference.await
+                    };
                     reply["id"] = value["id"].clone();
                     send(&mut stdin, &reply).await?;
                     continue;
@@ -2129,20 +2557,18 @@ async fn execute(
                     "project_guide" if builtin_enabled => {
                         crate::project_guides::query(&value["params"])
                     }
-                    "model" if mode == "school" => {
-                        update(run, json!({"tool_status":"学校模型推理中"}));
-                        agent_post(
-                            connection,
-                            run,
-                            "api/client-agent/model",
-                            &json!({"revision":revision,"body":value["params"]["body"]}),
-                        )
-                        .await
+                    "confirm_mcp" if !in_subtask && !run.read_only() => {
+                        approve_mcp_call(run, &resources["plugins"], &value["params"]).await
                     }
-                    "confirm_mcp" if !run.read_only() => {
-                        approve_mcp_call(run, &plugins, &value["params"]).await
+                    "project_file"
+                        if !in_subtask
+                            || matches!(
+                                value["params"]["action"].as_str(),
+                                Some("list" | "read")
+                            ) =>
+                    {
+                        project_file(app, run, &value["params"], &resources).await
                     }
-                    "project_file" => project_file(app, run, &value["params"], &stored).await,
                     "office_read_attachment" if !run.interaction_ended() => {
                         let params = &value["params"];
                         match run
@@ -2177,6 +2603,7 @@ async fn execute(
                             &catalog,
                             &mut task_catalog,
                             &value["params"],
+                            in_subtask,
                         )
                         .await;
                         update(run, json!({"tool_connection":session.status()}));
@@ -2200,14 +2627,15 @@ async fn execute(
                 if answer.len() > 120000 || !value["messages"].is_array() {
                     return Err("Agent 会话响应无效".into());
                 }
-                let mut history = conversation["history"]
+                let mut history = run.state.lock().map_err(|_| "Agent 状态不可用")?["history"]
                     .as_array()
                     .cloned()
                     .unwrap_or_default();
-                if run.options["work_mode"] != "goal" {
-                    history.push(run.options["display_input"].clone());
+                let mut reply = json!({"role":"assistant","text":answer});
+                if !subtasks.is_empty() {
+                    reply["subtasks"] = json!(subtasks);
                 }
-                history.push(json!({"role":"assistant","text":answer}));
+                history.push(reply);
                 if history.len() > 60 {
                     history.drain(..history.len() - 60);
                 }
@@ -2256,12 +2684,18 @@ async fn call_tool(
     catalog: &Value,
     task_catalog: &mut Option<Value>,
     params: &Value,
+    in_subtask: bool,
 ) -> Result<Value, String> {
     let id = params["capability_id"].as_str().ok_or("工具标识无效")?;
     let cap = catalog
         .as_array()
         .and_then(|items| items.iter().find(|c| c["id"] == id))
         .ok_or("当前账号未开放该工具")?;
+    if in_subtask
+        && (cap["kind"] != "read" || cap["phase"] != "B" || cap["confirmation_required"] == true)
+    {
+        return Err("子智能体仅可使用已授权且无需确认的只读查询".into());
+    }
     if !matches!(cap["phase"].as_str(), Some("B" | "C"))
         || cap["available"] != true
         || (cap["phase"] == "C" && cap["confirmation_required"] != true)

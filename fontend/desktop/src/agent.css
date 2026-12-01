@@ -368,7 +368,10 @@ h3 {
   padding: 6px 8px 8px;
   box-shadow: 0 2px 7px #00000009;
 }
-.composer:focus-within { border-color: color-mix(in srgb, var(--primary) 38%, var(--border)); }
+.composer:focus-within { border-color: color-mix(in srgb, currentColor 46%, var(--border)); }
+@media (forced-colors: active) {
+  .composer:focus-within { outline: 2px solid Highlight; }
+}
 .composer #agent-prompt {
   display: block;
   border: 0;
@@ -381,8 +384,36 @@ h3 {
   line-height: 1.65;
   field-sizing: content;
 }
-.composer #agent-prompt:focus-visible { outline-offset: -2px; }
+.composer #agent-prompt:focus { outline: none; box-shadow: none; }
 .composer #agent-prompt::placeholder { color: var(--muted); }
+.composer-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 6px 0;
+  list-style: none;
+  max-height: 90px;
+  overflow-y: auto;
+}
+.composer-resources li, .message-resources li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+.composer-resources li {
+  max-width: min(100%, 240px);
+  padding: 2px 3px 2px 7px;
+  color: var(--muted);
+  background: var(--sidebar);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.composer-resources li > svg, .message-resources li > svg { flex: none; }
+.composer-resources li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-resources button { display: inline-flex; padding: 4px; color: inherit; background: transparent; border: 0; }
 .composer-toolbar, .composer-left, .composer-right {
   display: flex;
   align-items: center;
