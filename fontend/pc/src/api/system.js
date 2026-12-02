@@ -699,8 +699,8 @@ export function fetchInternshipOverview() {
   return request('/internship/overview');
 }
 
-export function fetchInternshipOptions() {
-  return request('/internship/options');
+export function fetchInternshipOptions(params = {}) {
+  return internshipList('options', params);
 }
 
 export function fetchInternshipBases(params = {}) {
@@ -1139,8 +1139,8 @@ export function fetchPracticeOverview(moduleType = 'all') {
   return request(`/practice/overview?${new URLSearchParams({ module_type: moduleType })}`);
 }
 
-export function fetchPracticeOptions(moduleType = 'all') {
-  return request(`/practice/options?${new URLSearchParams({ module_type: moduleType })}`);
+export function fetchPracticeOptions(moduleType = 'all', params = {}) {
+  return request(`/practice/options?${new URLSearchParams({ ...params, module_type: moduleType })}`);
 }
 
 export function fetchPracticePlanTeachers(moduleType, planId) {
@@ -1309,8 +1309,8 @@ export function confirmSocialPracticePlanImport(payload) {
   return socialPracticePost('confirm-plan-import', payload);
 }
 
-export function fetchSocialPracticeOptions() {
-  return socialPracticeQuery('options');
+export function fetchSocialPracticeOptions(params = {}) {
+  return socialPracticeQuery('options', params);
 }
 
 export function fetchSocialPracticeEligibleStudents(params) {

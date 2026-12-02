@@ -7,19 +7,27 @@
       <div><dt>签到与补签</dt><dd>{{ snapshot.attendance?.length ?? '—' }} / {{ snapshot.patch_signs?.length ?? '—' }}</dd></div>
       <div><dt>材料记录</dt><dd>{{ snapshot.materials?.length ?? '—' }}</dd></div>
       <div><dt>审核意见</dt><dd>{{ snapshot.reviews?.length ?? '—' }}</dd></div>
-      <div><dt>成绩</dt><dd>{{ snapshot.scores?.at(-1)?.final_score ?? '—' }}</dd></div>
+      <div><dt>成绩</dt><dd>{{ score?.historical_grade ?? score?.final_score ?? '—' }}</dd></div>
+      <template v-if="score?.historical_grade">
+        <div v-if="practiceTerm(score)"><dt>修读学期</dt><dd>{{ practiceTerm(score) }}</dd></div>
+        <div><dt>修读结果</dt><dd>{{ historicalCompletion(score) }}</dd></div>
+      </template>
     </dl>
     <button type="button" :disabled="busy" @click="emit('export', { kind: 'evidence', archive_id: recordId })">导出第 {{ version }} 版归档依据</button>
   </section>
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+import { historicalCompletion, practiceTerm } from '../socialPracticeDocuments';
+
+const props = defineProps({
   snapshot: { type: Object, default: null },
   recordId: { type: [Number, String], default: '' },
   version: { type: [Number, String], default: 1 },
   busy: { type: Boolean, default: false },
 });
+const score = computed(() => props.snapshot?.scores?.at(-1));
 const emit = defineEmits(['export']);
 </script>
 

@@ -23,24 +23,29 @@
 
     <div class="support-layout doc-layout">
       <aside class="support-side">
-        <button type="button" :class="{ active: !filters.category_id }" @click="setCategory('')">
-          <BookOpen :size="17" />
-          <span>全部文档</span>
-        </button>
-        <button
-          v-for="item in flatCategories"
-          :key="item.id"
-          type="button"
-          :class="{ active: Number(filters.category_id) === Number(item.id) }"
-          @click="setCategory(item.id)"
-        >
-          <BookOpen :size="17" />
-          <span>{{ item.name }}</span>
-        </button>
+        <BusinessCardList resource="doc.category" :rows="flatCategories" @deleted="categoriesDeleted">
+          <button type="button" class="category-choice" :class="{ active: !filters.category_id }" @click="setCategory('')">
+            <BookOpen :size="17" />
+            <span>全部文档</span>
+          </button>
+          <div v-for="item in flatCategories" :key="item.id" class="business-category-option">
+            <button
+              type="button"
+              class="category-choice"
+              :class="{ active: Number(filters.category_id) === Number(item.id) }"
+              :title="item.name"
+              @click="setCategory(item.id)"
+            >
+              <BookOpen :size="17" />
+              <span>{{ item.name }}</span>
+            </button>
+            <BusinessRecordCheck :row="item" />
+          </div>
+        </BusinessCardList>
       </aside>
 
       <section class="support-table">
-        <el-table width-storage-key="doc-center:articles" :data="articles" height="100%" stripe v-loading="loading" @row-click="openDetail">
+        <el-table width-storage-key="doc-center:articles" :data="articles" delete-resource="doc.article" @records-deleted="loadArticles(1)" height="100%" stripe v-loading="loading" @row-click="openDetail">
           <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
           <el-table-column prop="title" label="标题" min-width="220" />
           <el-table-column prop="category_name" label="分类" width="130" />
@@ -52,7 +57,7 @@
           </el-table-column>
           <el-table-column prop="author_name" label="维护人" width="120" />
           <el-table-column prop="updated_at" label="更新时间" width="168" />
-          <el-table-column v-if="canManage" label="操作" width="160" fixed="right">
+          <el-table-column row-actions v-if="canManage" label="操作">
             <template #default="{ row }">
               <el-button link type="primary" @click.stop="openArticleDialog(row)">编辑</el-button>
               <el-button link type="danger" @click.stop="deleteArticle(row)">删除</el-button>
@@ -208,6 +213,8 @@
 </template>
 
 <script setup>
+import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
+import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import FilterToolbar from './FilterToolbar.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
@@ -281,6 +288,10 @@ const flatCategories = computed(() => flattenCategories(categories.value));
 onMounted(reload);
 onBeforeUnmount(() => { alive = false; editorRevision++; listRevision++; detailRevision++; });
 
+async function categoriesDeleted({ ids }) {
+  if (ids.includes(Number(filters.category_id))) filters.category_id = '';
+  await reload();
+}
 async function reload() {
   await loadCategories();
   await loadArticles(1);
@@ -619,6 +630,11 @@ function statusTagType(status) {
 </script>
 
 <style scoped>
+.business-category-option { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.business-category-option .category-choice { flex: 1; }
+.category-choice svg { flex: none; }
+.category-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.support-side :deep(.business-card-actions) { gap: 4px 8px; margin-bottom: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .support-toolbar.list-toolbar,
 .message-template-library-toolbar.list-toolbar {
   display: flex;

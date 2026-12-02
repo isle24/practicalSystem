@@ -32,7 +32,7 @@
 
       <template v-else-if="activeTab === 'students'">
         <section v-if="canManage" class="implementation-add-student">
-          <label class="implementation-student-field"><FormFieldLabel :required="true">绑定学生</FormFieldLabel><el-select-v2 v-model="newStudentId" :options="studentSelectOptions" filterable clearable placeholder="选择任务班级内学生" /></label>
+          <label class="implementation-student-field"><FormFieldLabel :required="true">绑定学生</FormFieldLabel><el-select-v2 v-model="newStudentId" :options="studentSelectOptions" :loading="rosterLoading" filterable clearable placeholder="选择任务班级内学生" /></label>
           <el-button type="primary" :icon="UserPlus" :disabled="!newStudentId || loading" :loading="loading" @click="addStudent">绑定学生</el-button>
         </section>
         <el-table width-storage-key="internship-implementation-detail:visibleStudents" :data="visibleStudents" height="100%" stripe size="small">
@@ -43,11 +43,9 @@
           <el-table-column prop="profession_name" label="专业" min-width="150" />
           <el-table-column prop="teacher_name" label="负责老师" width="120" />
           <el-table-column prop="final_score" label="成绩" width="80" />
-          <el-table-column v-if="canManage" label="操作" width="90" fixed="right">
+          <el-table-column row-actions v-if="canManage" label="操作">
             <template #default="{ row }">
-              <el-popconfirm title="确认解除该学生与任务的绑定？" @confirm="emit('remove-student', row)">
-                <template #reference><el-button link type="danger" :disabled="loading">解除</el-button></template>
-              </el-popconfirm>
+              <el-button link type="danger" :disabled="loading" @click="confirmRemoveStudent(row)">解除</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -157,8 +155,9 @@
 
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
-import { computed, reactive, ref, watch } from 'vue';
-import { ElSelectV2 } from 'element-plus';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { ElMessage, ElMessageBox, ElSelectV2 } from 'element-plus';
+import { fetchInternshipOptions } from '../api/system';
 import { ClipboardList, Download, Edit3, History, Plus, Trash2, UserPlus, UsersRound } from '@lucide/vue';
 
 const props = defineProps({
@@ -171,6 +170,15 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['add-student', 'close', 'edit-task', 'export', 'remove-student', 'save']);
+
+function confirmRemoveStudent(row) {
+  ElMessageBox.confirm('确认解除该学生与任务的绑定？', '解除绑定', {
+    type: 'warning',
+    confirmButtonText: '解除',
+    cancelButtonText: '取消',
+    callback: action => { if (action === 'confirm') emit('remove-student', row); },
+  });
+}
 const activeTab = ref('overview');
 const detailPageSize = 20;
 const studentPage = ref(1);
@@ -180,6 +188,9 @@ const schedules = reactive([]);
 const expenses = reactive([]);
 const task = computed(() => props.detail.task || props.detail.item || {});
 const classes = computed(() => props.detail.classes || []);
+const classIds = computed(() => classes.value.map(item => Number(item.class_id)).filter(Boolean).join(','));
+const roster = shallowRef([]);
+const rosterLoading = ref(false);
 const students = computed(() => props.detail.students || []);
 const visibleStudents = computed(() => students.value.slice((studentPage.value - 1) * detailPageSize, studentPage.value * detailPageSize));
 const changes = computed(() => props.detail.changes || []);
@@ -193,13 +204,30 @@ const tabs = computed(() => [
 const availableStudents = computed(() => {
   const classIds = new Set(classes.value.map(item => Number(item.class_id || 0)).filter(Boolean));
   const boundIds = new Set(students.value.map(item => Number(item.student_id || 0)).filter(Boolean));
-  return (props.options.students || []).filter(item => {
+  return roster.value.filter(item => {
     const studentId = Number(item.student_id || 0);
     return studentId && !boundIds.has(studentId) && (!classIds.size || classIds.has(Number(item.class_id || 0)));
   });
 });
 const totalAmount = computed(() => expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0));
 const studentSelectOptions = computed(() => availableStudents.value.map(item => ({ label: studentLabel(item), value: item.student_id })));
+
+watch([activeTab, () => props.canManage, () => task.value.id, classIds], async ([tab, canManage, taskId, ids], _, onCleanup) => {
+  newStudentId.value = null;
+  roster.value = [];
+  rosterLoading.value = tab === 'students' && canManage && Boolean(taskId);
+  if (!rosterLoading.value) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const data = await fetchInternshipOptions({ student_options: 'roster', class_ids: ids });
+    if (current) roster.value = data.students || [];
+  } catch (error) {
+    if (current) ElMessage.error(error.message || '学生名单读取失败');
+  } finally {
+    if (current) rosterLoading.value = false;
+  }
+});
 
 watch(() => task.value.id, () => { studentPage.value = 1; });
 watch(() => students.value.length, count => { studentPage.value = Math.min(studentPage.value, Math.max(1, Math.ceil(count / detailPageSize))); });

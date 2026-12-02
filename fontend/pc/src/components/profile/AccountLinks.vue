@@ -14,14 +14,14 @@
           <div class="relationship">{{ account.link_type === 'same_user' ? '同一用户账号' : '双方验证关联' }}</div>
         </div>
         <div class="account-actions">
-          <button v-if="!isCurrent(account)" type="button" :disabled="busy || loading || !account.can_switch" @click="switchAccount(account)">切换</button>
-          <template v-if="account.can_unlink">
-            <button v-if="pendingRemove !== account.id" type="button" :disabled="busy || loading" @click="pendingRemove = account.id">解除关联</button>
-            <template v-else>
-              <span>确认解除与该账号的直接关联？</span>
-              <button type="button" :disabled="busy" @click="remove(account.id)">确认解除</button>
-              <button type="button" :disabled="busy" @click="pendingRemove = null">取消</button>
-            </template>
+          <RowActionMenu :aria-label="`${account.name || account.login_name}的操作`">
+            <button v-if="!isCurrent(account)" type="button" :disabled="busy || loading || !account.can_switch" @click="switchAccount(account)">切换</button>
+            <button v-if="account.can_unlink && pendingRemove !== account.id" type="button" class="danger" :disabled="busy || loading" @click="pendingRemove = account.id">解除关联</button>
+          </RowActionMenu>
+          <template v-if="account.can_unlink && pendingRemove === account.id">
+            <span role="status">确认解除与该账号的直接关联？</span>
+            <button type="button" :disabled="busy" @click="remove(account.id)">确认解除</button>
+            <button type="button" :disabled="busy" @click="pendingRemove = null">取消</button>
           </template>
         </div>
       </article>
@@ -40,6 +40,7 @@
 
 <script setup>
 import FormFieldLabel from '../../../../shared/components/FormFieldLabel.vue';
+import RowActionMenu from '../../../../shared/components/RowActionMenu.vue';
 import { onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { request } from '../../api/client';
 

@@ -26,7 +26,7 @@
     </div>
 
     <section class="support-table">
-      <el-table ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
+      <el-table ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
         <el-table-column v-if="focused.id" prop="id" label="任务号" width="80" align="center" />
         <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <el-table-column prop="file_name" label="文件名" min-width="220">
@@ -52,7 +52,7 @@
             <span class="log-payload" :title="row.error_message || '-'">{{ row.error_message || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column row-actions label="操作">
           <template #default="{ row }">
             <el-button v-if="['failed', 'timeout'].includes(row.status)" link type="primary" @click="locateTask({ id: row.id, action: 'reason' })">查看原因</el-button>
             <el-button v-else link type="primary" :loading="downloading.has(row.id)" :disabled="row.status !== 'completed' || !(row.download_url || row.file_url)" @click="openFile(row)">{{ row.reminder_acknowledged_at ? '再次下载' : '下载' }}</el-button>

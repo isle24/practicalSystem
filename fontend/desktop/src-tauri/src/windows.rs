@@ -23,6 +23,7 @@ pub fn build(
     let navigation_label = label.to_owned();
     let navigation_local = local.clone();
     let navigation_remote = remote.clone();
+    let navigation_owner = owner.to_owned();
     let popup_app = app.clone();
     let popup_local = local.clone();
     let popup_remote = remote.clone();
@@ -30,6 +31,7 @@ pub fn build(
     let popup_login_method = login_method.to_owned();
     let downloads = Arc::new(Downloads::default());
     let document_state = downloads.clone();
+    let document_local = local.clone();
     let context = serde_json::json!({
         "serverOrigin": remote.origin().ascii_serialization(),
         "localOrigin": local.origin().ascii_serialization(),
@@ -47,6 +49,11 @@ pub fn build(
         .initialization_script(format!(
             r#"(() => {{
             const context = {context};
+            if (window.top !== window) return;
+            if (location.origin !== context.localOrigin) {{
+                if (context.windowLabel === 'school' && location.protocol === 'https:') window.stop();
+                return;
+            }}
             const bridge = async (action, payload, signal) => {{
                 const controller = new AbortController();
                 const abort = () => controller.abort();
@@ -115,13 +122,27 @@ pub fn build(
             env!("CARGO_PKG_VERSION")
         ))
         .on_navigation(move |url| {
-            if crate::current_school_locked(&navigation_app) && url.origin() != navigation_local.origin() { return false; }
-            if url.origin() == navigation_local.origin()
-                || url.as_str() == "about:blank"
-                || url.scheme() == "blob"
-            {
-                return true;
+            if url.origin() == navigation_local.origin() {
+                return url.path().trim_end_matches('/') != gateway::WECHAT_PANEL_PATH;
             }
+            let panel = if navigation_label == "school" {
+                current_wechat_panel(&navigation_app, &navigation_owner)
+            } else {
+                None
+            };
+            let school_panel = url.origin() == navigation_remote.origin()
+                && url.path().trim_end_matches('/') == gateway::WECHAT_PANEL_PATH;
+            let official = wechat_sdk_url(url);
+            if school_panel || official {
+                // WebView2 仅上报顶层导航，WebKit 同时上报子框架导航。
+                return !cfg!(target_os = "windows")
+                    && panel.is_some_and(|active| active == *url || official);
+            }
+            if panel.is_some() {
+                return !cfg!(target_os = "windows") && url.as_str() == "about:blank";
+            }
+            if crate::current_school_locked(&navigation_app) { return false; }
+            if url.as_str() == "about:blank" || url.scheme() == "blob" { return true; }
             if url.origin() == navigation_remote.origin() {
                 if let (Ok(mapped), Some(window)) = (
                     gateway::local_url(&navigation_local, url),
@@ -135,7 +156,12 @@ pub fn build(
             false
         })
         .on_new_window(move |url, features| {
-            if crate::current_school_locked(&popup_app) || !crate::school_owner_current(&popup_app, &popup_owner) {
+            if crate::current_school_locked(&popup_app)
+                || !crate::school_owner_current(&popup_app, &popup_owner)
+                || current_wechat_panel(&popup_app, &popup_owner).is_some()
+                || wechat_sdk_url(&url)
+                || url.origin() == popup_remote.origin() && url.path().trim_end_matches('/') == gateway::WECHAT_PANEL_PATH
+            {
                 return NewWindowResponse::Deny;
             }
             if url.origin() != popup_local.origin()
@@ -177,7 +203,15 @@ pub fn build(
                 let _ = window.set_title(&title);
             }
         })
-        .on_page_load(move |_, page| {
+        .on_page_load(move |window, page| {
+            if page.event() == PageLoadEvent::Started && window.label() == "school"
+                && matches!(page.url().scheme(), "http" | "https") && page.url().origin() != document_local.origin()
+            {
+                if let Ok(entry) = document_local.join("pc/index.html") {
+                    let _ = window.navigate(entry);
+                }
+                return;
+            }
             if page.event() == PageLoadEvent::Finished && page.url().as_str() != "about:blank" {
                 document_state.mark_document_loaded();
             }
@@ -195,6 +229,25 @@ pub fn build(
         finish_window_frame(&window)?;
     }
     Ok(window)
+}
+
+fn current_wechat_panel(app: &AppHandle, owner: &str) -> Option<Url> {
+    app.state::<crate::AppState>()
+        .gateway
+        .lock()
+        .ok()?
+        .as_ref()
+        .filter(|gateway| gateway.owner == owner)?
+        .wechat_panel()
+}
+
+fn wechat_sdk_url(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("login.work.weixin.qq.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path().starts_with("/wwlogin/")
 }
 
 pub fn request_agent_appearance(app: &AppHandle) {
@@ -395,15 +448,20 @@ pub fn reset_account_windows(app: &AppHandle, owner: &str) {
 
 /// 控制当前学校主窗口。
 pub fn control(app: &AppHandle, action: &str) -> Result<serde_json::Value, String> {
-    if action == "connection" {
+    if matches!(action, "connection" | "switch-school") {
         if crate::current_school_locked(app) {
             return Err("客户端已锁定，请在锁屏退出原会话后重新连接".into());
         }
         let connection = app
             .get_webview_window("connection")
             .ok_or("连接窗口已关闭")?;
+        let event = if action == "switch-school" {
+            "practical-client-switch-school"
+        } else {
+            "practical-client-password-login"
+        };
         connection
-            .eval("window.dispatchEvent(new Event('practical-client-password-login'))")
+            .eval(format!("window.dispatchEvent(new Event('{event}'))"))
             .map_err(|_| "无法显示客户端登录")?;
         show_connection(app);
         return Ok(serde_json::json!({"connection": true}));

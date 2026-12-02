@@ -39,21 +39,27 @@
       </div>
     </div>
 
-    <div v-if="activeTab === 'file'" class="template-category-strip">
-      <button type="button" :class="{ active: !filters.category_id }" @click="setCategory('')">全部</button>
-      <button
-        v-for="item in categories"
-        :key="item.id"
-        type="button"
-        :class="{ active: Number(filters.category_id) === Number(item.id) }"
-        @click="setCategory(item.id)"
-      >
-        {{ item.name }}
-      </button>
+    <div v-if="activeTab === 'file'" class="template-categories">
+      <BusinessCardList resource="template.category" :rows="categories" @deleted="categoriesDeleted">
+        <div class="template-category-strip">
+          <button type="button" class="category-choice" :class="{ active: !filters.category_id }" @click="setCategory('')">全部</button>
+          <span v-for="item in categories" :key="item.id" class="business-category-option">
+            <button
+              type="button"
+              class="category-choice"
+              :class="{ active: Number(filters.category_id) === Number(item.id) }"
+              @click="setCategory(item.id)"
+            >
+              {{ item.name }}
+            </button>
+            <BusinessRecordCheck :row="item" />
+          </span>
+        </div>
+      </BusinessCardList>
     </div>
 
     <section v-if="activeTab === 'file'" class="support-table">
-      <el-table width-storage-key="template-library:templates" :data="templates" height="100%" stripe v-loading="loading">
+      <el-table width-storage-key="template-library:templates" :data="templates" delete-resource="template.item" @records-deleted="loadTemplates(1)" height="100%" stripe v-loading="loading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <template #empty>
           <div class="template-empty-state">
@@ -103,7 +109,7 @@
         </el-table-column>
         <el-table-column prop="download_count" label="下载" width="80" />
         <el-table-column prop="updated_at" label="更新时间" width="168" />
-        <el-table-column label="操作" width="190" fixed="right">
+        <el-table-column row-actions label="操作">
           <template #default="{ row }">
             <el-button link type="primary" @click="downloadTemplate(row)">下载</el-button>
             <el-button link type="primary" @click="downloadTemplate(row, true)">预览</el-button>
@@ -156,7 +162,7 @@
         </div>
       </div>
 
-      <el-table width-storage-key="template-library:messageTemplates" :data="messageTemplates" height="100%" stripe v-loading="messageLoading">
+      <el-table width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, messagePagination)" />
         <template #empty>
           <div class="template-empty-state">
@@ -189,7 +195,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column row-actions label="操作">
           <template #default="{ row }">
             <el-button v-if="canManageMessageTemplates" link type="primary" @click="openMessageTemplateDialog(row)">
               编辑
@@ -418,6 +424,8 @@
 </template>
 
 <script setup>
+import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
+import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import FilterToolbar from './FilterToolbar.vue';
 import { previewFile } from '../../../shared/filePreview';
@@ -578,6 +586,10 @@ watch(
   }
 );
 
+async function categoriesDeleted({ ids }) {
+  if (ids.includes(Number(filters.category_id))) filters.category_id = '';
+  await reload();
+}
 async function reload() {
   if (activeTab.value === 'message') {
     await loadMessageTemplates(1);
@@ -1027,6 +1039,8 @@ function formatFileSize(size) {
 </script>
 
 <style scoped>
+.template-categories { display: grid; gap: 4px; min-width: 0; }
+.business-category-option { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .support-toolbar.list-toolbar,
 .message-template-library-toolbar.list-toolbar {
   display: flex;

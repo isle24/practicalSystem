@@ -12,8 +12,8 @@ function sameId(left, right) {
 
 function buildLinkedGradeIndex(options) {
   const grades = new Map();
-  for (const key of ['classes', 'students', 'plans', 'arrangements']) {
-    for (const item of options[key] || []) {
+  for (const rows of [options.classes, options.student_academics ?? options.students, options.plans, options.arrangements]) {
+    for (const item of rows || []) {
       const gradeId = item.grade_id;
       const professionId = item.profession_id;
       if (!hasId(gradeId) || !hasId(professionId)) continue;

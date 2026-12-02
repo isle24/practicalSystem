@@ -14,7 +14,7 @@
       :filter-values="filters"
       :loading="loading"
       :pagination="profiles.pagination"
-      :rows="profiles.items"
+      :rows="profiles.items" delete-resource="internship.studentProfile"
       storage-key="internship-student-profiles"
       @filter-change="updateFilter"
       @page-change="loadProfiles"
@@ -34,7 +34,7 @@
       :filter-values="filters"
       :loading="loading"
       :pagination="changes.pagination"
-      :rows="changes.items"
+      :rows="changes.items" delete-resource="internship.studentChange"
       storage-key="internship-student-changes"
       @filter-change="updateFilter"
       @page-change="loadChanges"
@@ -330,7 +330,7 @@ watch([
 watch([
   () => props.options.professions,
   () => props.options.classes,
-  () => props.options.students,
+  () => props.options.student_academics ?? props.options.students,
   () => props.options.plans,
   () => props.options.arrangements,
 ], () => {

@@ -743,8 +743,13 @@ async fn activate_school(
         return Err("登录连接已取消，请重新连接".into());
     }
     profile.port = gateway.port;
+    if login_method != "wechat"
+        || verified_context.is_some()
+        || settings.last_origin != profile.origin
+    {
+        settings.last_username = profile.username.clone();
+    }
     settings.last_origin = profile.origin.clone();
-    settings.last_username = profile.username.clone();
     settings
         .schools
         .retain(|school| school.origin != profile.origin || school.username != profile.username);

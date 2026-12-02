@@ -26,7 +26,7 @@
         <header><Workflow :size="18" /><strong>业务主线</strong></header>
         <div>
           <span>计划发布</span><ChevronRight :size="15" />
-          <span>集中分配 / 分散申报</span><ChevronRight :size="15" />
+          <span>集中项目报名 / 分散申报</span><ChevronRight :size="15" />
           <span>安全确认与实施</span><ChevronRight :size="15" />
           <span>成果提交与评分</span><ChevronRight :size="15" />
           <span>归档</span>
@@ -57,7 +57,9 @@
     </template>
 
     <template v-else>
-      <el-alert v-if="panelResource === 'plan' && state.options.loaded && !planApprovalReady" :title="planApprovalUpgradeMessage" type="warning" :closable="false" show-icon />
+      <el-alert v-if="panelResource === 'plan' && state.options.filtersLoaded && !planApprovalReady" :title="planApprovalUpgradeMessage" type="warning" :closable="false" show-icon />
+      <SocialProjectEnrollment v-if="panelResource === 'project' && ['student', 'teacher', 'super_admin', 'school_admin'].includes(roleType)" :key="[sessionKey, accountId, roleType].join('/')" v-model="enrollmentView" :role="roleType" :request="request" :can-enroll="hasPermission('social_practice:declare')" @changed="loadList(1)" />
+      <template v-if="panelResource !== 'project' || enrollmentView === 'projects'">
       <header class="social-panel-head compact">
         <div>
           <h2>{{ panelConfig.title }}</h2>
@@ -76,18 +78,16 @@
       <div v-if="isStudent" class="social-student-list" v-loading="state.loading">
         <article v-for="row in state.rows" :key="row.id" class="social-student-card">
           <header>
-            <div><small>{{ row.grade_name || row.plan_title || panelConfig.title }}</small><strong>{{ rowTitle(row) }}</strong></div>
-            <el-tag :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
+            <div><small>{{ practiceGradeName(row) || row.plan_title || panelConfig.title }}</small><strong>{{ rowTitle(row) }}</strong></div>
+            <el-tag :type="statusTagType(row.status)">{{ recordStatusText(row) }}</el-tag>
           </header>
           <dl>
             <template v-for="fact in rowFacts(row)" :key="fact.label">
-              <dt>{{ fact.label }}</dt><dd>{{ fact.value || '-' }}</dd>
+              <dt>{{ fact.label }}</dt><dd>{{ fact.value ?? '-' }}</dd>
             </template>
           </dl>
           <footer>
-            <el-button v-for="action in rowActions(row)" :key="action.key" size="small" :type="action.type" @click="handleRowAction({ action: action.key, row })">
-              {{ action.label }}
-            </el-button>
+            <RowActionMenu :items="rowActions(row)" :aria-label="rowTitle(row) + '的操作'" @select="action => handleRowAction({ action: action.key, row })" />
           </footer>
         </article>
         <el-empty v-if="!state.rows.length && !state.loading" description="暂无相关记录" />
@@ -106,7 +106,8 @@
 
       <DataListPanel
         v-else
-        :actions="tableActions"
+        :actions="rowActions"
+        :delete-resource="'socialPractice.' + panelResource"
         :action-handler="handleRowAction"
         :columns="panelConfig.columns"
         :filters="listFilters"
@@ -120,6 +121,7 @@
         @reset="resetFilters"
         @search="loadList(1)"
       />
+      </template>
     </template>
 
     <OperationDialog :visible="state.dialog.type === 'courseExport'" title="导出社会实践课程资料" :busy="state.saving" @close="closeDialog">
@@ -155,7 +157,7 @@
           <label><FormFieldLabel required help="请选择分别提交或共同提交">团队提交</FormFieldLabel><el-select v-model="state.form.default_team_submit_mode" placeholder="请选择团队提交方式"><el-option label="分别提交" value="individual" /><el-option label="共同提交" value="shared" /></el-select></label>
           <label><FormFieldLabel :required="false" help="1–720 小时；留空默认 48 小时">教师确认时限（小时）</FormFieldLabel><el-input-number v-model="state.form.teacher_confirm_hours" :min="1" :max="720" /></label>
           <label><FormFieldLabel :required="false" help="0–20 次；留空默认 2 次">可重选教师次数</FormFieldLabel><el-input-number v-model="state.form.max_reselect_count" :min="0" :max="20" /></label>
-          <PlanDateTimeField v-for="field in planDateFields" :key="field.key" v-model="state.form[field.key]" :field="field" />
+          <PracticeDateTimeField v-for="field in planDateFields" :key="field.key" v-model="state.form[field.key]" :field="field" />
           <label class="span-2"><FormFieldLabel :required="false" help="最多 100000 字">计划说明</FormFieldLabel><textarea v-model="state.form.description" rows="4" maxlength="100000" placeholder="请输入目标、范围和执行要求" /></label>
           <section class="span-2 social-inline-editor">
             <header><FormFieldLabel required help="至少保留一项；学院、专业、班级须与年级和管理范围一致">适用范围</FormFieldLabel><el-button link type="primary" :icon="Plus" @click="addScope">添加范围</el-button></header>
@@ -167,56 +169,51 @@
               <el-button link type="danger" :disabled="state.form.scopes.length === 1" @click="removeArrayItem('scopes', index)">移除</el-button>
             </div>
           </section>
-          <section class="span-2 social-inline-editor">
-            <header><FormFieldLabel submit-required help="提交前至少配置一项材料要求">材料要求</FormFieldLabel><el-button link type="primary" :icon="Plus" @click="addRequirement">添加材料</el-button></header>
+          <details class="span-2 social-inline-editor" :open="Boolean(state.dialog.row?.id)">
+            <summary><FormFieldLabel submit-required>材料要求（{{ state.form.requirements.length }} 项）</FormFieldLabel></summary>
+            <header><small>提交前至少配置一项材料要求</small><el-button link type="primary" :icon="Plus" @click="addRequirement">添加材料</el-button></header>
             <div v-for="(item, index) in state.form.requirements" :key="index" class="social-inline-row material-row">
-              <label><FormFieldLabel required>实践模式</FormFieldLabel><el-select v-model="item.practice_mode" placeholder="请选择实践模式"><el-option label="全部模式" value="all" /><el-option label="集中实践" value="centralized" /><el-option label="分散实践" value="distributed" /></el-select></label>
+              <label><FormFieldLabel required>实践模式</FormFieldLabel><el-select v-model="item.practice_mode" placeholder="请选择实践模式"><el-option label="全部模式" value="all" /><el-option label="集中项目" value="centralized" /><el-option label="分散实践" value="distributed" /></el-select></label>
               <label><FormFieldLabel required help="保留本项时必填，空类型行不保存">材料类型</FormFieldLabel><el-select v-model="item.requirement_type" filterable allow-create default-first-option placeholder="请选择材料类型"><el-option v-for="option in materialTypeOptions" :key="option.value" :label="option.label" :value="option.value" /></el-select></label>
               <label><FormFieldLabel required help="请选择学生、团队或项目">提交范围</FormFieldLabel><el-select v-model="item.submit_scope" placeholder="请选择提交范围"><el-option label="学生" value="student" /><el-option label="团队" value="team" /><el-option label="项目" value="project" /></el-select></label>
               <label><FormFieldLabel :required="false" help="默认必交；家长告知书固定选交">是否必交</FormFieldLabel><el-switch v-model="item.required_flag" :disabled="item.requirement_type === 'parent_notice'" inline-prompt active-text="必交" inactive-text="选交" /></label>
               <el-button link type="danger" @click="removeArrayItem('requirements', index)">移除</el-button>
             </div>
-          </section>
-          <section class="span-2 social-inline-editor">
-            <header><FormFieldLabel submit-required help="提交前两种实践模式均须配置；每种模式权重合计 100%，保存时已填写的正权重也须合计 100%">成绩规则</FormFieldLabel><el-button link type="primary" :icon="Plus" @click="addScoreRule">添加评分项</el-button></header>
+          </details>
+          <details class="span-2 social-inline-editor" :open="Boolean(state.dialog.row?.id)">
+            <summary><FormFieldLabel submit-required>成绩规则（{{ state.form.score_rules.length }} 项）</FormFieldLabel></summary>
+            <header><small>提交前两种实践模式均须配置；每种模式权重合计 100%，保存时已填写的正权重也须合计 100%</small><el-button link type="primary" :icon="Plus" @click="addScoreRule">添加评分项</el-button></header>
             <div v-for="(item, index) in state.form.score_rules" :key="index" class="social-inline-row score-row">
-              <label><FormFieldLabel required>实践模式</FormFieldLabel><el-select v-model="item.practice_mode" placeholder="请选择实践模式"><el-option label="集中实践" value="centralized" /><el-option label="分散实践" value="distributed" /></el-select></label>
+              <label><FormFieldLabel required>实践模式</FormFieldLabel><el-select v-model="item.practice_mode" placeholder="请选择实践模式"><el-option label="集中项目" value="centralized" /><el-option label="分散实践" value="distributed" /></el-select></label>
               <label><FormFieldLabel required help="保留本项时必填，空编码行不保存">评分项编码</FormFieldLabel><input v-model="item.item_code" placeholder="评分项编码"></label>
               <label><FormFieldLabel :required="false">评分项名称</FormFieldLabel><input v-model="item.item_name" placeholder="评分项名称"></label>
               <label><FormFieldLabel :required="false" help="0–100；同模式合计 100%">权重（%）</FormFieldLabel><el-input-number v-model="item.weight" :min="0" :max="100" :precision="1" /></label>
               <el-button link type="danger" @click="removeArrayItem('score_rules', index)">移除</el-button>
             </div>
-          </section>
+          </details>
         </template>
 
         <template v-else-if="state.form.resource === 'project'">
-          <p class="span-2 social-project-note">计划审核通过并发布后，可创建集中项目。保存后在项目列表分配负责人、指导教师和学生，再进入“实施申请”准备实施资料。</p>
+          <p class="span-2 social-project-note">保存项目后发起实施申请。审核通过后，符合条件的学生可报名，由指导教师审核。</p>
           <label class="span-2"><span>所属计划（必填）</span><el-select-v2 v-model="state.form.plan_id" filterable clearable placeholder="请选择已审核通过并发布的计划" :disabled="state.saving || state.form.plan_change_blockers?.length > 0" :options="projectPlanOptions" @change="validateProjectPlan" /></label>
           <div class="span-2 social-project-note" :class="{ 'is-error': projectPlan.error || (state.form.plan_id && !selectedProjectPlanEligibility.canCreate) }" role="status" aria-live="polite">
             {{ state.form.plan_change_blockers?.length ? '已有' + state.form.plan_change_blockers.join('、') + '，所属计划已锁定。' : projectPlanMessage }}
             <el-button v-if="state.form.plan_id" link type="primary" :disabled="state.saving || projectPlan.checking" @click="validateProjectPlan">重新核对计划</el-button>
           </div>
-          <label><span>项目编号（选填）</span><input v-model="state.form.project_code" maxlength="120" placeholder="不填则自动生成"></label>
-          <label class="span-2"><span>项目名称（必填）</span><input v-model="state.form.title" required maxlength="180" placeholder="请输入集中实践项目名称"></label>
-          <label><span>开始时间（选填）</span><input v-model="state.form.start_at" type="datetime-local"></label>
-          <label><span>结束时间（选填）</span><input v-model="state.form.end_at" type="datetime-local"></label>
-          <label><span>地点（选填）</span><input v-model="state.form.location" maxlength="255" placeholder="请输入实践地点"></label>
-          <label><span>容量（选填）</span><el-input-number v-model="state.form.capacity" :min="0" :max="100000" /></label>
-          <label class="span-2"><span>实践目标（选填）</span><textarea v-model="state.form.objective" rows="3" maxlength="10000" /></label>
-          <label class="span-2"><span>实践内容（选填）</span><textarea v-model="state.form.content" rows="5" maxlength="100000" /></label>
+          <SocialProjectFields :form="state.form" :options="state.options" :is-teacher="isTeacher" :plan="selectedProjectPlan" />
         </template>
 
         <template v-else-if="state.form.resource === 'implementation'">
-          <label class="span-2"><FormFieldLabel required help="保存时必填；须选择可操作的集中实践项目">集中实践项目</FormFieldLabel><el-select-v2 v-model="state.form.project_id" filterable placeholder="请选择项目" :options="centralizedProjects" :props="{ label: 'title', value: 'id' }" /></label>
+          <label class="span-2"><FormFieldLabel required help="保存时必填；须选择可操作的集中项目">集中项目</FormFieldLabel><el-select-v2 v-model="state.form.project_id" filterable placeholder="请选择项目" :options="centralizedProjects" :props="{ label: 'title', value: 'id' }" /></label>
           <label class="span-2"><FormFieldLabel required help="保存时必填，最多 180 字">实施申请名称</FormFieldLabel><input v-model="state.form.title" maxlength="180" placeholder="请输入实施申请名称"></label>
           <label><FormFieldLabel :required="false" help="金额单位为元，可留空，默认 0，保留两位小数">预算金额</FormFieldLabel><el-input-number v-model="state.form.budget_amount" :min="0" :max="99999999" :precision="2" /></label>
           <label><FormFieldLabel :required="false" help="最多 10000 字">场地要求</FormFieldLabel><input v-model="state.form.venue_requirement" maxlength="10000"></label>
           <label class="span-2"><FormFieldLabel :required="false" help="最多 10000 字">材料要求</FormFieldLabel><textarea v-model="state.form.material_requirement" rows="3" maxlength="10000" /></label>
-          <label class="span-2"><FormFieldLabel :required="false" help="最多 100000 字；提交前项目须完成负责人、教师和学生分配">实施内容</FormFieldLabel><textarea v-model="state.form.content" rows="6" maxlength="100000" /></label>
+          <label class="span-2"><FormFieldLabel :required="false" help="最多 100000 字。全部审核通过后开放学生报名。">实施内容</FormFieldLabel><textarea v-model="state.form.content" rows="6" maxlength="100000" /></label>
         </template>
 
         <template v-else-if="state.form.resource === 'declaration'">
-          <label><FormFieldLabel required help="保存时必填；须选择当前账号可访问的计划">所属计划</FormFieldLabel><el-select-v2 v-model="state.form.plan_id" filterable placeholder="请选择计划" :disabled="Boolean(state.form.id)" @change="changeDeclarationPlan" :options="state.options.plans" :props="{ label: 'title', value: 'id' }" /></label>
+          <label><FormFieldLabel required help="保存时必填；须选择当前账号可访问的计划">所属计划</FormFieldLabel><el-select-v2 v-model="state.form.plan_id" filterable placeholder="请选择计划" :disabled="Boolean(state.form.id)" @change="changeDeclarationPlan" :options="editablePlans" :props="{ label: 'title', value: 'id' }" /></label>
           <label><FormFieldLabel required help="请选择个人或团队申报；默认个人">申报类型</FormFieldLabel><el-select v-model="state.form.declaration_type" placeholder="请选择申报类型"><el-option label="个人申报" value="individual" /><el-option label="团队申报" value="team" /></el-select></label>
           <label v-if="state.form.declaration_type === 'team'"><FormFieldLabel required help="请选择分别提交或共同提交">团队提交</FormFieldLabel><el-select v-model="state.form.team_submit_mode" placeholder="请选择团队提交方式"><el-option label="分别提交" value="individual" /><el-option label="共同提交" value="shared" /></el-select></label>
           <label v-if="!state.form.assigned_teacher_id"><FormFieldLabel :required="false" help="保存草稿可不选；提交前须已选择或由管理员分配教师。管理员分配模式下请勿自行选择">指导教师</FormFieldLabel><el-select-v2 v-model="state.form.selected_teacher_id" filterable placeholder="请选择指导教师" :options="teacherSelectOptions" /></label>
@@ -318,7 +315,7 @@
     >
       <div class="social-detail-content">
         <section class="social-detail-grid">
-          <article v-for="item in detailFacts" :key="item.label"><span>{{ item.label }}</span><strong>{{ item.value || '-' }}</strong></article>
+          <article v-for="item in detailFacts" :key="item.label"><span>{{ item.label }}</span><strong>{{ item.value ?? '-' }}</strong></article>
         </section>
         <SocialPracticeArchiveEvidence :snapshot="state.detail.snapshot_json" :record-id="state.detail.id" :version="state.detail.version" :busy="state.saving" @export="queueExport" />
         <section v-if="state.detail.description || state.detail.content" class="social-detail-block">
@@ -378,6 +375,7 @@
           <el-radio-button value="accept">通过</el-radio-button>
           <el-radio-button value="modify">退回修改</el-radio-button>
         </el-radio-group>
+        <label v-if="needsReviewTeacher"><FormFieldLabel required help="通过实施申请前指定项目指导教师">指导教师</FormFieldLabel><select v-model="state.review.teacher_id" required><option :value="null">请选择指导教师</option><option v-for="item in state.options.teachers" :key="item.teacher_id" :value="item.teacher_id" :disabled="!item.teacher_num">{{ item.teacher_name }} · {{ item.teacher_num || '缺少工号' }}</option></select></label>
         <label>
           <FormFieldLabel :required="state.dialog.type === 'modify' || state.review.status === 'modify' ? true : state.review.status === 'accept' ? false : undefined" :help="!state.review.status && state.dialog.type !== 'modify' ? '请先选择审核结果；退回时须填写原因' : reviewLimit.min ? `保存或提交时填写 ${reviewLimit.min}–${reviewLimit.max} 字` : `可留空，最多 ${reviewLimit.max} 字`">{{ state.dialog.type === 'modify' ? '修改理由' : '审核意见' }}</FormFieldLabel>
           <textarea :disabled="state.saving" v-model="state.review.opinion" :maxlength="reviewLimit.max" rows="7" :placeholder="reviewPlaceholder" />
@@ -387,7 +385,7 @@
       <template #footer>
         <el-button :disabled="state.saving" @click="closeDialog">取消</el-button>
         <el-button v-if="state.dialog.type === 'review'" :loading="state.saving" :disabled="!state.review.status" @click="saveReviewDraftOnly">保存草稿</el-button>
-        <el-button type="primary" :loading="state.saving" :disabled="!state.review.status" @click="submitReview">{{ reviewSubmitLabel }}</el-button>
+        <el-button type="primary" :loading="state.saving" :disabled="!state.review.status || (needsReviewTeacher && !state.review.teacher_id)" @click="submitReview">{{ reviewSubmitLabel }}</el-button>
       </template>
     </OperationDialog>
 
@@ -497,13 +495,17 @@
 </template>
 
 <script setup>
+import SocialProjectFields from '../../../shared/components/SocialProjectFields.vue';
+import SocialProjectEnrollment from '../../../shared/components/SocialProjectEnrollment.vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import SocialPracticeArchiveEvidence from '../../../shared/components/SocialPracticeArchiveEvidence.vue';
-import { courseDocumentAction, courseExportFields, normalizeCourseExportFilters } from '../../../shared/socialPracticeDocuments';
+import { creditRecognized, historicalCompletion, isHistoricalPractice, practiceGradeName, practiceTerm, secondPracticeTeacher, courseDocumentAction, courseExportFields, normalizeCourseExportFilters } from '../../../shared/socialPracticeDocuments';
 import { useSocialPracticeStudentOptions } from '../../../shared/useSocialPracticeStudentOptions';
 import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { filterAcademicClasses, filterAcademicProfessions } from '../../../shared/academicCascade';
+import { loadSocialPracticeListData } from '../../../shared/socialPracticeList';
 import { ElMessage, ElMessageBox, ElSelectV2 } from 'element-plus';
 import {
   Archive,
@@ -522,8 +524,8 @@ import {
 } from '@lucide/vue';
 import DataListPanel from './DataListPanel.vue';
 import OperationDialog from './OperationDialog.vue';
-import PlanDateTimeField from './PlanDateTimeField.vue';
-import { socialPracticeDateKeys, socialPracticePlanDateFields } from '../../../shared/socialPracticePlanDates';
+import PracticeDateTimeField from '../../../shared/components/PracticeDateTimeField.vue';
+import { normalizeSocialPracticeFormDates, socialPracticeDateKeys, socialPracticePlanDateFields } from '../../../shared/socialPracticePlanDates';
 import {
   archiveSocialPractice,
   assignSocialPracticeDeclarationTeacher,
@@ -574,11 +576,11 @@ const props = defineProps({
 
 const panelDefinitions = {
   plans: { resource: 'plan', title: '计划管理', description: '按年级维护社会实践计划、适用范围、材料要求和成绩规则。', columns: planColumns() },
-  centralized: { resource: 'project', title: '集中实践', description: '维护集中实践项目并完成负责人、指导教师和学生分配。', columns: projectColumns(), practice_mode: 'centralized' },
-  implementations: { resource: 'implementation', title: '实施申请', description: '集中实践负责人提交实施内容、预算、材料和场地要求。', columns: implementationColumns() },
+  centralized: { resource: 'project', title: '集中项目', description: '维护项目和实施申请，查看指导教师与学生报名情况。', columns: projectColumns(), practice_mode: 'centralized' },
+  implementations: { resource: 'implementation', title: '实施申请', description: '项目教师或管理员填写实施资料，提交后按节点审核。', columns: implementationColumns() },
   distributed: { resource: 'declaration', title: '分散实践', description: '查看个人与团队申报、成员确认和指导教师确认进度。', columns: declarationColumns() },
   participants: { resource: 'participant', title: '参与学生', description: '查看学生、项目和指导教师的实际绑定关系。', columns: participantColumns() },
-  teachers: { resource: 'teacher', title: '指导教师', description: '查看集中实践项目的负责人、指导教师和当前指导人数。', columns: teacherColumns() },
+  teachers: { resource: 'teacher', title: '指导教师', description: '查看集中项目的负责人、指导教师和当前指导人数。', columns: teacherColumns() },
   safety: { resource: 'safety', title: '安全材料', description: '统一管理安全承诺、保险、应急预案和可选家长知情书。', columns: materialColumns() },
   materials: { resource: 'material', title: '成果材料', description: '按计划要求提交、评阅和归集社会实践成果材料。', columns: materialColumns() },
   attendance: { resource: 'attendance', title: '签到记录', description: '查看学生 GPS 签到结果和实际指导教师。', columns: attendanceColumns() },
@@ -642,16 +644,23 @@ const visibleDetailMembers = computed(() => (state.detail.members || []).slice((
 const visiblePlanImportItems = computed(() => state.planImport.items.slice((planImportPage.value - 1) * detailPageSize, planImportPage.value * detailPageSize));
 const teacherSelectOptions = computed(() => state.options.teachers.map(item => ({ label: `${item.teacher_name} / ${item.teacher_num || '-'}`, value: item.teacher_id })));
 const studentSelectOptions = computed(() => studentOptions.items.map(item => ({ label: `${item.name} / ${item.student_num}`, value: Number(item.student_id) })));
-const assignmentTeacherSelectOptions = computed(() => state.assignment.teachers.map(item => ({ label: teacherName(item.teacher_id), value: item.teacher_id })));
+const assignmentTeacherSelectOptions = computed(() => state.assignment.teachers.map(item => ({ label: item.teacher_name || teacherName(item.teacher_id), value: item.teacher_id })));
 
 const panelConfig = computed(() => panelDefinitions[props.panel] || panelDefinitions.plans);
 const isStudent = computed(() => props.roleType === 'student');
+const enrollmentView = ref('projects');
+watch(() => [props.accountId, props.roleType], () => {
+  enrollmentView.value = props.roleType === 'student' && props.hasPermission('social_practice:declare') ? 'available' : 'projects';
+}, { immediate: true });
 const isTeacher = computed(() => props.roleType === 'teacher');
 const isAdmin = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(props.roleType));
 const centralizedProjects = computed(() => state.options.projects.filter(item => item.practice_mode === 'centralized'));
-const projectPlanOptions = computed(() => socialPracticeProjectPlanOptions(state.options.plans));
+const editablePlans = computed(() => state.options.plans.filter(plan => !isHistoricalPractice(plan)));
+const projectPlans = computed(() => state.options.project_plans || []);
+const selectedProjectPlan = computed(() => projectPlans.value.find(item => Number(item.id) === Number(state.form.plan_id)));
+const projectPlanOptions = computed(() => socialPracticeProjectPlanOptions(projectPlans.value));
 const planDateFields = computed(() => socialPracticePlanDateFields(state.form));
-const selectedProjectPlanEligibility = computed(() => socialPracticeProjectPlanEligibility(state.options.plans.find(item => Number(item.id) === Number(state.form.plan_id))));
+const selectedProjectPlanEligibility = computed(() => socialPracticeProjectPlanEligibility(selectedProjectPlan.value));
 const projectPlanReady = computed(() => Boolean(state.form.plan_id) && !projectPlan.checking && !projectPlan.error && Number(projectPlan.checkedId) === Number(state.form.plan_id) && selectedProjectPlanEligibility.value.canCreate);
 const projectPlanMessage = computed(() => {
   if (!state.form.plan_id) return projectPlanOptions.value.some(item => !item.disabled) ? '请选择计划，系统将立即核对最新审核与发布状态。不可用计划已置灰并注明原因。' : '当前没有可创建项目的计划，请先在“计划管理”完成审核并发布。';
@@ -694,7 +703,7 @@ const createLabel = computed(() => ({
 const canCreate = computed(() => {
   const resource = panelResource.value;
   if (resource === 'plan') return isAdmin.value && can('social_practice:plan:manage');
-  if (resource === 'project') return isAdmin.value && can('social_practice:project:manage');
+  if (resource === 'project') return (isAdmin.value || isTeacher.value) && can('social_practice:project:manage');
   if (resource === 'implementation') return (isAdmin.value || isTeacher.value) && can('social_practice:project:manage');
   if (resource === 'declaration') return isStudent.value && can('social_practice:declare');
   if (resource === 'material') return can('social_practice:material:manage');
@@ -704,7 +713,7 @@ const canCreate = computed(() => {
 });
 const overviewCards = computed(() => [
   { key: 'active_plans', label: '进行中计划', icon: Route, tone: 'blue' },
-  { key: 'centralized_projects', label: '集中实践项目', icon: UsersRound, tone: 'green' },
+  { key: 'centralized_projects', label: '集中项目', icon: UsersRound, tone: 'green' },
   { key: 'distributed_projects', label: '分散实践项目', icon: Workflow, tone: 'teal' },
   { key: 'active_participants', label: '参与学生', icon: ClipboardCheck, tone: 'amber' },
   { key: 'pending_materials', label: '待审材料', icon: FileCheck2, tone: 'red' },
@@ -719,13 +728,13 @@ const listFilters = computed(() => [
   { key: 'status', label: '状态', type: 'select', options: statusOptions },
   { key: 'keyword', label: '关键词', type: 'input', placeholder: '名称、学生、教师或内容' },
 ]);
-const tableActions = computed(() => uniqueActions(state.rows.flatMap(rowActions)));
 const courseFilters = reactive({ grade_id: '', dep_id: '', profession_id: '', class_id: '', plan_id: '' });
 const courseFilterFields = computed(() => courseExportFields(state.options, courseFilters));
 const gps = reactive({ project: null, position: null, notice: '', retry: false });
 const pendingMembership = computed(() => isStudent.value && can('social_practice:declare') &&
   state.detail.members?.find(row => row.confirm_status === 'pending' && Number(row.student_id) === Number(state.options.current_student_id)));
 const detailFacts = computed(() => detailFields(state.dialog.row?.resource || panelResource.value).map(item => ({ label: item.label, value: item.format ? item.format(state.detail) : state.detail[item.key] })));
+const needsReviewTeacher = computed(() => state.dialog.type === 'review' && state.review.status === 'accept' && state.dialog.row?.resource === 'implementation' && !state.dialog.row?.leader_teacher_id);
 const reviewSubmitLabel = computed(() => state.dialog.type === 'modify' ? '发起修改' : state.review.status === 'accept' ? '确认通过' : state.review.status === 'modify' ? '退回修改' : '请选择审核结果');
 const reviewLimit = computed(() => {
   if (state.review.status !== 'modify' && state.dialog.type !== 'modify') return { min: 0, max: 300 };
@@ -812,14 +821,10 @@ async function validateProjectPlan() {
   if (form.resource !== 'project' || !planId) return false;
   projectPlan.checking = true;
   try {
-    const plan = await fetchSocialPracticeDetail('plan', planId);
+    const latest = await fetchSocialPracticeOptions({ purpose: 'project_plans' });
     if (!current()) return false;
-    if (Number(plan.id) !== Number(planId)) throw new Error('计划信息不匹配，请重新选择');
-    const eligibility = socialPracticeProjectPlanEligibility(plan);
-    const option = { id: plan.id, title: plan.title, status: plan.status, published_at: plan.published_at, can_create_project: eligibility.canCreate, project_unavailable_reason: eligibility.reason };
-    const index = state.options.plans.findIndex(item => Number(item.id) === Number(planId));
-    if (index < 0) state.options.plans.push(option);
-    else state.options.plans[index] = { ...state.options.plans[index], ...option };
+    state.options.project_plans = latest.project_plans || [];
+    const eligibility = socialPracticeProjectPlanEligibility(selectedProjectPlan.value);
     projectPlan.checkedId = planId;
     if (!eligibility.canCreate) ElMessage.warning(eligibility.reason);
     return eligibility.canCreate;
@@ -840,7 +845,7 @@ async function ensureOptions(force = false) {
   const promise = (async () => {
     const data = await fetchSocialPracticeOptions();
     if (disposed || context !== generation || request !== optionsRequest) return false;
-    state.options = { ...emptyOptions(), ...data, loaded: true };
+    state.options = { ...emptyOptions(), ...data, projects: (data.projects || []).filter(project => !isHistoricalPractice(project)), loaded: true, filtersLoaded: true };
     if (!state.filters.grade_id) state.filters.grade_id = data.current_grade_id || null;
     return true;
   })();
@@ -891,11 +896,10 @@ async function loadStatistics() {
   let signature = null;
   const filterKey = () => JSON.stringify([state.filters.grade_id, state.filters.dep_id]);
   await runLoading(async current => {
-    if (!await ensureOptions() || !current()) return;
     const params = { grade_id: state.filters.grade_id, dep_id: state.filters.dep_id };
     signature = filterKey();
-    const data = await fetchSocialPracticeStatistics(params);
-    if (current()) state.statistics = data;
+    const data = await loadSocialPracticeListData(fetchSocialPracticeStatistics, params, state, current, fetchSocialPracticeOptions);
+    if (data) state.statistics = data;
   }, () => signature === null || signature === filterKey());
 }
 
@@ -990,12 +994,12 @@ async function confirmPlanImport() {
 async function loadList(page = 1) {
   let signature = null;
   await runLoading(async current => {
-    if (!await ensureOptions() || !current()) return;
+    const resource = panelResource.value;
     const params = { ...state.filters, page, page_size: state.pagination.page_size };
     if (panelConfig.value.practice_mode) params.practice_mode = panelConfig.value.practice_mode;
     signature = JSON.stringify(state.filters);
-    const data = await fetchSocialPracticeList(panelResource.value, params);
-    if (!current()) return;
+    const data = await loadSocialPracticeListData(query => fetchSocialPracticeList(resource, query), params, state, current, fetchSocialPracticeOptions);
+    if (!data) return;
     state.rows = data.items || [];
     const pagination = data.pagination || data;
     state.pagination = { page: Number(pagination.page || page), page_size: Number(pagination.page_size || 20), total: Number(pagination.total || 0) };
@@ -1015,20 +1019,21 @@ async function resetFilters() {
 }
 
 /** 打开当前面板的新建表单。 */
-async function openCreate() {
+async function openCreate(implementationProject = null) {
   if (state.saving) return;
   const operation = ++readRequest;
   const context = generation;
-  const resource = ['safety', 'material'].includes(panelResource.value) ? 'material' : panelResource.value;
+  const resource = implementationProject?.id ? 'implementation' : ['safety', 'material'].includes(panelResource.value) ? 'material' : panelResource.value;
   const current = () => !disposed && context === generation && operation === readRequest;
   resetProjectPlan();
   try {
     if (!await ensureOptions(resource === 'project') || !current()) return;
     if (!requirePlanApprovalEngine(resource)) return;
     state.form = emptyForm(resource);
+    if (implementationProject?.id) Object.assign(state.form, { project_id: implementationProject.id, title: implementationProject.title + '实施申请' });
     applyPlanScopeDefaults(state.form);
     if (resource === 'material' && props.panel === 'safety') state.form.material_type = 'safety_agreement';
-    state.dialog = { type: 'form', title: createLabel.value, row: { resource } };
+    state.dialog = { type: 'form', title: implementationProject?.id ? '发起实施申请' : createLabel.value, row: { resource } };
   } catch (error) {
     if (current()) ElMessage.error(error.message);
   }
@@ -1107,6 +1112,7 @@ async function saveForm(submit) {
     if (resource === 'project') {
       if (!form.plan_id) { ElMessage.warning('请选择已审核通过并发布的计划'); return; }
       if (!await validateProjectPlan() || !current() || !projectPlanReady.value) return;
+      if (!formElement.value.reportValidity()) return;
       if (!form.title.trim()) { ElMessage.warning('请填写项目名称'); return; }
     }
     if (!formTargetReady.value) return;
@@ -1142,9 +1148,19 @@ async function handleRowAction({ action, row }) {
     if (document) return queueExport(document.payload);
     return;
   }
-  readRequest++;
+  const operation = ++readRequest;
+  if (['assignTeachers', 'assignDeclarationTeacher', 'teacherReselect'].includes(action)
+    || (action === 'review' && actionResource(row) === 'implementation' && !row.leader_teacher_id)) {
+    try {
+      if (!await ensureOptions() || operation !== readRequest) return;
+    } catch (error) {
+      if (operation === readRequest) ElMessage.error(error.message);
+      return;
+    }
+  }
   if (action === 'view') return openDetail(row);
   if (action === 'timeline') return openTimeline(row);
+  if (action === 'startImplementation') return openCreate(row);
   if (action === 'edit') return openEdit(row);
   if (action === 'review') return openReview(row, 'review');
   if (action === 'modify') return openReview(row, 'modify');
@@ -1239,7 +1255,7 @@ async function openReview(row, type) {
     return;
   }
   if (!requirePlanApprovalEngine(resource)) return;
-  state.review = { status: type === 'modify' ? 'modify' : '', opinion: '' };
+  state.review = { status: type === 'modify' ? 'modify' : '', teacher_id: null, opinion: '' };
   state.dialog = { type, title: type === 'modify' ? '通过后修改' : `审核${panelConfig.value.title}`, row: { ...row, resource } };
   const dialog = state.dialog;
   const review = state.review;
@@ -1287,6 +1303,7 @@ async function saveReviewDraftOnly() {
 async function submitReview() {
   if (!requirePlanApprovalEngine(state.dialog.row?.resource)) return;
   if (state.saving) return;
+  if (needsReviewTeacher.value && !state.review.teacher_id) { ElMessage.warning('请先指定指导教师'); return; }
   if (!['accept', 'modify'].includes(state.review.status)) { ElMessage.warning('请选择审核结果'); return; }
   if (state.review.opinion.trim().length < reviewLimit.value.min) {
     ElMessage.warning(`意见至少填写 ${reviewLimit.value.min} 字`);
@@ -1553,6 +1570,8 @@ function rowActions(row) {
   const actions = [{ key: 'view', label: '查看', type: 'primary' }];
   const document = courseDocumentAction(resource, row, props.roleType, can('social_practice:export'));
   if (document) actions.push({ key: 'courseDocument', label: document.label, type: 'primary' });
+  if (isHistoricalPractice(row)) return actions;
+  if (resource === 'project' && row.can_edit_project && !row.implementation_id) actions.push({ key: 'startImplementation', label: '发起实施申请' });
   if (resource === 'project' && isStudent.value && can('social_practice:attendance:manage')) actions.push({ key: 'gpsSign', label: 'GPS 签到', type: 'primary' });
   if (workflowResources.includes(resource) || resource === 'attendance' || resource === 'archive') actions.push({ key: 'timeline', label: '记录', type: 'primary' });
   if ((['draft', 'modify'].includes(row.status) || resource === 'project') && canEditResource(resource, row)) {
@@ -1563,7 +1582,7 @@ function rowActions(row) {
   if (row.status === 'accept' && canReviewResource(resource)) actions.push({ key: 'modify', label: '通过后修改', type: 'warning' });
   if (resource === 'plan' && row.status === 'accept' && row.phase === 'ready' && can('social_practice:plan:manage')) actions.push({ key: 'publish', label: '发布', type: 'success' });
   if (resource === 'project' && row.practice_mode === 'centralized' && isAdmin.value && can('social_practice:project:manage')) {
-    if (row.can_manage_project) actions.push({ key: 'assignTeachers', label: '分配教师', type: 'primary' });
+    if (row.can_assign_project_teachers) actions.push({ key: 'assignTeachers', label: '分配教师', type: 'primary' });
     actions.push({ key: 'assignStudents', label: '分配学生', type: 'primary' });
   }
   if (resource === 'declaration' && isAdmin.value && can('social_practice:project:manage') && ['draft', 'wait', 'modify'].includes(row.status)) {
@@ -1582,7 +1601,7 @@ function rowActions(row) {
 /** 判断资源是否允许当前账号编辑。 */
 function canEditResource(resource, row) {
   if (resource === 'plan') return isAdmin.value && can('social_practice:plan:manage');
-  if (resource === 'project') return isAdmin.value && row?.can_manage_project === true && can('social_practice:project:manage');
+  if (resource === 'project') return row?.can_edit_project === true && can('social_practice:project:manage');
   if (resource === 'implementation') return can('social_practice:project:manage');
   if (resource === 'declaration') return isStudent.value && row?.is_applicant && can('social_practice:declare');
   if (resource === 'material') return can('social_practice:material:manage');
@@ -1613,10 +1632,20 @@ function rowTitle(row) {
 
 /** 返回学生卡片摘要字段。 */
 function rowFacts(row) {
+  if (row.historical_grade) return [
+    { label: '总评', value: row.historical_grade }, { label: '修读学期', value: practiceTerm(row) },
+    { label: '修读结果', value: historicalCompletion(row) }, { label: '指导教师', value: row.teacher_name },
+    { label: '第二指导教师', value: secondPracticeTeacher(row) },
+  ].filter(item => item.value);
   return panelConfig.value.columns.slice(0, 5).map(column => ({ label: column.label, value: column.formatter ? column.formatter(row) : row[column.prop] })).filter(item => item.value !== undefined);
 }
 
 /** 返回状态中文名。 */
+function recordStatusText(row) {
+  if (row.historical_grade) return '已审核';
+  return isHistoricalPractice(row) ? '已归档' : statusText(row.status);
+}
+
 function statusText(status) {
   return statusMap[status] || status || '-';
 }
@@ -1757,7 +1786,7 @@ function formFromRow(resource, row) {
     form.attachments = (row.attachments || []).map(item => ({ ...item, file_id: item.file_id || item.id }));
     form.file_ids = form.attachments.map(item => item.file_id || item.id);
   }
-  return normalizeDateFields(form);
+  return normalizeSocialPracticeFormDates(form);
 }
 
 /** 规范化提交表单字段。 */
@@ -1775,19 +1804,11 @@ function normalizeFormPayload(form) {
   return payload;
 }
 
-/** 规范化浏览器日期字段。 */
-function normalizeDateFields(form) {
-  socialPracticeDateKeys.forEach((field) => {
-    if (form[field]) form[field] = String(form[field]).slice(0, 16).replace(' ', 'T');
-  });
-  return form;
-}
-
 /** 创建资源空表单。 */
 function emptyForm(resource) {
   const common = { resource, id: null };
   if (resource === 'plan') return { ...common, title: '', code: '', grade_id: null, organizer_dep_id: null, credit: 0, source_type: 'manual', participation_mode: 'mandatory', teacher_match_mode: 'mixed', teacher_confirm_hours: 48, max_reselect_count: 2, default_team_submit_mode: 'individual', register_start_at: '', register_end_at: '', practice_start_at: '', practice_end_at: '', result_deadline_at: '', score_deadline_at: '', description: '', scopes: [{ scope_type: 'school', dep_id: null, profession_id: null, class_id: null }], requirements: defaultRequirements(), score_rules: defaultScoreRules() };
-  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', project_code: '', title: '', content: '', objective: '', location: '', start_at: '', end_at: '', capacity: 0 };
+  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', objective: '', location: '', start_at: '', end_at: '', capacity: null };
   if (resource === 'implementation') return { ...common, project_id: null, title: '', content: '', budget_amount: 0, material_requirement: '', venue_requirement: '' };
   if (resource === 'declaration') return { ...common, plan_id: null, declaration_type: 'individual', team_submit_mode: 'individual', title: '', content: '', objective: '', expected_duration: '', expected_result: '', location: '', selected_teacher_id: null, assigned_teacher_id: null, assigned_teacher_name: '', member_student_ids: [] };
   if (resource === 'material') return { ...common, plan_id: null, project_id: null, declaration_id: null, student_id: state.options.students[0]?.student_id || null, material_type: 'practice_report', submit_scope: 'student', title: '', content: '', file_ids: [], attachments: [] };
@@ -1808,37 +1829,41 @@ function emptyFilters() {
 
 /** 返回空选项集合。 */
 function emptyOptions() {
-  return { loaded: false, grades: [], departments: [], professions: [], classes: [], teachers: [], students: [], plans: [], projects: [], approval_flows: [], plan_approval_engine: '', current_grade_id: null, current_student_id: null, default_dep_id: null, default_profession_id: null };
+  return { loaded: false, filtersLoaded: false, project_plans: [], project_departments: [], activity_types: [], current_teacher_id: null, grades: [], departments: [], professions: [], classes: [], teachers: [], students: [], plans: [], projects: [], approval_flows: [], plan_approval_engine: '', current_grade_id: null, current_student_id: null, default_dep_id: null, default_profession_id: null };
 }
 
-/** 去重列表动作配置。 */
-function uniqueActions(actions) {
-  const map = new Map();
-  actions.forEach(action => map.set(action.key, { key: action.key, label: action.label, theme: action.type === 'danger' ? 'danger' : action.type === 'warning' ? 'warning' : '', disabled: row => !rowActions(row).some(item => item.key === action.key) }));
-  return [...map.values()];
-}
-
-function planColumns() { return [{ prop: 'title', label: '计划名称', minWidth: 220, required: true }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'organizer_dep_name', label: '组织学院', minWidth: 150 }, { prop: 'credit', label: '学分', width: 80 }, { prop: 'participation_mode', label: '参与方式', width: 100, formatter: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'practice_start_at', label: '实践开始', width: 160 }, { prop: 'practice_end_at', label: '实践结束', width: 160 }]; }
-function projectColumns() { return [{ prop: 'title', label: '项目名称', minWidth: 220, required: true }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'organizer_dep_name', label: '组织学院', minWidth: 140 }, { prop: 'location', label: '地点', minWidth: 160 }, { prop: 'teacher_count', label: '教师数', width: 90 }, { prop: 'participant_count', label: '学生数', width: 90 }, { prop: 'capacity', label: '容量', width: 80 }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }]; }
+function planColumns() { return [{ prop: 'title', label: '计划名称', minWidth: 220, required: true }, { prop: 'grade_name', label: '年级', width: 110, formatter: practiceGradeName }, { prop: 'organizer_dep_name', label: '组织学院', minWidth: 150 }, { prop: 'credit', label: '学分', width: 80 }, { prop: 'participation_mode', label: '参与方式', width: 100, formatter: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'practice_start_at', label: '实践开始', width: 160 }, { prop: 'practice_end_at', label: '实践结束', width: 160 }]; }
+function projectColumns() { return [{ prop: 'title', label: '项目名称', minWidth: 220, required: true }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'activity_type', label: '实践类型', minWidth: 110 }, { prop: 'leader_teacher_name', label: '指导教师', width: 110 }, { prop: 'grade_name', label: '年级', width: 110, formatter: practiceGradeName }, { prop: 'organizer_dep_name', label: '组织单位', minWidth: 140 }, { prop: 'location', label: '地点', minWidth: 160 }, { prop: 'teacher_count', label: '教师数', width: 90 }, { prop: 'participant_count', label: '学生数', width: 90 }, { prop: 'capacity', label: '所需人数', width: 80 }, { prop: 'implementation_status', label: '实施申请', minWidth: 125, formatter: row => row.implementation_status ? statusText(row.implementation_status) : '待发起实施申请' }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }]; }
 function implementationColumns() { return [{ prop: 'title', label: '实施申请', minWidth: 220, required: true }, { prop: 'project_title', label: '集中项目', minWidth: 200 }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'budget_amount', label: '预算', width: 110 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
 function declarationColumns() { return [{ prop: 'title', label: '申报名称', minWidth: 220, required: true }, { prop: 'applicant_name', label: '申报学生', width: 120 }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'declaration_type', label: '类型', width: 100, formatter: row => row.declaration_type === 'team' ? '团队' : '个人' }, { prop: 'selected_teacher_name', label: '选择教师', width: 120 }, { prop: 'assigned_teacher_name', label: '分配教师', width: 120 }, { prop: 'teacher_confirm_status', label: '教师确认', width: 110, formatter: row => row.teacher_confirm_expired ? '已超时，待管理员分配' : confirmStatusText(row.teacher_confirm_status) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
-function participantColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'dep_name', label: '学院', minWidth: 150 }, { prop: 'profession_name', label: '专业', minWidth: 150 }, { prop: 'class_name', label: '班级', minWidth: 140 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'teacher_name', label: '指导教师', width: 120 }, { prop: 'practice_mode', label: '实践模式', width: 100, formatter: row => modeText(row.practice_mode) }, { prop: 'status', label: '状态', width: 90, formatter: row => statusText(row.status) }]; }
+function participantColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'dep_name', label: '学院', minWidth: 150 }, { prop: 'profession_name', label: '专业', minWidth: 150 }, { prop: 'class_name', label: '班级', minWidth: 140 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'teacher_name', label: '指导教师', width: 120 }, { prop: 'second_teacher_name', label: '第二指导教师', width: 120, formatter: secondPracticeTeacher }, { prop: 'practice_mode', label: '实践模式', width: 100, formatter: row => modeText(row.practice_mode) }, { prop: 'status', label: '状态', width: 90, formatter: recordStatusText }]; }
 function teacherColumns() { return [{ prop: 'teacher_name', label: '教师', width: 120, required: true }, { prop: 'teacher_num', label: '工号', width: 130 }, { prop: 'dep_name', label: '学院', minWidth: 150 }, { prop: 'profession_name', label: '专业', minWidth: 150 }, { prop: 'project_title', label: '集中项目', minWidth: 210 }, { prop: 'teacher_role', label: '项目角色', width: 100, formatter: row => row.teacher_role === 'leader' ? '负责人' : '指导教师' }, { prop: 'assigned_count', label: '指导人数', width: 100 }, { prop: 'capacity', label: '容量', width: 80 }]; }
 function materialColumns() { return [{ prop: 'title', label: '材料标题', minWidth: 220, required: true }, { prop: 'material_type', label: '材料类型', width: 140, formatter: row => materialTypeText(row.material_type) }, { prop: 'student_name', label: '学生', width: 120 }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 190 }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'version', label: '版本', width: 80 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
 function attendanceColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'date', label: '签到日期', width: 120 }, { prop: 'sign_time', label: '签到时间', width: 160 }, { prop: 'location', label: 'GPS 位置', minWidth: 180 }, { prop: 'teacher_name', label: '指导教师', width: 120 }]; }
 function patchSignColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'sign_date', label: '补签日期', width: 120 }, { prop: 'reason', label: '补签原因', minWidth: 220 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
-function scoreColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'teacher_name', label: '评分教师', width: 120 }, { prop: 'final_score', label: '总评', width: 90 }, { prop: 'credit_recognized', label: '学分认定', width: 100, formatter: row => row.credit_recognized === 'true' ? '已认定' : '未认定' }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'reviewed_at', label: '审核时间', width: 160 }]; }
+function scoreColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'teacher_name', label: '评分教师', width: 120 }, { prop: 'second_teacher_name', label: '第二指导教师', width: 120, formatter: secondPracticeTeacher }, { prop: 'final_score', label: '总评', width: 90, formatter: row => row.historical_grade ?? row.final_score }, { prop: 'semester', label: '修读学期', minWidth: 190, formatter: practiceTerm }, { prop: 'historical_completion', label: '历史修读结果', width: 120, formatter: historicalCompletion }, { prop: 'credit_recognized', label: '学分认定', width: 100, formatter: row => creditRecognized(row) ? '已认定' : '未认定' }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => recordStatusText(row) }, { prop: 'reviewed_at', label: '审核时间', width: 160 }]; }
 function archiveColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'plan_title', label: '所属计划', minWidth: 190 }, { prop: 'project_title', label: '实践项目', minWidth: 190 }, { prop: 'teacher_name', label: '指导教师', width: 120 }, { prop: 'version', label: '归档版本', width: 100 }, { prop: 'status', label: '状态', width: 100, formatter: row => statusText(row.status) }, { prop: 'archived_at', label: '归档时间', width: 160 }]; }
 
 /** 返回详情字段。 */
 function detailFields(resource) {
-  const common = [{ key: 'title', label: '名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '实践项目' }, { key: 'grade_name', label: '年级' }, { key: 'student_name', label: '学生' }, { key: 'teacher_name', label: '指导教师' }, { key: 'location', label: '地点' }, { key: 'status', label: '状态', format: row => statusText(row.status) }, { key: 'created_at', label: '创建时间' }, { key: 'updated_at', label: '更新时间' }];
-  if (resource === 'plan') return [{ key: 'title', label: '计划名称' }, { key: 'grade_name', label: '年级' }, { key: 'organizer_dep_name', label: '组织学院' }, { key: 'credit', label: '学分' }, { key: 'participation_mode', label: '参与方式', format: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { key: 'teacher_match_mode', label: '教师匹配', format: row => matchModeText(row.teacher_match_mode) }, { key: 'phase', label: '阶段', format: row => phaseText(row.phase) }, { key: 'status', label: '状态', format: row => statusText(row.status) }, { key: 'practice_start_at', label: '实践开始' }, { key: 'practice_end_at', label: '实践结束' }];
+  const common = [{ key: 'title', label: '名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '实践项目' }, { key: 'grade_name', label: '年级', format: practiceGradeName }, { key: 'student_name', label: '学生' }, { key: 'teacher_name', label: '指导教师' }, { key: 'location', label: '地点' }, { key: 'status', label: '状态', format: recordStatusText }, { key: 'created_at', label: '创建时间' }, { key: 'updated_at', label: '更新时间' }];
+  if (resource === 'project') return [...common, ...[['organizer_dep_name', '组织单位'], ['activity_type', '实践类型'], ['capacity', '所需人数'], ['leader_teacher_name', '指导教师姓名'], ['leader_teacher_num', '指导教师工号'], ['enrollment_profession_name', '限定专业'], ['start_at', '实践开始时间'], ['end_at', '实践结束时间'], ['content', '实践内容']].map(([key, label]) => ({ key, label }))];
+  if (resource === 'score') return [
+    { key: 'student_name', label: '学生' }, { key: 'project_title', label: '实践项目' },
+    { key: 'final_score', label: '总评', format: row => row.historical_grade ?? row.final_score },
+    ...(state.detail.historical_grade ? [{ key: 'semester', label: '修读学期', format: practiceTerm }, { key: 'completion', label: '修读结果', format: historicalCompletion }] : []),
+    { key: 'credit_recognized', label: '学分认定', format: row => creditRecognized(row) ? '已认定' : '未认定' },
+    { key: 'teacher_name', label: '指导教师' },
+    ...(secondPracticeTeacher(state.detail) ? [{ key: 'second_teacher_name', label: '第二指导教师' }] : []),
+    { key: 'status', label: '审核状态', format: recordStatusText },
+  ];
+  if (resource === 'participant' && secondPracticeTeacher(state.detail)) common.push({ key: 'second_teacher_name', label: '第二指导教师' });
+  if (resource === 'plan') return [{ key: 'title', label: '计划名称' }, { key: 'grade_name', label: '年级', format: practiceGradeName }, { key: 'organizer_dep_name', label: '组织学院' }, { key: 'credit', label: '学分' }, { key: 'participation_mode', label: '参与方式', format: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { key: 'teacher_match_mode', label: '教师匹配', format: row => matchModeText(row.teacher_match_mode) }, { key: 'phase', label: '阶段', format: row => phaseText(row.phase) }, { key: 'status', label: '状态', format: row => statusText(row.status) }, { key: 'practice_start_at', label: '实践开始' }, { key: 'practice_end_at', label: '实践结束' }];
   return common;
 }
 
 function phaseText(value) { return { ready: '准备中', enrolling: '报名中', active: '实施中', scoring: '评分中', archived: '已归档' }[value] || value || '-'; }
-function modeText(value) { return value === 'distributed' ? '分散实践' : '集中实践'; }
+function modeText(value) { return { distributed: '分散实践', historical_grade: '历史成绩' }[value] || '集中项目'; }
 function matchModeText(value) { return { student_choose: '学生选择', admin_assign: '管理员分配', mixed: '混合匹配' }[value] || value || '-'; }
 function materialTypeText(value) { return materialTypeOptions.find(item => item.value === value)?.label || value || '-'; }
 
@@ -1873,6 +1898,10 @@ function defaultScoreRules() { return [{ practice_mode: 'centralized', item_code
 .social-project-note { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); line-height: 1.6; font-size: 13px; }.social-project-note.is-error { color: var(--el-color-danger); border-color: var(--el-color-danger-light-7); }
 .social-practice-form > label { display: grid; gap: 6px; }.social-practice-form > label > span { color: var(--muted); font-size: 12px; }.social-practice-form input:not(.el-select__input):not(.el-input__inner):not([type="checkbox"]):not([type="radio"]):not([type="file"]),.social-practice-form textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font: inherit; }.social-practice-form input:not(.el-select__input):not(.el-input__inner):not([type="checkbox"]):not([type="radio"]):not([type="file"]) { height: var(--control-height); padding: 0 10px; }.social-practice-form textarea { padding: 9px 11px; resize: vertical; line-height: 1.6; }.social-practice-form :deep(.el-input__wrapper),.social-practice-form :deep(.el-select__wrapper),.social-practice-form :deep(.el-input-number) { width: 100%; min-height: var(--control-height); height: var(--control-height); border-radius: var(--control-radius); }.span-2 { grid-column: 1 / -1; }
 .social-inline-editor { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); }.social-inline-editor > header { display: flex; align-items: center; justify-content: space-between; }.social-inline-editor > header small { color: var(--muted); }
+details.social-inline-editor { display: block; }
+details.social-inline-editor > :not(summary) { margin-top: 8px; }
+.social-inline-editor > summary { cursor: pointer; }
+.social-inline-editor > summary > .form-field-label { display: inline-grid; vertical-align: middle; }
 .social-material-files { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); }.social-material-files > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.social-material-files > input { display: none; }.social-material-files > small { color: var(--muted); }.social-material-file-list { display: grid; gap: 7px; }.social-material-file-list article { min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }.social-material-file-list a { min-width: 0; color: var(--primary-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .social-inline-row > label { display: grid; gap: 6px; min-width: 0; align-self: start; }
 .social-inline-row { display: grid; gap: 8px; align-items: center; }.scope-row { grid-template-columns: 120px repeat(3, minmax(130px, 1fr)) 54px; }.material-row { grid-template-columns: 120px minmax(170px, 1fr) 110px 80px 54px; }.score-row { grid-template-columns: 120px 1fr 1fr 130px 54px; }.teacher-row { grid-template-columns: minmax(220px, 1fr) 130px 130px 54px; }

@@ -29,6 +29,7 @@
           <el-tab-pane label="计划材料" name="plan">
             <InternshipArchiveMaterialList
               :materials="detail.plan.materials || []"
+              @changed="changed"
               :templates="templateMap"
               :can-manage="canManage"
               :can-edit-appraisal="canEditAppraisal"
@@ -57,6 +58,7 @@
                   <header><strong>任务材料</strong><span>由当前任务统一生成或维护</span></header>
                   <InternshipArchiveMaterialList
                     :materials="task.materials || []"
+                    @changed="changed"
                     :templates="templateMap"
                     :can-manage="canManage"
                     :can-edit-appraisal="canEditAppraisal"
@@ -100,6 +102,7 @@
                       <header><strong>{{ classRow.class_name || classRow.class_num }}</strong><span>成绩登记表按任务和班级独立生成</span></header>
                       <InternshipArchiveMaterialList
                         :materials="classRow.materials || []"
+                        @changed="changed"
                         :templates="templateMap"
                         :can-manage="canManage"
                         :can-edit-appraisal="canEditAppraisal"
@@ -128,6 +131,7 @@
                         </template>
                         <InternshipArchiveMaterialList
                           :materials="student.materials || []"
+                          @changed="changed"
                           :templates="templateMap"
                           :can-manage="canManage"
                           :can-edit-appraisal="canEditAppraisal"
@@ -173,9 +177,9 @@
       <el-table width-storage-key="internship-archive-detail:historyItems" :data="historyItems" border empty-text="暂无历史版本">
         <el-table-column type="index" label="序号" width="66" align="center" />
         <el-table-column prop="archive_version" label="版本" width="80" />
-        <el-table-column prop="status" label="状态" width="100" />
+        <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.deleted_at ? '已删除' : row.status }}</template></el-table-column>
         <el-table-column prop="updated_at" label="更新时间" width="168" />
-        <el-table-column label="文件" min-width="220">
+        <el-table-column row-actions label="文件">
           <template #default="{ row }">
             <el-button v-if="row.signed_file" link type="primary" @click="openFile(row.signed_file)">查看定稿</el-button>
             <el-button v-if="row.generated_file" link type="primary" @click="openFile(row.generated_file)">查看生成件</el-button>
@@ -250,13 +254,15 @@ watch(() => [props.modelValue, props.planId], ([visible, planId]) => {
 }, { immediate: true });
 
 async function loadDetail() {
+  const planId = props.planId;
   loading.value = true;
   message.value = '';
   try {
     const [archiveDetail, templateData] = await Promise.all([
-      fetchInternshipArchiveMaterialDetail({ plan_id: props.planId }),
+      fetchInternshipArchiveMaterialDetail({ plan_id: planId }),
       fetchTemplateList({ business_code: 'internship_archive', page: 1, page_size: 100 }),
     ]);
+    if (!props.modelValue || props.planId !== planId) return;
     detail.value = {
       plan: archiveDetail.plan || null,
       arrangements: archiveDetail.arrangements || [],
@@ -265,9 +271,9 @@ async function loadDetail() {
     templates.value = templateData.items || [];
     activeTasks.value = detail.value.arrangements.length ? [detail.value.arrangements[0].id] : [];
   } catch (error) {
-    message.value = error.message;
+    if (props.modelValue && props.planId === planId) message.value = error.message;
   } finally {
-    loading.value = false;
+    if (props.planId === planId) loading.value = false;
   }
 }
 
@@ -358,9 +364,10 @@ async function archiveMaterial(row) {
 }
 
 async function showHistory(row) {
-  if (!row.material?.id) return;
+  const id = row.history_id || row.material?.id;
+  if (!id) return;
   try {
-    const data = await fetchInternshipArchiveMaterialHistory({ id: row.material.id });
+    const data = await fetchInternshipArchiveMaterialHistory({ id });
     historyItems.value = data.items || [];
     historyVisible.value = true;
   } catch (error) {

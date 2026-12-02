@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus';
 import { RefreshCw, Save } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import ListPagination from './ListPagination.vue';
 import { request } from '../api/client';
 
@@ -622,10 +623,10 @@ onBeforeUnmount(() => {
             <strong>{{ resource.label }}</strong>
             <span v-if="resource.value === 'student'">{{ { active_new: '新增仅在校；已有档案继续同步学籍，不自动停用登录', all: '全部历史学生', existing: '仅更新已有学生档案' }[state.settings?.student_policy] || '请先读取配置' }}</span>
             <span v-else>{{ accountRules.teacher }}</span>
-            <div class="sync-actions">
+            <RowActionMenu :aria-label="`${resource.label}的操作`">
               <el-button :disabled="!canRun || hasActiveJob" :loading="state.busy === `probe:${resource.value}`" @click="probe(resource.value)">检查连接</el-button>
               <el-button type="primary" :disabled="!canRun || hasActiveJob" :loading="state.busy === `start:${resource.value}`" @click="startJob(resource.value)">同步{{ resource.label }}</el-button>
-            </div>
+            </RowActionMenu>
           </div>
           <p class="sync-help">连接检查由服务器只请求第一页，不入库。{{ hasActiveJob ? '当前有任务运行，完成或取消后可再次检查或发起。' : runBlockedReason }}</p>
           <div v-for="resource in resources.filter(item => state.probes[item.value])" :key="resource.value" class="sync-probe-result" role="status">
@@ -678,14 +679,14 @@ onBeforeUnmount(() => {
             <el-button :icon="RefreshCw" :loading="state.loadingJobs" @click="loadJobs()">刷新任务</el-button>
           </div>
           <el-alert v-if="state.jobsError" :title="state.jobsError" type="error" :closable="false" />
-          <el-table :data="state.jobs" v-loading="state.loadingJobs" size="small" row-key="id" empty-text="尚无同步任务；完成连接配置后发起学生或教职工同步。" width-storage-key="education-data-sync:jobs">
+          <el-table :data="state.jobs" delete-resource="educationSync.job" @records-deleted="loadJobs(1)" v-loading="state.loadingJobs" size="small" row-key="id" empty-text="尚无同步任务；完成连接配置后发起学生或教职工同步。" width-storage-key="education-data-sync:jobs">
             <el-table-column prop="id" label="任务 ID" width="100" />
             <el-table-column label="资源" width="110"><template #default="{ row }"><div>{{ resourceLabel(row.resource_type) }}</div><span class="sync-trigger">{{ jobScopeLabel(row) }}</span></template></el-table-column>
             <el-table-column label="状态" min-width="155"><template #default="{ row }"><el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
             <el-table-column label="接收 / 远端总量" min-width="150" align="right"><template #default="{ row }">{{ numberText(row.received_count) }} / {{ numberText(row.remote_total) }}</template></el-table-column>
             <el-table-column label="失败" width="75" align="right"><template #default="{ row }">{{ numberText(row.failed_count) }}</template></el-table-column>
             <el-table-column prop="created_at" label="创建时间" min-width="170" />
-            <el-table-column label="操作" width="240" fixed="right"><template #default="{ row }">
+            <el-table-column row-actions label="操作"><template #default="{ row }">
               <el-button link type="primary" @click="selectJob(row)">查看结果</el-button>
               <el-button v-if="isActive(row)" link type="danger" :disabled="pendingRequest" @click="cancelJob(row)">取消</el-button>
               <el-button v-else-if="['failed', 'completed_with_errors', 'cancelled'].includes(row.status)" link type="primary" :disabled="!canRun || hasActiveJob" @click="startJob(row.resource_type, row)">{{ row.scope === 'filtered' ? '按原条件重新拉取' : '重新拉取' }}</el-button>
@@ -867,7 +868,7 @@ onBeforeUnmount(() => {
 @container education-data-sync (max-width: 640px) {
   .sync-schedule-fields, .sync-form { grid-template-columns: minmax(0, 1fr); }
   .sync-resource-row { grid-template-columns: 72px minmax(0, 1fr); }
-  .sync-resource-row .sync-actions { grid-column: 1 / -1; }
+  .sync-resource-row :deep(.row-action-trigger) { grid-column: 1 / -1; }
   .sync-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container education-data-sync (max-height: 360px) {

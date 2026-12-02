@@ -44,12 +44,15 @@
     <button ref="entry" type="button" class="strip-entry" :title="entryLabel" :aria-label="entryLabel" @click="emit('open-entry')">
       <component :is="entryIcon || Inbox" :size="17" aria-hidden="true" /><span>{{ entryLabel }}</span>
     </button>
+    <button v-if="dismissLabel" type="button" class="strip-dismiss" :title="dismissLabel" :aria-label="dismissLabel" @click="emit('dismiss')">
+      <X :size="16" aria-hidden="true" />
+    </button>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
-import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Clock3, Inbox, LoaderCircle, Pause, Play, TimerOff } from '@lucide/vue';
+import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Clock3, Inbox, LoaderCircle, Pause, Play, TimerOff, X } from '@lucide/vue';
 
 type StripItem = {
   source: string;
@@ -68,11 +71,12 @@ const props = withDefaults(defineProps<{
   label?: string;
   entryLabel?: string;
   entryIcon?: Component;
+  dismissLabel?: string;
   suspended?: boolean;
   rotationInterval?: number;
 }>(), { label: '后台任务', entryLabel: '任务中心', suspended: false, rotationInterval: 5000 });
 
-const emit = defineEmits<{ locate: [item: StripItem]; action: [item: StripItem]; 'open-entry': [] }>();
+const emit = defineEmits<{ locate: [item: StripItem]; action: [item: StripItem]; 'open-entry': []; dismiss: [] }>();
 const states = {
   pending: { label: '等待处理', icon: Clock3 },
   processing: { label: '处理中', icon: LoaderCircle },
@@ -212,6 +216,7 @@ watch(current, (item, previous) => {
 .desktop-task-strip .strip-cycle { width: 24px; padding: 0; color: var(--muted); }
 .desktop-task-strip .strip-action { flex: none; color: var(--primary); font-weight: 600; }
 .desktop-task-strip .strip-entry { flex: none; padding-inline: 7px; color: var(--muted); }
+.desktop-task-strip .strip-dismiss { flex: none; width: 32px; color: var(--muted); }
 .is-idle .strip-entry { color: var(--text); }
 @media (prefers-reduced-motion: no-preference) {
   .task-roll-next-enter-active, .task-roll-next-leave-active,

@@ -5,7 +5,7 @@
       <el-button :icon="RefreshCw" :loading="state.loading" @click="loadPeriods">刷新</el-button>
     </div>
     <el-alert v-if="state.message && !state.visible" type="warning" :closable="false" show-icon :title="state.message" />
-    <el-table width-storage-key="practice-period-manager:state-rows" :data="state.rows" height="100%" stripe v-loading="state.loading">
+    <el-table width-storage-key="practice-period-manager:state-rows" :data="state.rows" delete-resource="practice.period" @records-deleted="loadPeriods()" height="100%" stripe v-loading="state.loading">
       <el-table-column type="index" label="序号" width="66" align="center" />
       <el-table-column prop="name" label="课节名称" min-width="180" />
       <el-table-column label="上课时间" min-width="180">
@@ -15,7 +15,7 @@
       <el-table-column label="状态" width="100">
         <template #default="{ row }"><el-tag :type="row.status === 'enabled' ? 'success' : 'info'">{{ row.status === 'enabled' ? '启用' : '停用' }}</el-tag></template>
       </el-table-column>
-      <el-table-column v-if="canManage" label="操作" width="110" fixed="right">
+      <el-table-column row-actions v-if="canManage" label="操作">
         <template #default="{ row }"><el-button link type="primary" @click="openDialog(row)">编辑</el-button></template>
       </el-table-column>
     </el-table>

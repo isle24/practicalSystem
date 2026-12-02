@@ -6,6 +6,7 @@ import EduFieldChanges from './EduFieldChanges.vue';
 import OperationDialog from './OperationDialog.vue';
 import AccountImportDialog from './AccountImportDialog.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { request } from '../api/client';
 import {
   cancelEduBatch,
@@ -506,8 +507,10 @@ watch(() => props.sessionKey, () => {
     <section class="edu-template-actions">
       <div v-for="item in templateDefinitions" :key="item.type" class="edu-template-item">
         <span>{{ item.label }}</span>
-        <el-button link type="primary" :icon="Download" @click="downloadTemplate(item.type)">下载模板</el-button>
-        <el-button v-if="props.canImport" link type="success" :icon="Upload" :loading="state.uploadLoading && state.uploadType === item.type" @click="chooseUpload(item.type)">{{ item.type === 'student' ? '导入学生档案' : '上传' }}</el-button>
+        <RowActionMenu :aria-label="`${item.label}的操作`">
+          <el-button link type="primary" :icon="Download" @click="downloadTemplate(item.type)">下载模板</el-button>
+          <el-button v-if="props.canImport" link type="success" :icon="Upload" :loading="state.uploadLoading && state.uploadType === item.type" @click="chooseUpload(item.type)">{{ item.type === 'student' ? '导入学生档案' : '上传' }}</el-button>
+        </RowActionMenu>
       </div>
     </section>
 
@@ -524,7 +527,7 @@ watch(() => props.sessionKey, () => {
       <el-button v-if="props.canManageAccounts" type="primary" @click="state.accountImportVisible = true">一键导入用户</el-button>
     </div>
 
-    <el-table width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" stripe size="small" v-loading="state.loading" class="edu-data-table">
+    <el-table width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" delete-resource="edu.batch" @records-deleted="loadBatches(1)" stripe size="small" v-loading="state.loading" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column prop="import_type" label="类型" width="120">
         <template #default="{ row }">{{ typeLabel(row.import_type) }}</template>
@@ -537,18 +540,19 @@ watch(() => props.sessionKey, () => {
       </el-table-column>
       <el-table-column label="状态" width="110"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
       <el-table-column label="数量" width="180"><template #default="{ row }"><span v-if="row.total_rows == null">—</span><span v-else>{{ row.total_rows }} / 有效 {{ row.valid_rows }} / 无效 {{ row.invalid_rows }}</span></template></el-table-column>
-      <el-table-column label="操作" width="210" fixed="right">
+      <el-table-column row-actions label="操作">
         <template #default="{ row }">
           <el-button link type="primary" @click="openBatch(row)">详情</el-button>
-          <el-tooltip v-if="props.canConfirm && ['pending_confirm', 'partial_failed'].includes(row.status)" :disabled="!Number(row.invalid_rows)" content="请取消批次，按问题表修正文件后重新上传">
-            <span><el-button link type="success" :disabled="Number(row.invalid_rows) > 0" @click="publishBatch(row)">{{ row.status === 'partial_failed' ? '继续发布' : '发布' }}</el-button></span>
-          </el-tooltip>
+          <template v-if="props.canConfirm && ['pending_confirm', 'partial_failed'].includes(row.status)">
+            <el-button link type="success" :disabled="Number(row.invalid_rows) > 0" @click="publishBatch(row)">{{ row.status === 'partial_failed' ? '继续发布' : '发布' }}</el-button>
+            <small v-if="Number(row.invalid_rows) > 0">请取消批次，按问题表修正文件后重新上传</small>
+          </template>
           <el-button v-if="props.canConfirm && ['queued', 'parsing', 'validating', 'pending_confirm', 'failed'].includes(row.status)" link type="warning" @click="cancelBatch(row)">取消</el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-table :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" stripe size="small" v-loading="state.sourceLoading" class="edu-data-table">
+    <el-table :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" :delete-resource="({student: 'edu.student', teaching_plan: 'edu.teachingPlan', course_offering: 'edu.courseOffering'})[state.tab]" @records-deleted="loadSource(1)" stripe size="small" v-loading="state.sourceLoading" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column v-if="state.tab === 'student'" prop="student_num" label="学号" width="120" />
       <el-table-column v-if="state.tab === 'student'" prop="student_name" label="学生" width="110" />
@@ -571,7 +575,7 @@ watch(() => props.sessionKey, () => {
         </el-select>
         <el-button v-if="state.candidateStatus === 'pending'" type="primary" :icon="Check" :loading="state.candidateSubmitting" :disabled="!props.canConfirm || !candidateSelectionReady" @click="confirmSelectedCandidates">生成业务草稿</el-button>
       </div>
-      <el-table width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" stripe size="small" v-loading="state.candidateLoading" class="edu-data-table">
+      <el-table width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" delete-resource="edu.candidate" @records-deleted="loadCandidates(1)" stripe size="small" v-loading="state.candidateLoading" class="edu-data-table">
         <el-table-column v-if="state.candidateStatus === 'pending'" label="选择" width="60">
           <template #default="{ row }"><el-checkbox :aria-label="`选择${row.name || '课程'}`" :disabled="!props.canConfirm || state.candidateSubmitting" :model-value="state.selectedCandidateIds.includes(Number(row.id))" @change="value => toggleCandidate(row, value)" /></template>
         </el-table-column>
@@ -585,11 +589,16 @@ watch(() => props.sessionKey, () => {
         </el-table-column>
         <el-table-column prop="classification_reason" label="分类依据" min-width="210" show-overflow-tooltip />
         <el-table-column prop="mapping_status" label="映射" width="100" />
-        <el-table-column v-if="['change_pending', 'generated'].includes(state.candidateStatus)" label="业务计划" width="220">
+        <el-table-column v-if="['change_pending', 'generated'].includes(state.candidateStatus)" label="业务计划" width="160">
+          <template #default="{ row }">
+            <span v-if="row.generated_business_id">计划 #{{ row.generated_business_id }}</span>
+            <span v-if="!row.source_change && state.candidateStatus === 'change_pending'">待学校管理员核对</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="['change_pending', 'generated'].includes(state.candidateStatus)" row-actions label="操作">
           <template #default="{ row }">
             <el-button v-if="row.generated_business_id" link type="primary" @click="openCandidateTarget(row)">打开计划 #{{ row.generated_business_id }}</el-button>
             <el-button v-if="row.source_change" link type="primary" @click="reviewCandidateSource(row)">{{ row.source_change.reviewed_at ? '核对记录' : '核对来源变更' }}</el-button>
-            <span v-else-if="state.candidateStatus === 'change_pending'">待学校管理员核对</span>
           </template>
         </el-table-column>
       </el-table>
@@ -602,7 +611,7 @@ watch(() => props.sessionKey, () => {
       <el-table-column prop="issue_type" label="类型" width="120" />
       <el-table-column prop="message" label="问题" min-width="260" />
       <el-table-column label="查阅状态" width="100"><template #default="{ row }">{{ String(row.resolved) === 'true' ? '已阅' : '待查阅' }}</template></el-table-column>
-      <el-table-column label="操作" width="100" fixed="right">
+      <el-table-column row-actions label="操作">
         <template #default="{ row }">
           <el-button v-if="props.canIssue && String(row.resolved) !== 'true'" link type="primary" @click="resolveIssue(row)">标记已阅</el-button>
         </template>

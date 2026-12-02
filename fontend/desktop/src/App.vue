@@ -1,13 +1,13 @@
 <template>
   <main class="connection-page">
     <fieldset class="connection-background" :inert="captchaVisible" :aria-hidden="captchaVisible ? 'true' : undefined" :disabled="captchaVisible || busy || loading || captchaLoading">
-    <LoginModeToggle v-if="!switching" :mode="loginMethod" iam-available :disabled="busy || loading" @update:mode="switchLoginMode" />
+    <LoginModeToggle v-if="!switching" :mode="loginMethod" iam-available wechat-label="企业微信登录" :disabled="busy || loading" @update:mode="switchLoginMode" />
     <header class="connection-heading">
       <span class="product-name">实践系统</span>
-      <h1>{{ editingSchool ? (domain.trim() === defaultSchoolOrigin ? defaultSchoolName : '连接学校') : schoolName }}</h1>
+      <h1>{{ editingSchool ? (domain.trim() === defaultSchool.origin ? defaultSchool.name : '连接学校') : schoolName }}</h1>
       <div v-if="!editingSchool" class="school-identity">
         <span>{{ remark || '学校账号登录' }}</span>
-        <button type="button" class="switch-school" :disabled="busy || loading || captchaLoading" @click="switching = !switching"><RefreshCw :size="14" />切换</button>
+        <button type="button" class="switch-school" :disabled="busy || loading || captchaLoading" @click="profiles.length ? (switching = !switching) : newSchool()"><RefreshCw :size="14" />切换学校</button>
       </div>
     </header>
     <DesktopUpdateStatus v-if="connectionVisible" :key="domain" inline />
@@ -15,7 +15,7 @@
 
     <section v-if="switching" class="recent-schools" aria-label="切换学校">
       <div class="history-heading"><h2>学校与账号</h2><button type="button" class="icon-button" aria-label="关闭切换" @click="switching = false"><X :size="16" /></button></div>
-      <button v-for="school in profiles" :key="`${school.origin}:${school.username || ''}`" class="school-row" :disabled="busy || loading" type="button" @click="selectSchool(school)">
+      <button v-for="school in schoolChoices" :key="`${school.origin}:${school.username || ''}`" class="school-row" :disabled="busy || loading" type="button" @click="selectSchool(school)">
         <span class="school-label"><strong>{{ school.name || '学校' }}</strong><small>{{ [school.remark, school.username].filter(Boolean).join(' · ') }}</small></span>
         <ChevronRight :size="18" />
       </button>
@@ -31,7 +31,8 @@
           spellcheck="false" placeholder="请输入学校服务器域名" :disabled="busy || loading" :aria-invalid="!!error"
           :aria-describedby="error ? 'connection-error' : undefined" autofocus @change="refreshSelectedSchool">
       </div>
-      <button v-if="profiles.length" class="switch-school history-entry" type="button" @click="switching = true">选择已连接的学校<ChevronRight :size="14" /></button>
+      <button v-if="profiles.length" class="switch-school history-entry" type="button" @pointerdown.prevent @click="switching = true">选择学校与账号<ChevronRight :size="14" /></button>
+      <button v-else class="switch-school history-entry" type="button" @pointerdown.prevent @click="selectSchool(defaultSchool)">返回{{ defaultSchool.name }}<ChevronRight :size="14" /></button>
       </template>
       <template v-if="loginMethod === 'password'">
       <label for="school-username"><FormFieldLabel :required="true">账号</FormFieldLabel></label>
@@ -40,7 +41,7 @@
       <input id="school-password" ref="passwordInput" v-model="password" type="password" autocomplete="current-password" :placeholder="passwordPlaceholder" :disabled="busy || loading" @input="markFreshPassword">
       </template>
       <p v-else-if="loginMethod === 'iam'" class="connection-guidance">连接后进入学校统一认证页面，在系统浏览器完成授权后返回客户端。</p>
-      <p v-else class="connection-guidance">连接学校后将显示登录二维码，请使用已绑定账号的企业微信扫码。</p>
+      <p v-else class="connection-guidance">连接学校后，可在登录页使用企业微信快捷登录或扫码登录。</p>
       <label for="school-remark"><FormFieldLabel :required="false" help="最多 60 字，用于区分学校账号">备注</FormFieldLabel></label>
       <input id="school-remark" v-model="remark" maxlength="60" placeholder="例如：工作账号" :disabled="busy || loading">
       <div v-if="loginMethod === 'password'" class="connection-options">
@@ -52,11 +53,11 @@
       <p v-if="error" id="connection-error" class="error" role="alert"><CircleAlert :size="17" />{{ error }}</p>
       <button ref="loginButton" class="connect-button" type="submit" :disabled="busy || loading || captchaLoading || retrySeconds > 0 || !domain.trim()">
         <LoaderCircle v-if="busy" :size="19" class="spin" />
-        <span>{{ busy ? '正在连接' : retrySeconds > 0 ? `${retrySeconds} 秒后重试` : loginMethod === 'wechat' ? '连接学校并扫码' : loginMethod === 'iam' ? '连接学校并统一认证' : '登录' }}</span>
+        <span>{{ busy ? '正在连接' : retrySeconds > 0 ? `${retrySeconds} 秒后重试` : loginMethod === 'wechat' ? '企业微信登录' : loginMethod === 'iam' ? '连接学校并统一认证' : '登录' }}</span>
         <ArrowRight v-if="!busy" :size="19" />
       </button>
       <button type="button" class="switch-school recovery-entry" :disabled="busy || loading || !domain.trim()" @click="recoverPassword">忘记密码</button>
-      <IamLoginEntry v-if="loginMethod === 'password'" display-name="统一认证登录" @click="switchLoginMode('iam')" />
+      <IamLoginEntry v-if="loginMethod !== 'iam'" display-name="统一认证登录" @click="switchLoginMode('iam')" />
     </form>
 
     <footer><LockKeyhole :size="13" /><span>学校独立登录</span><span class="version">v{{ version }}</span><button type="button" class="switch-school" :disabled="!domain.trim() || loading || updateRequest" @click="manualUpdate">检查更新</button></footer>
@@ -89,14 +90,13 @@ import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import { applyUiStyle } from '../../shared/uiStyles';
 import { useWindowAppearance } from './useWindowAppearance';
 
-const defaultSchoolOrigin = 'https://sxxt.cdjcc.edu.cn';
-const defaultSchoolName = '成都锦城学院';
-const domain = ref(defaultSchoolOrigin);
-const schoolName = ref(defaultSchoolName);
+const defaultSchool = { origin: 'https://sxxt.cdjcc.edu.cn', name: '成都锦城学院', login_method: 'wechat' };
+const domain = ref(defaultSchool.origin);
+const schoolName = ref(defaultSchool.name);
 const remark = ref('');
-const editingSchool = ref(true);
+const editingSchool = ref(false);
 const switching = ref(false);
-const loginMethod = ref('password');
+const loginMethod = ref('wechat');
 const username = ref('');
 const password = ref('');
 const localSchoolPasswords = ref(false);
@@ -111,6 +111,8 @@ const passwordPlaceholder = computed(() => {
 const rememberPassword = ref(false);
 const autoLogin = ref(false);
 const profiles = ref([]);
+const schoolChoices = computed(() => profiles.value.some(school => school.origin === defaultSchool.origin)
+  ? profiles.value : [...profiles.value, defaultSchool]);
 const connectionVisible = ref(!document.hidden);
 const updateRequest = ref(null);
 let appearanceRevision = 0;
@@ -145,6 +147,7 @@ let scopeVersion = 0;
 let operationVersion = 0;
 let disposed = false;
 let restoreProfileOnShow = '';
+let requestedConnectionEntry = '';
 
 function clearUpdateSchool() {
   updateSchool = '';
@@ -292,15 +295,6 @@ async function refreshCaptcha() {
   }
 }
 
-function applyFreshRequirement(settings) {
-  const required = settings.require_fresh_login === true;
-  if (required && !requireFreshLogin.value) {
-    resetLoginScope();
-    clearPassword();
-  }
-  requireFreshLogin.value = required;
-}
-
 function markFreshPassword(event) {
   freshPassword.value = event.isTrusted && Boolean(password.value);
 }
@@ -352,21 +346,18 @@ onMounted(async () => {
     const settings = await invoke('read_connection_settings');
     if (disposed) return;
     localSchoolPasswords.value = settings.local_school_passwords === true;
-    applyFreshRequirement(settings);
+    requireFreshLogin.value = settings.require_fresh_login === true;
     profiles.value = settings.schools;
-    domain.value = settings.last_origin || domain.value;
-    const recent = settings.schools.find(item => item.origin === domain.value && item.username === settings.last_username)
-      || settings.schools.find(item => item.origin === domain.value);
-    applyUiStyle(recent?.default_ui_style);
+    const recent = lastSchool(settings);
+    const tryAutoLogin = recent.auto_login && profileLoginMethod(recent) === 'password' && !requireFreshLogin.value;
+    applySchool(recent, tryAutoLogin ? 'password' : 'wechat');
+    applyUiStyle(recent.default_ui_style);
     startupUpdate = refreshSelectedSchool();
-    if (recent) {
-      schoolName.value = recent.name;
-      remark.value = recent.remark || '';
-      loginMethod.value = profileLoginMethod(recent);
-      editingSchool.value = false;
-    }
-    if (recent?.username) username.value = recent.username;
     await restoreSavedPassword(recent);
+    if (tryAutoLogin && !autoLogin.value) {
+      loginMethod.value = 'wechat';
+      clearPassword();
+    }
     const appVersion = await getVersion();
     if (!disposed) version.value = appVersion;
   } catch (reason) {
@@ -380,7 +371,8 @@ onMounted(async () => {
   if (disposed) return;
   window.addEventListener('focus', refreshProfiles);
   window.addEventListener('practical-client-check-update', manualUpdate);
-  window.addEventListener('practical-client-password-login', showPasswordConnection);
+  window.addEventListener('practical-client-password-login', requestConnectionEntry);
+  window.addEventListener('practical-client-switch-school', requestConnectionEntry);
   window.addEventListener('practical-client-login-cancelled', resetCancelledConnection);
   document.addEventListener('visibilitychange', handleConnectionVisibility);
   retryTimer = window.setInterval(() => { retrySeconds.value = Math.max(0, Math.ceil((retryUntil - Date.now()) / 1000)); }, 1000);
@@ -388,8 +380,8 @@ onMounted(async () => {
     const scope = loginScope;
     await startupUpdate;
     if (scope === loginScope) await updateRequest.value;
-    if (!disposed && !document.hidden && scope === loginScope && autoLogin.value && hasPassword.value) await connect();
-  }
+    if (!disposed && !document.hidden && !switching.value && scope === loginScope && autoLogin.value && hasPassword.value) await connect();
+  } else if (!document.hidden && !error.value && loginMethod.value === 'wechat') await connect();
 });
 
 onBeforeUnmount(() => {
@@ -402,7 +394,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshProfiles);
   window.removeEventListener('online', checkAfterReconnect);
   window.removeEventListener('practical-client-check-update', manualUpdate);
-  window.removeEventListener('practical-client-password-login', showPasswordConnection);
+  window.removeEventListener('practical-client-password-login', requestConnectionEntry);
+  window.removeEventListener('practical-client-switch-school', requestConnectionEntry);
   window.removeEventListener('practical-client-login-cancelled', resetCancelledConnection);
   document.removeEventListener('visibilitychange', handleConnectionVisibility);
 });
@@ -410,8 +403,7 @@ onBeforeUnmount(() => {
 function handleConnectionVisibility() {
   connectionVisible.value = !document.hidden;
   if (!document.hidden) {
-    if (restoreProfileOnShow) refreshProfiles();
-    else checkConnectionUpdate();
+    refreshProfiles();
     return;
   }
   operationVersion++;
@@ -437,15 +429,31 @@ function resetCancelledConnection() {
   resetLoginScope();
 }
 
-async function showPasswordConnection() {
-  if (busy.value || loading.value || captchaLoading.value) return;
-  switching.value = false;
-  await selectLoginMethod('password');
+function requestConnectionEntry(event) {
+  requestedConnectionEntry = event.type === 'practical-client-switch-school' ? 'schools' : 'password';
+  if (!document.hidden) refreshProfiles();
 }
 
 function profileLoginMethod(profile) {
   if (['password', 'wechat', 'iam'].includes(profile.login_method)) return profile.login_method;
   return !profile.login_method && !profile.username ? 'wechat' : 'password';
+}
+
+function lastSchool(settings) {
+  const origin = settings.last_origin || defaultSchool.origin;
+  return settings.schools.find(school => school.origin === origin && school.username === settings.last_username)
+    || settings.schools.find(school => school.origin === origin)
+    || { origin, name: origin === defaultSchool.origin ? defaultSchool.name : '已选择学校', login_method: 'wechat' };
+}
+
+function applySchool(school, method = profileLoginMethod(school)) {
+  domain.value = school.origin;
+  schoolName.value = school.name;
+  remark.value = school.remark || '';
+  username.value = school.username || '';
+  loginMethod.value = method;
+  editingSchool.value = false;
+  switching.value = false;
 }
 
 async function refreshProfiles() {
@@ -455,14 +463,27 @@ async function refreshProfiles() {
   try {
     const settings = await invoke('read_connection_settings');
     if (!currentScope(version, scope)) return;
-    applyFreshRequirement(settings);
+    const required = settings.require_fresh_login === true;
+    if (required && !requireFreshLogin.value) {
+      resetLoginScope();
+      clearPassword();
+      restoreProfileOnShow = 'last-login';
+    }
+    requireFreshLogin.value = required;
     profiles.value = settings.schools;
-    if (restoreProfileOnShow && !document.hidden) {
+    if ((requestedConnectionEntry || restoreProfileOnShow) && !document.hidden) {
+      const entry = requestedConnectionEntry;
+      requestedConnectionEntry = '';
       const recent = restoreProfileOnShow === 'last-login';
       restoreProfileOnShow = '';
-      if (recent) {
-        const school = profiles.value.find(item => item.origin === settings.last_origin && item.username === settings.last_username);
-        if (school) { await selectSchool(school); return; }
+      if (entry || recent) {
+        const school = lastSchool(settings);
+        await selectSchool(school, entry === 'password' ? 'password' : entry === 'schools' ? 'wechat' : profileLoginMethod(school));
+        if (entry === 'schools') {
+          if (profiles.value.length) switching.value = true;
+          else newSchool();
+        }
+        return;
       }
       const school = profiles.value.find(item => item.origin === domain.value && item.username === username.value);
       await restoreSavedPassword(school);
@@ -532,7 +553,7 @@ async function connect(fromCaptcha = false) {
       captchaId: passwordLogin && captchaRequired.value ? captcha.value?.id : null,
       captchaCode: passwordLogin && captchaRequired.value ? captchaCode.value : null,
     });
-    if (!disposed && localSchoolPasswords.value) restoreProfileOnShow = 'last-login';
+    if (!disposed) restoreProfileOnShow = 'last-login';
     if (!currentScope(version, scope)) return;
     profiles.value = settings.schools;
     domain.value = settings.last_origin;
@@ -544,7 +565,7 @@ async function connect(fromCaptcha = false) {
     }
     password.value = '';
     freshPassword.value = false;
-    requireFreshLogin.value = false;
+    if (passwordLogin) requireFreshLogin.value = false;
     resetLoginScope();
   } catch (reason) {
     if (currentScope(version, scope)) {
@@ -571,29 +592,23 @@ async function recoverPassword() {
       domain: domain.value, loginMethod: 'wechat', username: '', password: '',
       rememberPassword: false, autoLogin: false, remark: remark.value, recovery: true, loginScope: scope,
     });
+    if (!disposed) restoreProfileOnShow = 'last-login';
     if (!currentScope(version, scope)) return;
     profiles.value = settings.schools;
-    applyFreshRequirement(settings);
   } catch (reason) { if (currentScope(version, scope)) showLoginFailure(reason); }
   finally { if (!disposed && operation === operationVersion) busy.value = false; }
 }
 
 // 选择最近使用的学校。
-async function selectSchool(school) {
+async function selectSchool(school, method = profileLoginMethod(school)) {
   if (busy.value || loading.value || captchaLoading.value) return;
   resetLoginScope();
   const scope = loginScope;
   const version = scopeVersion;
   loading.value = true;
   error.value = '';
-  domain.value = school.origin;
+  applySchool(school, method);
   refreshSelectedSchool();
-  schoolName.value = school.name;
-  remark.value = school.remark || '';
-  editingSchool.value = false;
-  switching.value = false;
-  username.value = school.username || '';
-  loginMethod.value = profileLoginMethod(school);
   clearPassword();
   try {
     await restoreSavedPassword(school);

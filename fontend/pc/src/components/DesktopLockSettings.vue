@@ -2,7 +2,7 @@
   <section class="profile-panel-card desktop-lock-settings">
     <header><strong>客户端锁定</strong><small>自动锁定设置仅保存在本机。</small></header>
     <form @submit.prevent="save">
-      <div class="lock-setting-row"><div><strong id="desktop-lock-enabled">无操作自动锁定</strong><small>可用账号密码、本机锁屏密码或企业微信扫码解锁。</small></div><el-switch v-model="enabled" aria-labelledby="desktop-lock-enabled" :disabled="lock.busy || lock.locked" /></div>
+      <div class="lock-setting-row"><div><strong id="desktop-lock-enabled">无操作自动锁定</strong><small>可用账号密码、本机锁屏密码或企业微信解锁。</small></div><el-switch v-model="enabled" aria-labelledby="desktop-lock-enabled" :disabled="lock.busy || lock.locked" /></div>
       <div class="lock-setting-row"><label for="desktop-lock-minutes"><FormFieldLabel :required="true" help="1-480 的整数；关闭自动锁定后保留此时长">无操作时长（分钟）</FormFieldLabel></label><el-input-number id="desktop-lock-minutes" v-model="minutes" :min="1" :max="480" :precision="0" :disabled="lock.busy || lock.locked || !enabled" /></div>
       <p v-if="message || lock.error" class="lock-setting-message" :class="{ saved }" role="status">{{ message || lock.error }}</p>
       <div class="lock-setting-actions"><el-button :disabled="lock.busy" @click="emit('close')">返回</el-button><el-button type="primary" native-type="submit" :loading="lock.busy" :disabled="lock.locked">保存本机设置</el-button></div>

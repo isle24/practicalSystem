@@ -59,7 +59,7 @@
         <el-tab-pane label="已忽略" name="ignored" />
       </el-tabs>
 
-      <el-table width-storage-key="education-plan-sync-panel:state-items" :data="state.items" stripe size="small" v-loading="state.loading" class="education-sync-table">
+      <el-table width-storage-key="education-plan-sync-panel:state-items" :data="state.items" delete-resource="educationPlan.inbox" @records-deleted="loadInbox(1)" stripe size="small" v-loading="state.loading" class="education-sync-table">
         <el-table-column type="index" label="序号" width="66" align="center" />
         <el-table-column prop="course_name" label="课程名称" min-width="190" show-overflow-tooltip />
         <el-table-column prop="course_code" label="课程代码" width="130" />
@@ -78,12 +78,13 @@
         <el-table-column label="状态" width="100">
           <template #default="{ row }">{{ statusLabel(row.status) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column row-actions label="操作">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDetail(row)">查看差异</el-button>
-            <el-tooltip v-if="isPending(row)" :disabled="!confirmBlocked(row)" :content="confirmBlocked(row)">
-              <span><el-button link type="success" :disabled="Boolean(confirmBlocked(row))" @click="confirmRow(row)">{{ row.status === 'change_pending' ? '提交变更' : '确认生成' }}</el-button></span>
-            </el-tooltip>
+            <template v-if="isPending(row)">
+              <el-button link type="success" :disabled="Boolean(confirmBlocked(row))" @click="confirmRow(row)">{{ row.status === 'change_pending' ? '提交变更' : '确认生成' }}</el-button>
+              <small v-if="confirmBlocked(row)">{{ confirmBlocked(row) }}</small>
+            </template>
             <el-button v-if="isPending(row)" link type="warning" @click="openIgnore(row)">忽略</el-button>
           </template>
         </el-table-column>

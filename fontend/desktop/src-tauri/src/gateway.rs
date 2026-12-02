@@ -7,9 +7,13 @@ use axum::{
     Router,
 };
 use rust_embed::RustEmbed;
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Mutex as StdMutex},
+    time::{Duration, Instant},
+};
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 use tokio::{
     net::TcpListener,
     sync::{oneshot, Mutex, RwLock, RwLockReadGuard},
@@ -19,6 +23,8 @@ use url::Url;
 #[derive(RustEmbed)]
 #[folder = "../dist/pc/"]
 struct PcAssets;
+
+pub(crate) const WECHAT_PANEL_PATH: &str = "/api/auth/wechat-login/panel";
 
 pub struct Gateway {
     state: Arc<GatewayState>,
@@ -84,6 +90,7 @@ struct GatewayState {
     owner: String,
     authorization_cancel: Arc<Mutex<tokio_util::sync::CancellationToken>>,
     iam_pending: Mutex<Option<DesktopIamPending>>,
+    wechat_panel: StdMutex<Option<WechatPanel>>,
     profile: Mutex<School>,
     lock: Arc<crate::client_lock::ClientLock>,
     recovery: bool,
@@ -92,6 +99,78 @@ struct GatewayState {
 struct DesktopIamPending {
     nonce: String,
     session_id: String,
+}
+
+struct WechatPanel {
+    id: String,
+    url: Url,
+    expires: Instant,
+    locked: bool,
+}
+
+impl GatewayState {
+    fn remember_wechat_panel(&self, data: &serde_json::Value, locked: bool) -> Option<Url> {
+        let mut entry = self.wechat_panel.lock().ok()?;
+        *entry = None;
+        let id = data["session_id"]
+            .as_str()
+            .filter(|id| crate::client_lock::valid_wechat_token(id))?;
+        let url = Url::parse(data["panel_url"].as_str()?).ok()?;
+        if !is_wechat_panel_url(&self.connection.origin, &url) {
+            return None;
+        }
+        let expires =
+            Instant::now().checked_add(Duration::from_secs(data["expires_in"].as_u64()?))?;
+        *entry = Some(WechatPanel {
+            id: id.to_owned(),
+            url: url.clone(),
+            expires,
+            locked,
+        });
+        Some(url)
+    }
+
+    fn active_wechat_panel(&self, id: Option<&str>) -> Option<Url> {
+        let entry = self.wechat_panel.lock().ok()?;
+        let panel = entry.as_ref()?;
+        if panel.expires <= Instant::now()
+            || self.cancel.is_cancelled()
+            || self.lock.is_locked() != panel.locked
+            || id.is_some_and(|expected| panel.id != expected)
+            || panel.locked && self.lock.validate_wechat(&panel.id).is_err()
+        {
+            return None;
+        }
+        Some(panel.url.clone())
+    }
+
+    fn clear_wechat_panel(&self, id: Option<&str>) {
+        if let Ok(mut entry) = self.wechat_panel.lock() {
+            if id.is_none_or(|id| entry.as_ref().is_some_and(|panel| panel.id == id)) {
+                *entry = None;
+            }
+        }
+    }
+
+    fn finish_wechat_panel(&self, data: &serde_json::Value) {
+        let Some(id) = data["session_id"].as_str() else {
+            return;
+        };
+        if matches!(data["state"].as_str(), Some("pending" | "scanned")) {
+            return;
+        }
+        if data["state"] == "ready"
+            && self.active_wechat_panel(Some(id)).is_some()
+            && crate::school_owner_current(&self.app, &self.owner)
+        {
+            if let Some(window) = self.app.get_webview_window("school") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+        self.clear_wechat_panel(Some(id));
+    }
 }
 
 impl Drop for Gateway {
@@ -121,6 +200,9 @@ impl Drop for Gateway {
 }
 
 impl Gateway {
+    pub fn wechat_panel(&self) -> Option<Url> {
+        self.state.active_wechat_panel(None)
+    }
     pub fn download_cancellation(&self) -> Option<tokio_util::sync::CancellationToken> {
         self.authorization_cancel
             .try_lock()
@@ -265,6 +347,7 @@ pub async fn start(
         owner: owner.clone(),
         authorization_cancel: authorization_cancel.clone(),
         iam_pending: Mutex::new(None),
+        wechat_panel: StdMutex::new(None),
         lock: lock.clone(),
         recovery,
     });
@@ -447,6 +530,12 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
     }
     if path == "/_desktop/lock" {
         return lock_request(state, request).await;
+    }
+    if path.trim_end_matches('/') == WECHAT_PANEL_PATH {
+        return error(
+            StatusCode::FORBIDDEN,
+            "企业微信授权面板须从学校 HTTPS 地址打开",
+        );
     }
     if state.lock.is_locked()
         && (path.starts_with("/_desktop/")
@@ -934,7 +1023,15 @@ async fn proxy(
         parts.method == axum::http::Method::POST && parts.uri.path() == "/api/auth/iam/create";
     let iam_cancel =
         parts.method == axum::http::Method::POST && parts.uri.path() == "/api/auth/iam/cancel";
-    let serialized = session_change || identity_read || oidc_switch || iam_create || iam_cancel;
+    let wechat_create = parts.method == axum::http::Method::POST
+        && parts.uri.path() == "/api/auth/wechat-login/create";
+    let wechat_cancel = parts.method == axum::http::Method::POST
+        && parts.uri.path() == "/api/auth/wechat-login/cancel";
+    let wechat_status = parts.method == axum::http::Method::GET
+        && parts.uri.path() == "/api/auth/wechat-login/status";
+    let wechat_login = wechat_create || wechat_cancel || wechat_status;
+    let serialized =
+        session_change || identity_read || oidc_switch || iam_create || iam_cancel || wechat_login;
     if session_change {
         crate::office_preview::cancel_owner(&state.owner);
         crate::client_agent::cancel_owner(&state.owner);
@@ -952,6 +1049,9 @@ async fn proxy(
     }
     if session_change || iam_cancel {
         *state.iam_pending.lock().await = None;
+    }
+    if session_change || wechat_create {
+        state.clear_wechat_panel(None);
     }
     let (body, iam_nonce) = if iam_create {
         let bytes = match axum::body::to_bytes(body, 2048).await {
@@ -1038,6 +1138,16 @@ async fn proxy(
             )
         }
     };
+    if response
+        .headers()
+        .get("x-practical-wecom-panel")
+        .is_some_and(|value| value.as_bytes() == b"1")
+    {
+        return error(
+            StatusCode::FORBIDDEN,
+            "企业微信授权面板须从学校 HTTPS 地址打开",
+        );
+    }
     let status = response.status();
     let cookie_changed =
         (session_change || oidc_switch) && authentication_cookie_changed(response.headers());
@@ -1099,6 +1209,17 @@ async fn proxy(
                                 session_id: session_id.to_owned(),
                             });
                         }
+                    }
+                }
+            }
+        }
+        if wechat_login && status.is_success() {
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if value["code"].as_i64() == Some(0) {
+                    if wechat_create {
+                        state.remember_wechat_panel(&value["data"], false);
+                    } else {
+                        state.finish_wechat_panel(&value["data"]);
                     }
                 }
             }
@@ -1517,6 +1638,19 @@ fn locked_request_allowed(path: &str) -> bool {
     )
 }
 
+fn is_wechat_panel_url(origin: &Url, url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.origin() == origin.origin()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && url.path() == WECHAT_PANEL_PATH
+        && url
+            .query()
+            .and_then(|query| query.strip_prefix("ticket="))
+            .is_some_and(crate::client_lock::valid_wechat_token)
+}
+
 async fn lock_session(state: &GatewayState) -> Result<serde_json::Value, String> {
     let app_state = state.app.state::<crate::AppState>();
     if app_state
@@ -1535,6 +1669,7 @@ async fn lock_session(state: &GatewayState) -> Result<serde_json::Value, String>
     if state.lock.is_locked() {
         return state.lock.status();
     }
+    state.clear_wechat_panel(None);
     let persisted = state.lock.begin(&state.app, &state.owner);
     if !state.lock.is_locked() {
         return persisted.and_then(|_| state.lock.status());
@@ -1706,10 +1841,11 @@ async fn lock_action(
         }
         "wechat-create" => {
             let revision = state.lock.begin_wechat()?;
+            let panel = input["web_panel"].as_bool().unwrap_or(false);
             let data = crate::school_api::auth_post(
                 &state.connection,
                 "api/auth/desktop-lock/wechat/create",
-                &serde_json::json!({}),
+                &serde_json::json!({"web_panel": panel}),
             )
             .await?;
             if state.cancel.is_cancelled() {
@@ -1717,7 +1853,30 @@ async fn lock_action(
             }
             let id = data["session_id"].as_str().ok_or("扫码解锁响应无效")?;
             state.lock.remember_wechat(id, revision)?;
-            data
+            let panel_url = if panel {
+                state.remember_wechat_panel(&data, true)
+            } else {
+                None
+            };
+            serde_json::json!({
+                "session_id": id, "scan_url": data["scan_url"], "state": data["state"],
+                "expires_in": data["expires_in"], "panel_url": panel_url.as_ref().map(Url::as_str)
+            })
+        }
+        "wechat-open-browser" => {
+            let id = input["session_id"].as_str().ok_or("扫码会话无效")?;
+            let panel = state
+                .active_wechat_panel(Some(id))
+                .ok_or("本次电脑授权已失效，请刷新二维码")?;
+            if !crate::school_owner_current(&state.app, &state.owner) {
+                return Err("学校连接已变更，请重新操作".into());
+            }
+            state
+                .app
+                .opener()
+                .open_url(panel.as_str(), None::<&str>)
+                .map_err(|_| "未能打开系统浏览器，可使用手机扫码解锁")?;
+            serde_json::json!({"opened": true})
         }
         "wechat-status" => {
             let id = input["session_id"].as_str().ok_or("扫码会话无效")?;
@@ -1728,7 +1887,9 @@ async fn lock_action(
                 .join("api/auth/desktop-lock/wechat/status")
                 .map_err(|_| "扫码接口地址无效")?;
             endpoint.query_pairs_mut().append_pair("session_id", id);
-            crate::school_api::read(&state.connection, endpoint.as_str()).await?
+            let result = crate::school_api::read(&state.connection, endpoint.as_str()).await?;
+            state.finish_wechat_panel(&result);
+            result
         }
         "wechat-consume" => {
             let id = input["session_id"].as_str().ok_or("扫码会话无效")?;

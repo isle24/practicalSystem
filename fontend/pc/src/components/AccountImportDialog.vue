@@ -334,12 +334,12 @@ onBeforeUnmount(() => {
 
       <section class="account-import-section">
         <div class="account-import-actions"><strong>最近导入任务</strong><el-button link :icon="RefreshCw" :loading="state.loading" :disabled="state.submitting" @click="loadTasks()">刷新</el-button><small>关闭弹窗不会取消任务。</small></div>
-        <el-table width-storage-key="account-import-dialog:state-tasks" :data="state.tasks" max-height="200" stripe size="small" v-loading="state.loading" empty-text="暂无导入任务">
+        <el-table width-storage-key="account-import-dialog:state-tasks" :data="state.tasks" :delete-resource="'accountImport.' + mode" @records-deleted="loadTasks()" max-height="200" stripe size="small" v-loading="state.loading" empty-text="暂无导入任务">
           <el-table-column prop="id" label="任务" width="75" />
           <el-table-column prop="created_at" label="创建时间" min-width="160" />
           <el-table-column label="状态" width="105"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template></el-table-column>
           <el-table-column label="进度" min-width="125"><template #default="{ row }">{{ row.processed_rows || 0 }} / {{ row.total_rows || 0 }}</template></el-table-column>
-          <el-table-column label="操作" width="170"><template #default="{ row }"><el-button link type="primary" :disabled="state.submitting" @click="loadTask(row.id)">详情</el-button><el-button v-if="row.retryable === true" link type="warning" :disabled="state.submitting" @click="retryTask(row)">重新排队</el-button></template></el-table-column>
+          <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" :disabled="state.submitting" @click="loadTask(row.id)">详情</el-button><el-button v-if="row.retryable === true" link type="warning" :disabled="state.submitting" @click="retryTask(row)">重新排队</el-button></template></el-table-column>
         </el-table>
         <div v-if="state.task" v-loading="state.detailLoading" class="account-import-detail">
           <strong>任务 #{{ state.task.id }} · {{ statusText(state.task.status) }}</strong>

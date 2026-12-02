@@ -2,7 +2,7 @@
   <section class="visit-record-panel">
     <header><strong>走访记录</strong><span>记录实际走访情况</span></header>
     <el-alert v-if="state.message" :title="state.message" type="error" :closable="false" />
-    <DataListPanel :columns="columns" :filters="filters" :filter-values="state.filters" :extra-filter-keys="['actual_date']" :rows="state.rows" :pagination="state.pagination" :loading="state.loading" :storage-key="`practical:pc:columns:${sessionKey}:baseVisitRecords`" @filter-change="setFilter" @search="loadList(1)" @reset="resetFilters" @page-change="loadList">
+    <DataListPanel :columns="columns" :filters="filters" :filter-values="state.filters" :extra-filter-keys="['actual_date']" :rows="state.rows" delete-resource="baseVisit.record" :pagination="state.pagination" :loading="state.loading" :storage-key="`practical:pc:columns:${sessionKey}:baseVisitRecords`" @filter-change="setFilter" @search="loadList(1)" @reset="resetFilters" @page-change="loadList">
       <template #filters><label class="date-filter"><span>实际走访日期</span><input v-model="state.filters.actual_date" type="date" @change="loadList(1)"></label></template>
       <template #toolbar><el-button :disabled="busy" @click="loadList(state.pagination.page)">刷新</el-button><el-button v-if="state.canWrite" type="primary" :disabled="busy" @click="createRecord">新增记录</el-button></template>
       <template #actions="{ row }"><el-button :disabled="busy" @click="openRecord(row.id)">查看详情</el-button><el-button v-if="row.can_edit" :disabled="busy" @click="openRecord(row.id, 'edit')">修改记录</el-button><el-button v-if="row.can_delete" type="danger" :disabled="busy" @click="openRecord(row.id, 'delete')">删除记录</el-button></template>

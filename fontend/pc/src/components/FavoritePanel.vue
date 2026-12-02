@@ -5,10 +5,24 @@
     <header class="favorites-toolbar"><el-input v-model="keyword" clearable placeholder="搜索标题或网址" @keyup.enter="load(1)" /><el-select v-model="scope" placeholder="请选择收藏范围" @change="load(1)"><el-option label="全部收藏" value="" /><el-option label="我的收藏" value="personal" /><el-option label="学校共享" value="school" /><el-option label="学院共享" value="college" /><el-option label="指定人员" value="accounts" /></el-select><el-button :icon="Search" :loading="loading" @click="load(1)">查询</el-button><el-button class="favorites-create" :icon="Plus" type="primary" @click="edit()">新增收藏</el-button></header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="favorites-grid" v-loading="loading">
-      <article v-for="row in items" :key="row.id" class="favorite-tile">
-        <button class="favorite-open" :disabled="row.can_open === false || isExternalLinkOpening(row)" :aria-busy="isExternalLinkOpening(row)" @click="open(row)"><AppIcon menu-key="website" :icon-url="row.icon_url" :size="44" :backend-url="backendUrl" /><span><strong>{{ row.title }}</strong><small>{{ isExternalLinkOpening(row) ? '正在打开…' : host(row.url) }}</small></span></button>
-        <div class="favorite-tile-footer"><span :class="{ shared: row.scope !== 'personal' }">{{ scopeLabels[row.scope] || '个人收藏' }}</span><el-dropdown trigger="click" @command="command => action(row, command)"><el-button :icon="MoreHorizontal" text circle title="更多操作" /><template #dropdown><el-dropdown-menu><el-dropdown-item command="current">当前页打开</el-dropdown-item><el-dropdown-item command="client">{{ desktop ? '客户端窗口打开' : '新标签页打开' }}</el-dropdown-item><el-dropdown-item v-if="desktop" command="browser">外部浏览器打开</el-dropdown-item><el-dropdown-item v-if="desktop && row.auth_mode !== 'oidc'" command="credentials">本机认证配置</el-dropdown-item><el-dropdown-item command="desktop" :disabled="row.auto_desktop">{{ row.auto_desktop ? '管理员共享到桌面' : isDesktop(row.id) ? '从桌面移除' : '添加到桌面' }}</el-dropdown-item><el-dropdown-item v-if="row.can_edit" command="edit" divided>编辑</el-dropdown-item><el-dropdown-item v-if="row.can_edit" command="delete">删除</el-dropdown-item></el-dropdown-menu></template></el-dropdown></div>
-      </article>
+      <BusinessCardList resource="favorite.item" :rows="items" @deleted="load(1)">
+        <article v-for="row in items" :key="row.id" class="favorite-tile">
+          <button class="favorite-open" :disabled="row.can_open === false || isExternalLinkOpening(row)" :aria-busy="isExternalLinkOpening(row)" @click="open(row)"><AppIcon menu-key="website" :icon-url="row.icon_url" :size="44" :backend-url="backendUrl" /><span><strong>{{ row.title }}</strong><small>{{ isExternalLinkOpening(row) ? '正在打开…' : host(row.url) }}</small></span></button>
+          <div class="favorite-tile-footer">
+            <BusinessRecordCheck :row="row" />
+            <span class="favorite-scope" :class="{ shared: row.scope !== 'personal' }">{{ scopeLabels[row.scope] || '个人收藏' }}</span>
+            <RowActionMenu :aria-label="`${row.title}的操作`">
+              <button type="button" @click="action(row, 'current')">当前页打开</button>
+              <button type="button" @click="action(row, 'client')">{{ desktop ? '客户端窗口打开' : '新标签页打开' }}</button>
+              <button v-if="desktop" type="button" @click="action(row, 'browser')">外部浏览器打开</button>
+              <button v-if="desktop && row.auth_mode !== 'oidc'" type="button" @click="action(row, 'credentials')">本机认证配置</button>
+              <button type="button" :disabled="row.auto_desktop" @click="action(row, 'desktop')">{{ row.auto_desktop ? '管理员共享到桌面' : isDesktop(row.id) ? '从桌面移除' : '添加到桌面' }}</button>
+              <button v-if="row.can_edit" type="button" @click="action(row, 'edit')">编辑</button>
+              <button v-if="row.can_edit" type="button" class="danger" @click="action(row, 'delete')">删除</button>
+            </RowActionMenu>
+          </div>
+        </article>
+      </BusinessCardList>
       <el-empty v-if="!loading && !items.length" description="暂无收藏" />
     </div>
     <footer class="favorites-pagination"><span>共 {{ pagination.total }} 个收藏</span><ListPagination layout="prev, pager, next" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
@@ -25,9 +39,12 @@
 </template>
 
 <script setup>
+import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
+import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { Plus, Search, MoreHorizontal } from '@lucide/vue';
+import { Plus, Search } from '@lucide/vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { request, backendUrl } from '../api/client';
 import { isExternalLinkOpening, openExternalLink } from '../utils/externalLinks';
@@ -250,6 +267,10 @@ defineExpose({ editById });
 .favorites-parameters{padding:8px 24px 20px;display:flex;flex-direction:column;gap:16px;overflow:auto;flex-shrink:0;max-height:280px}.favorites-parameters>label{display:flex;align-items:center;gap:16px;font-size:13px}.favorites-parameters small{color:var(--muted);line-height:1.6}
 .favorites{display:flex;flex-direction:column;gap:18px;padding:20px;min-height:0;height:100%;box-sizing:border-box}.favorites-toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.favorites-toolbar>.el-input{flex:0 1 280px;min-width:180px}.favorites-toolbar>.el-select{width:150px}.favorites-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;overflow:auto;align-content:start;flex:1;min-height:140px}.favorite-tile{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;min-width:0;padding:16px}.favorite-open{border:0;background:transparent;display:flex;gap:14px;align-items:center;text-align:left;width:100%;cursor:pointer;color:var(--text);padding:8px 0}.favorite-open span{min-width:0;display:flex;flex-direction:column;gap:8px}.favorite-open strong{font-size:15px;overflow-wrap:anywhere}.favorite-open small{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.favorite-tile-footer{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:11px;color:var(--muted)}.favorite-tile-footer .shared{color:var(--green)}.favorites-pagination{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:12px}.favorites-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;padding:20px 24px;min-width:0;min-height:0;overflow:auto;flex:1}.favorites-form>label:nth-child(-n+3){grid-column:1/-1}.favorites-form>label{display:flex;flex-direction:column;gap:9px;min-width:0;font-size:13px;color:var(--muted)}.favorites-form .favorites-targets{grid-column:1/-1}.favorites-form small{font-size:12px;line-height:1.6}.favorites-form .favorites-switch{flex-direction:row;justify-content:space-between;align-items:center}.favorites-actions{display:flex;justify-content:flex-end;gap:10px;padding:16px 24px 24px;border-top:1px solid var(--line)}
 .favorites-form > .favorites-open-mode { grid-column: 1 / -1; }
+.favorites-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.favorite-tile { display: flex; flex-direction: column; }
+.favorite-tile-footer { gap: 8px; padding-top: 8px; margin-top: auto; }
+.favorite-scope { flex: 1; min-width: 0; }
 .favorites-open-mode-options { display: flex; width: 100%; flex-wrap: nowrap; align-items: stretch; }
 .favorites-open-mode-options :deep(.el-radio-button) { display: flex; flex: 1 1 0; min-width: 0; }
 .favorites-open-mode-options :deep(.el-radio-button__inner) { display: flex; flex: 1; align-items: center; justify-content: center; width: 100%; min-height: 40px; padding: 10px 8px; white-space: normal; line-height: 1.4; }

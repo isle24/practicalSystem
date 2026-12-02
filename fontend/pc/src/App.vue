@@ -11,24 +11,17 @@
   <main v-if="startupState.loading || startupState.error" class="startup-shell" :class="{ native: isDesktopShell }"><section><strong>{{ startupState.error ? '连接未完成' : '正在连接并加载登录会话...' }}</strong><span v-if="startupState.error">{{ startupState.error }}</span><el-button v-if="startupState.error" type="primary" @click="initializeSession">重试</el-button></section></main>
   <main v-else-if="!isLoggedIn || pendingSsoResume" class="login-shell" :class="{ 'login-shell-native': isDesktopShell }" :style="loginPageStyle" :inert="passwordRecoveryVisible ? true : undefined" :aria-hidden="passwordRecoveryVisible ? 'true' : undefined">
     <section class="login-panel" :class="{ 'login-panel-scan': loginMethod === 'wechat' }">
-      <header>
-        <img v-if="loginPageState.school_logo_url" class="login-school-logo" :src="backendUrl(loginPageState.school_logo_url)" :alt="loginSchoolName">
-        <Building2 v-else :size="32" />
-        <div>
-          <strong>实践管理系统</strong>
-          <span>{{ loginSchoolName }}</span>
-        </div>
+      <header class="login-brand">
+        <img v-if="loginPageState.school_logo_url" :src="backendUrl(loginPageState.school_logo_url)" alt="">
+        <Building2 v-else :size="28" aria-hidden="true" />
+        <strong>实践管理系统</strong>
+        <span>{{ loginSchoolName }}</span>
       </header>
-      <LoginModeToggle v-model:mode="loginMethod" :iam-available="iamOptions.available" :disabled="loginState.loading || registerState.loading || loginCaptcha.state.loading" />
       <h1 v-if="loginMethod === 'password'" class="login-view-title">账号密码登录</h1>
       <p v-if="pendingSsoResume">请登录后继续应用授权；若要求重新验证，请使用账号密码或企业微信。</p>
       <p v-else-if="cliEntryMode">{{ cliEntryMode === 'authorize' ? '登录后核对设备及授权码，再确认 CLI 授权。' : cliEntryMode === 'operation' ? '登录当前学校账号，核对本次业务操作并确认。' : '登录后查看并管理本人的 CLI 会话。' }}</p>
-      <WechatLogin v-if="loginMethod === 'wechat' && !passwordRecoveryVisible" :request="request" :public-origin="publicSchoolOrigin" @logged-in="onFreshAuthentication" />
-      <IamLogin v-else-if="loginMethod === 'iam' && iamOptions.available && !passwordRecoveryVisible" ref="iamLogin" :key="publicSchoolOrigin" :request="request" :public-origin="publicSchoolOrigin" :display-name="iamOptions.display_name" @logged-in="onFreshAuthentication" />
-      <div v-else-if="nativePasswordEntry" class="native-password-entry">
-        <p>请在客户端登录窗口校验账号密码。</p>
-        <button type="button" class="login-submit-button" :disabled="loginState.loading" @click="openNativePasswordLogin">打开客户端登录</button>
-      </div>
+      <WechatLogin v-if="loginMethod === 'wechat' && loginPanelActive" compact :request="request" :public-origin="publicSchoolOrigin" @logged-in="onFreshAuthentication" />
+      <IamLogin v-else-if="loginMethod === 'iam' && iamOptions.available && loginPanelActive" ref="iamLogin" :key="publicSchoolOrigin" :request="request" :public-origin="publicSchoolOrigin" :display-name="iamOptions.display_name" @logged-in="onFreshAuthentication" />
       <template v-else-if="loginMethod === 'password'">
       <label>
         <FormFieldLabel :required="true">账号</FormFieldLabel>
@@ -73,11 +66,16 @@
         </div>
       </div>
       </template>
-      <button type="button" class="login-secondary-button" :disabled="loginState.loading || registerState.loading" @click="openPasswordRecovery">忘记密码</button>
       <small v-if="loginState.message">{{ loginState.message }}</small>
       <small v-if="registerState.message">{{ registerState.message }}</small>
-      <IamLoginEntry v-if="loginMethod === 'password' && iamOptions.available" :display-name="iamOptions.display_name" :disabled="loginState.loading || registerState.loading || loginCaptcha.state.loading" @click="openIamLogin" />
-      <ClientDownloadButton />
+      <nav class="login-links" aria-label="其他登录选项">
+        <button v-if="loginMethod !== 'password'" type="button" :disabled="loginEntryBusy" @click="selectLoginMethod('password')">账号密码登录</button>
+        <button v-if="loginMethod !== 'wechat'" type="button" :disabled="loginEntryBusy" @click="selectLoginMethod('wechat')">企业微信登录</button>
+        <button v-if="loginMethod !== 'iam' && iamOptions.available" type="button" :disabled="loginEntryBusy" @click="openIamLogin">{{ iamOptions.display_name }}</button>
+        <button type="button" :disabled="loginState.loading || registerState.loading" @click="openPasswordRecovery">忘记密码</button>
+        <button v-if="isDesktopShell && !pendingSsoResume && !cliEntryMode" type="button" @click="openConnectionEntry('switch-school')">切换学校</button>
+        <ClientDownloadButton text-only />
+      </nav>
     </section>
   </main>
 
@@ -1060,7 +1058,7 @@
                           <strong>近期任务</strong>
                           <small>{{ internshipState.lists.arrangements.pagination.total || 0 }} 条</small>
                         </header>
-                        <el-table :width-storage-key="`app:internshipState-lists-arrangements-items:${win.module.id}:${win.panel}`" :data="internshipState.lists.arrangements.items" height="100%" stripe>
+                        <el-table :width-storage-key="`app:internshipState-lists-arrangements-items:${win.module.id}:${win.panel}`" :data="internshipState.lists.arrangements.items" delete-resource="internship.arrangement" @records-deleted="loadInternshipPanel('arrangements', 1)" height="100%" stripe>
                           <el-table-column type="index" label="序号" width="66" align="center" />
                           <el-table-column prop="title" label="任务" min-width="170" />
                           <!-- 暂时隐藏学期列，后续需要时恢复。 -->
@@ -1084,7 +1082,7 @@
                           <strong>实习方式申请</strong>
                           <small>{{ internshipState.overview.applications_waiting || 0 }} 条</small>
                         </header>
-                        <el-table :width-storage-key="`app:internshipState-lists-applications-items:${win.module.id}:${win.panel}`" :data="internshipState.lists.applications.items" height="100%" stripe>
+                        <el-table :width-storage-key="`app:internshipState-lists-applications-items:${win.module.id}:${win.panel}`" :data="internshipState.lists.applications.items" delete-resource="internship.application" @records-deleted="loadInternshipPanel('applications', 1)" height="100%" stripe>
                           <el-table-column type="index" label="序号" width="66" align="center" />
                           <el-table-column prop="student_name" label="学生" width="110" />
                           <el-table-column prop="arrangement_title" label="实习任务" min-width="170" />
@@ -1117,11 +1115,11 @@
                   </template>
 
                   <template v-else-if="win.panel === 'baseFlows'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('baseFlows')"
                       :columns="internshipListConfigs.baseFlows.columns"
                       :filters="internshipListConfigs.baseFlows.filters"
                       :filter-values="internshipState.filters.baseFlows"
-                      :selectable="canManageInternship"
+
                       :reserve-selection="false"
                       :loading="internshipState.loading"
                       :pagination="internshipState.lists.baseFlows.pagination"
@@ -1131,7 +1129,7 @@
                       @page-change="page => loadInternshipPanel('baseFlows', page)"
                       @reset="resetInternshipFilters('baseFlows')"
                       @search="loadInternshipPanel('baseFlows', 1)"
-                      @selection-change="selection => { internshipState.baseSelected = selection }"
+
                     >
                       <template #toolbar>
                         <el-button v-if="canManageInternship" :icon="Plus" @click="openBaseDialog()">
@@ -1142,9 +1140,6 @@
                         </el-button>
                         <el-button v-if="canManageInternship" :icon="Upload" :loading="internshipState.importing" @click="chooseBaseImportExcel">
                           导入基地
-                        </el-button>
-                        <el-button v-if="canManageInternship" :icon="Trash2" type="danger" plain :disabled="!internshipState.baseSelected.length || internshipState.loading" @click="removeSelectedBases()">
-                          批量删除{{ internshipState.baseSelected.length ? `（${internshipState.baseSelected.length}）` : '' }}
                         </el-button>
                       </template>
                       <template #cell-status="{ row }">
@@ -1160,7 +1155,7 @@
                         <el-button v-if="canManageInternship && row.base_type === 'long_term'" link type="success" @click="exportBaseDocument(row)">
                           导出 Word
                         </el-button>
-                        <el-button v-if="canManageInternship" link type="danger" @click="removeSelectedBases([row])">
+                        <el-button v-if="canManageInternship" link type="danger" @click="removeSingleBase(row)">
                           删除
                         </el-button>
                       </template>
@@ -1168,7 +1163,7 @@
                   </template>
 
                   <template v-else-if="isBaseManagementFlowPanel(win.panel)">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource(win.panel)"
                       :columns="internshipListConfigs[win.panel].columns"
                       :filters="internshipListConfigs[win.panel].filters"
                       :filter-values="internshipState.filters[win.panel]"
@@ -1212,7 +1207,7 @@
                         <el-button link type="primary" @click="openTimelineDialog(baseFlowEntity(row), row)">
                           记录
                         </el-button>
-                        <el-button v-if="win.panel === 'baseApplications' && canManageInternship && row.can_manage_base" link type="danger" @click="removeSelectedBases([{ id: row.base_id, name: row.base_name }], win.panel)">
+                        <el-button v-if="win.panel === 'baseApplications' && canManageInternship && row.can_manage_base" link type="danger" @click="removeSingleBase({ id: row.base_id, name: row.base_name }, win.panel)">
                           删除基地
                         </el-button>
                       </template>
@@ -1221,7 +1216,7 @@
 
                   <template v-else-if="win.panel === 'arrangements'">
                     <div class="internship-list-only">
-                      <DataListPanel
+                      <DataListPanel :delete-resource="internshipResource('arrangements')"
                         :columns="internshipListConfigs.arrangements.columns"
                         :filters="internshipListConfigs.arrangements.filters"
                         :filter-values="internshipState.filters.arrangements"
@@ -1267,7 +1262,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'arrangementChanges'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('arrangementChanges')"
                       :columns="internshipListConfigs.arrangementChanges.columns"
                       :filters="internshipListConfigs.arrangementChanges.filters"
                       :filter-values="internshipState.filters.arrangementChanges"
@@ -1304,7 +1299,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'plans'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('plans')"
                       :columns="internshipListConfigs.plans.columns"
                       :filters="internshipListConfigs.plans.filters"
                       :filter-values="internshipState.filters.plans"
@@ -1353,7 +1348,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'implementationSheets'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('implementationSheets')"
                       :columns="internshipListConfigs.implementationSheets.columns"
                       :filters="internshipListConfigs.implementationSheets.filters"
                       :filter-values="internshipState.filters.implementationSheets"
@@ -1384,7 +1379,7 @@
                   </template>
 
                   <template v-else-if="isSyllabusGuidePanel(win.panel)">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource(win.panel)"
                       :columns="internshipListConfigs[win.panel].columns"
                       :filters="internshipListConfigs[win.panel].filters"
                       :filter-values="internshipState.filters[win.panel]"
@@ -1417,7 +1412,7 @@
                   </template>
 
                   <template v-else-if="isInternshipReadOnlyListPanel(win.panel)">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource(win.panel)"
                       :columns="internshipListConfigs[win.panel].columns"
                       :filters="internshipListConfigs[win.panel].filters"
                       :filter-values="internshipState.filters[win.panel]"
@@ -1472,7 +1467,7 @@
                         @timeline="row => openTimelineDialog(studentTimelineEntity(activeInternshipRequestTab), row)"
                       />
 
-                      <DataListPanel
+                      <DataListPanel :delete-resource="internshipResource(activeInternshipRequestTab)"
                         v-else
                         :columns="internshipListConfigs[activeInternshipRequestTab].columns"
                         :filters="internshipListConfigs[activeInternshipRequestTab].filters"
@@ -1525,7 +1520,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'pairs'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('pairs')"
                       :columns="internshipListConfigs.pairs.columns"
                       :filters="internshipListConfigs.pairs.filters"
                       :filter-values="internshipState.filters.pairs"
@@ -1545,7 +1540,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'signIns'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('signIns')"
                       :columns="internshipListConfigs.signIns.columns"
                       :filters="internshipListConfigs.signIns.filters"
                       :filter-values="internshipState.filters.signIns"
@@ -1567,7 +1562,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'journals'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('journals')"
                       :columns="internshipListConfigs.journals.columns"
                       :filters="internshipListConfigs.journals.filters"
                       :filter-values="internshipState.filters.journals"
@@ -1601,7 +1596,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'reports'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('reports')"
                       :columns="internshipListConfigs.reports.columns"
                       :filters="internshipListConfigs.reports.filters"
                       :filter-values="internshipState.filters.reports"
@@ -1636,7 +1631,7 @@
 
                   <template v-else-if="win.panel === 'scores'">
                     <div class="internship-score-workspace">
-                      <DataListPanel
+                      <DataListPanel :delete-resource="internshipResource('scores')"
                         :columns="internshipListConfigs.scores.columns"
                         :filters="internshipListConfigs.scores.filters"
                         :filter-values="internshipState.filters.scores"
@@ -1668,7 +1663,7 @@
                           <strong>课程成绩汇总</strong>
                           <small>按实习计划的成绩规则汇总同一学生多个任务成绩</small>
                         </header>
-                        <DataListPanel
+                        <DataListPanel :delete-resource="internshipResource('courseScores')"
                           :columns="internshipListConfigs.courseScores.columns"
                           :filters="internshipListConfigs.courseScores.filters"
                           :filter-values="internshipState.filters.courseScores"
@@ -1692,7 +1687,7 @@
                   </template>
 
                   <template v-else-if="win.panel === 'courseScores'">
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('courseScores')"
                       :columns="internshipListConfigs.courseScores.columns"
                       :filters="internshipListConfigs.courseScores.filters"
                       :filter-values="internshipState.filters.courseScores"
@@ -1717,7 +1712,7 @@
                     <p v-if="internshipState.options.insurance_registration && !internshipState.options.insurance_registration.can_register">
                       如需补录保单，请联系{{ internshipState.options.insurance_registration.role_label }}，通过{{ internshipState.options.insurance_registration.label }}办理。
                     </p>
-                    <DataListPanel
+                    <DataListPanel :delete-resource="internshipResource('insurances')"
                       :columns="internshipListConfigs.insurances.columns"
                       :filters="internshipListConfigs.insurances.filters"
                       :filter-values="internshipState.filters.insurances"
@@ -2175,7 +2170,7 @@
                       <button type="button" :class="{ active: win.panel === 'scores' }" @click="activateWindowPanel(win, 'scores')">成绩录入与评定</button>
                       <button type="button" :class="{ active: win.panel === 'courseScores' }" @click="activateWindowPanel(win, 'courseScores')">课程汇总</button>
                     </nav>
-                    <DataListPanel
+                    <DataListPanel :delete-resource="practiceResource(win.module.id, win.panel)"
                       :columns="practiceListConfig(win.module.id, win.panel).columns"
                       :filters="practiceListConfig(win.module.id, win.panel).filters"
                       :filter-values="practiceModuleState(win.module.id).filters[win.panel]"
@@ -2276,7 +2271,7 @@
                       </article>
                     </div>
                   </section>
-                  <DataListPanel
+                  <DataListPanel :delete-resource="practiceResource(win.module.id, win.panel)"
                     v-else
                     :columns="practiceListConfig(win.module.id, win.panel).columns"
                     :filters="practiceListConfig(win.module.id, win.panel).filters"
@@ -2350,7 +2345,7 @@
                 </div>
 
                 <div v-else-if="isUserManageWindow(win)" class="admin-panel user-admin-panel">
-                  <DataListPanel
+                  <DataListPanel delete-resource="admin.account"
                     :columns="userListColumns"
                     :filters="userListFilters"
                     :extra-filter-keys="['dep_id', 'profession_id', 'class_id']"
@@ -2607,7 +2602,7 @@
                               <el-table-column prop="email" label="邮箱" min-width="160" />
                               <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.valid ? 'success' : 'warning'">{{ row.valid ? '有效' : '已失效' }}</el-tag></template></el-table-column>
                               <el-table-column prop="created_at" label="绑定时间" width="168" />
-                              <el-table-column v-if="canUnbindUserWechat" label="操作" width="88" fixed="right">
+                              <el-table-column row-actions v-if="canUnbindUserWechat" label="操作">
                                 <template #default="{ row }">
                                   <el-button link type="danger" :disabled="userAdminState.detailLoading || !canMaintainUser(userAdminState.detail.account)" @click="unbindUserWechat(row)">解绑</el-button>
                                 </template>
@@ -2643,17 +2638,6 @@
                       @click="chooseArchiveExcel(archiveTypeForWindow(win))"
                     >
                       导入Excel
-                    </el-button>
-                    <el-button :icon="Edit3" :disabled="!archiveStateForWindow(win).selected" :loading="archiveEditorLoading(win)" @click="openArchiveDialog(win, archiveStateForWindow(win).selected)">
-                      编辑
-                    </el-button>
-                    <el-button
-                      type="danger"
-                      :icon="Trash2"
-                      :disabled="!archiveStateForWindow(win).selected"
-                      @click="deleteArchiveConfig(archiveTypeForWindow(win))"
-                    >
-                      删除
                     </el-button>
                   </div>
                   <div class="archive-filter-bar data-list-toolbar">
@@ -2691,7 +2675,7 @@
                     </div>
                     </div>
                   </div>
-                  <el-table :width-storage-key="`app:archiveStateForWindow-win-items:${win.module.id}:${win.panel}`" :data="archiveStateForWindow(win).items" height="100%" stripe highlight-current-row @row-click="row => selectArchiveItem(archiveTypeForWindow(win), row)">
+                  <el-table :width-storage-key="`app:archiveStateForWindow-win-items:${win.module.id}:${win.panel}`" :data="archiveStateForWindow(win).items" :delete-resource="'archive.' + archiveTypeForWindow(win)" @records-deleted="loadArchiveItems(archiveTypeForWindow(win), 1)" height="100%" stripe highlight-current-row @row-click="archiveStateForWindow(win).message = ''">
                     <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, archiveStateForWindow(win).pagination)" />
                     <el-table-column :prop="archiveIdFieldForWindow(win)" label="ID" width="76" />
                     <el-table-column
@@ -2703,6 +2687,12 @@
                     >
                       <template #default="{ row }">
                         {{ archiveFieldText(field, row[field.key]) }}
+                      </template>
+                    </el-table-column>
+                    <el-table-column row-actions label="操作">
+                      <template #default="{ row }">
+                        <el-button link type="primary" :loading="archiveEditorLoading(win)" @click="openArchiveDialog(win, row)">编辑</el-button>
+                        <el-button link type="danger" :disabled="archiveStateForWindow(win).loading" @click="deleteArchiveConfig(archiveTypeForWindow(win), row)">删除</el-button>
                       </template>
                     </el-table-column>
                   </el-table>
@@ -2774,7 +2764,7 @@
                     </el-button>
                   </div>
                   <section class="guide-admin-list">
-                    <el-table :width-storage-key="`app:guideAdminState-items:${win.module.id}:${win.panel}`" :data="guideAdminState.items" height="100%" stripe>
+                    <el-table :width-storage-key="`app:guideAdminState-items:${win.module.id}:${win.panel}`" :data="guideAdminState.items" delete-resource="guide.item" @records-deleted="loadGuideAdminItems(true)" height="100%" stripe>
                       <el-table-column type="index" label="序号" width="66" align="center" />
                       <el-table-column label="模块" width="150">
                         <template #default="{ row }">
@@ -2789,7 +2779,7 @@
                       </el-table-column>
                       <el-table-column prop="sort" label="排序" width="90" />
                       <el-table-column prop="updated_at" label="更新时间" width="168" />
-                      <el-table-column label="操作" width="150" fixed="right">
+                      <el-table-column row-actions label="操作">
                         <template #default="{ row }">
                           <el-button link type="primary" :disabled="!hasPermission('guide:save')" @click="openGuideAdminDialog(row)">
                             编辑
@@ -3020,6 +3010,7 @@
 
                   <section class="message-timeline" v-loading="messageState.loading">
                     <template v-if="messageGroups.length">
+                      <BusinessCardList resource="message.inbox" :rows="messageState.items" @deleted="refreshMessageInbox">
                       <div
                         v-for="group in messageGroups"
                         :key="group.key"
@@ -3042,17 +3033,19 @@
                           </header>
                           <p>{{ item.content }}</p>
                           <footer>
+                            <BusinessRecordCheck :row="item" />
                             <span>{{ isOwnMessage(item) ? '我发送' : (item.sender_name || '系统') }}</span>
                             <el-tag size="small" :type="messageLevelTagType(item.level)">
                               {{ messageLevelText(item.level) }}
                             </el-tag>
                             <em>{{ item.is_read ? `已读 ${item.read_at || ''}` : '未读' }}</em>
-                            <button v-if="item.link_url" type="button" @click.stop="openMessageLink(item)">
-                              打开关联页面
-                            </button>
+                            <RowActionMenu v-if="item.link_url" :aria-label="`${item.title}的操作`">
+                              <button type="button" @click.stop="openMessageLink(item)">打开关联页面</button>
+                            </RowActionMenu>
                           </footer>
                         </article>
                       </div>
+                    </BusinessCardList>
                     </template>
                     <div v-else class="module-empty-state">
                       <strong>暂无消息</strong>
@@ -3285,7 +3278,7 @@
                         </div>
                       </div>
                       <div class="message-template-table">
-                        <el-table :width-storage-key="`app:messageState-templates:${win.module.id}:${win.panel}`" :data="messageState.templates" height="100%" stripe v-loading="messageState.templateLoading">
+                        <el-table :width-storage-key="`app:messageState-templates:${win.module.id}:${win.panel}`" :data="messageState.templates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageState.templateLoading">
                           <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, messageState.templatePagination)" />
                           <template #empty>
                             <div class="template-empty-state">
@@ -3316,7 +3309,7 @@
                               <el-tag :type="row.status === 'enabled' ? 'success' : 'info'" size="small">{{ row.status === 'enabled' ? '启用' : '停用' }}</el-tag>
                             </template>
                           </el-table-column>
-                          <el-table-column label="操作" width="140" fixed="right">
+                          <el-table-column row-actions label="操作">
                             <template #default="{ row }">
                               <template v-if="canManageMessageTemplates">
                                 <el-button link type="primary" @click="openMessageTemplateEdit(row)">编辑</el-button>
@@ -3397,7 +3390,7 @@
                       读取
                     </el-button>
                   </template></FilterToolbar>
-                  <el-table :width-storage-key="`app:fileState-items:${win.module.id}:${win.panel}`" :data="fileState.items" height="100%" stripe>
+                  <el-table :width-storage-key="`app:fileState-items:${win.module.id}:${win.panel}`" :data="fileState.items" delete-resource="file.item" @records-deleted="loadFiles(1)" height="100%" stripe>
                     <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, fileState.pagination)" />
                     <el-table-column label="文件" min-width="220">
                       <template #default="{ row }">
@@ -3444,7 +3437,7 @@
                         </el-tag>
                       </template>
                     </el-table-column>
-                    <el-table-column label="操作" width="120" fixed="right">
+                    <el-table-column row-actions label="操作">
                       <template #default="{ row }">
                         <el-button link type="primary" :disabled="!row.url || row.status === 'deleted'" @click="openFileUrl(row)">
                           预览
@@ -3842,7 +3835,7 @@
                       </template>
                     </el-table-column>
                     <el-table-column prop="source_table" label="分表" width="138" />
-                    <el-table-column label="详情" width="76" fixed="right">
+                    <el-table-column row-actions label="详情">
                       <template #default="{ row }">
                         <el-button link type="primary" @click="openLogDetail(row)">查看</el-button>
                       </template>
@@ -4062,13 +4055,13 @@
 
                 <div v-else-if="win.module.id === 'config' && win.panel === 'wechatProxy'" v-loading="wechatProxy.syncing" element-loading-text="正在同步企业微信菜单" class="admin-panel wechat-config-panel">
                   <div class="admin-toolbar">
-                    <el-button type="primary" :icon="Save" :loading="wechatProxy.loading" :disabled="wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')" @click="saveProxy">
+                    <el-button type="primary" :icon="Save" :loading="wechatProxy.loading" :disabled="!wechatConfigReady || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')" @click="saveProxy">
                       保存配置
                     </el-button>
-                    <el-button :icon="RefreshCw" :loading="wechatProxy.syncing" :disabled="wechatProxy.loading || wechatProxy.checking || !hasPermission('wechat:proxy:save')" @click="syncProxyMenu">
+                    <el-button :icon="RefreshCw" :loading="wechatProxy.syncing" :disabled="!wechatConfigReady || wechatProxy.loading || wechatProxy.checking || !hasPermission('wechat:proxy:save')" @click="syncProxyMenu">
                       立即同步菜单
                     </el-button>
-                    <el-button :icon="CheckCircle2" :loading="wechatProxy.checking" :disabled="wechatProxy.loading || wechatProxy.syncing || !hasPermission('wechat:proxy:test')" @click="checkProxyConfig">
+                    <el-button :icon="CheckCircle2" :loading="wechatProxy.checking" :disabled="!wechatConfigReady || wechatProxy.loading || wechatProxy.syncing || !hasPermission('wechat:proxy:test')" @click="checkProxyConfig">
                       测试配置
                     </el-button>
                     <el-button :icon="RefreshCw" :loading="wechatProxy.loading" :disabled="wechatProxy.syncing || wechatProxy.checking" @click="loadProxy">
@@ -4175,7 +4168,7 @@
     <DesktopDownloadTaskStrip
       v-if="downloadTaskScope"
       :key="downloadTaskScope"
-      :scope-key="downloadTaskScope"
+      :scope-key="downloadReminderScope"
       :suspended="workspaceFrozen || desktopIsLocked || desktopLauncherState.visible"
       @open-center="openDownloadCenter"
     />
@@ -4433,6 +4426,9 @@
 </template>
 
 <script setup>
+import BusinessCardList from '../../shared/components/BusinessCardList.vue';
+import BusinessRecordCheck from '../../shared/components/BusinessRecordCheck.vue';
+import { BUSINESS_RECORD_SESSION, internshipResource, practiceResource } from '../../shared/businessRecords';
 import { useWechatBinding } from '../../shared/useWechatBinding';
 import { filterAcademicClasses, filterAcademicProfessions } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
@@ -4455,6 +4451,7 @@ import SchoolDemoSwitcher from '../../shared/components/SchoolDemoSwitcher.vue';
 import { schoolDemo } from '../../shared/schoolDemo';
 import OperationRoute from '../../shared/components/OperationRoute.vue';
 import WorkflowInbox from '../../shared/components/WorkflowInbox.vue';
+import RowActionMenu from '../../shared/components/RowActionMenu.vue';
 import InternshipInsuranceRegistration from '../../shared/components/InternshipInsuranceRegistration.vue';
 import ExpensePanel from './components/ExpensePanel.vue';
 import { hasMaximizedWindow } from './composables/useMaximizedWindows';
@@ -4477,8 +4474,6 @@ import FilterToolbar from './components/FilterToolbar.vue';
 import DesktopTitlebar from './components/DesktopTitlebar.vue';
 import WechatLogin from '../../shared/components/WechatLogin.vue';
 import IamLogin from '../../shared/components/IamLogin.vue';
-import IamLoginEntry from '../../shared/components/IamLoginEntry.vue';
-import LoginModeToggle from '../../shared/components/LoginModeToggle.vue';
 import EmbeddedExternalPage from './components/EmbeddedExternalPage.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
 import { TABLE_WIDTH_SCOPE } from './utils/tableWidths';
@@ -4874,6 +4869,7 @@ const loginPageState = reactive({
   login_background_url: '',
 });
 const wechatProxy = reactive({
+  loadedFor: '',
   app_id: '',
   corp_id: '',
   agent_id: '',
@@ -5190,7 +5186,7 @@ const modules = [
     name: '社会实践管理',
     icon: Workflow,
     color: 'green',
-    scope: '集中实践 / 分散实践 / 成果归档',
+    scope: '集中项目 / 分散实践 / 成果归档',
     viewPermission: 'social_practice:view',
     managePermission: 'social_practice:plan:manage',
     defaultPanel: 'overview',
@@ -5922,7 +5918,7 @@ const internshipSidebarItems = [
 const socialPracticeSidebarItems = [
   { key: 'overview', name: '总览', icon: ChartColumn },
   { key: 'plans', name: '计划管理', icon: FileText },
-  { key: 'centralized', name: '集中实践', icon: UsersRound },
+  { key: 'centralized', name: '集中项目', icon: UsersRound },
   { key: 'implementations', name: '实施申请', icon: ClipboardList },
   { key: 'distributed', name: '分散实践', icon: Workflow },
   { key: 'participants', name: '参与学生', icon: UsersRound },
@@ -5959,7 +5955,6 @@ const internshipState = reactive({
   overview: emptyInternshipOverview(),
   options: emptyInternshipOptions(),
   baseDetail: {},
-  baseSelected: [],
   baseStatusSaving: {},
   baseFlowBaseLoading: false,
   baseFlowCanManage: false,
@@ -6104,7 +6099,12 @@ const workspaceSourceEpoch = ref(0);
 const workspaceFrozen = ref(false);
 let activeWorkspaceTransition = null;
 const workspaceIdentityKey = computed(() => JSON.stringify([publicSchoolOrigin, permissionState.context.school_database_id, permissionState.context.school_id, permissionState.context.user_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type]));
+watch(workspaceIdentityKey, () => {
+  archiveDetailVisible.value = false;
+  archiveDetailPlanId.value = 0;
+});
 const workspaceContextKey = computed(() => JSON.stringify([workspaceSourceEpoch.value, workspaceIdentityKey.value]));
+const wechatConfigReady = computed(() => wechatProxy.loadedFor === workspaceContextKey.value);
 const downloadTaskScope = computed(() => permissionState.context.account_id && !schoolDemo.error
   ? JSON.stringify([workspaceContextKey.value, schoolDemo.subject?.id, schoolDemo.subject?.role_id])
   : '');
@@ -6121,10 +6121,13 @@ const cliUserCode = cliEntryParams.get('cli_authorize')?.trim() || '';
 const cliOperationId = cliEntryParams.get('cli_operation')?.trim() || '';
 const cliEntryMode = ref(cliEntryParams.has('cli_operation') ? 'operation' : cliEntryParams.has('cli_authorize') ? 'authorize' : cliEntryParams.get('cli_sessions') === '1' ? 'sessions' : '');
 const iamEntryRequested = window.location.hash === '#login=iam';
-const loginMethod = ref(iamEntryRequested || window.__PRACTICAL_DESKTOP__?.loginMethod === 'iam' ? 'iam' : cliEntryMode.value || window.__PRACTICAL_DESKTOP__?.loginMethod === 'wechat' ? 'wechat' : 'password');
+const pendingSsoResume = ref(Boolean(ssoResume()));
+const loginMethod = ref(iamEntryRequested || window.__PRACTICAL_DESKTOP__?.loginMethod === 'iam' ? 'iam' : pendingSsoResume.value ? 'password' : 'wechat');
+const loginEntryBusy = computed(() => loginState.loading || registerState.loading || loginCaptcha.state.loading);
 const iamOptions = reactive({ enabled: false, available: false, display_name: '统一身份认证' });
 const iamLogin = ref(null);
-const pendingSsoResume = ref(Boolean(ssoResume()));
+const loginInConnectionWindow = ref(false);
+const loginPanelActive = computed(() => !passwordRecoveryVisible.value && !loginInConnectionWindow.value);
 const tableWidthScope = computed(() => permissionState.context.account_id
   ? JSON.stringify([publicSchoolOrigin, permissionState.context.school_database_id || permissionState.context.school_id,
     permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type]) : '');
@@ -6144,9 +6147,11 @@ const currentExternalItem = ref(null);
 let messagePreviewVersion = 0;
 let clockTimer;
 const isLoggedIn = computed(() => Boolean(permissionState.context.account_id));
-const nativePasswordEntry = computed(() => isDesktopClient && loginMethod.value === 'password' && !pendingSsoResume.value);
 const businessAccountId = computed(() => schoolDemo.subject?.id || permissionState.context.account_id);
+const downloadReminderScope = computed(() => JSON.stringify([publicSchoolOrigin,
+  permissionState.context.school_database_id || permissionState.context.school_id, businessAccountId.value]));
 const currentRoleType = computed(() => schoolDemo.subject?.role_type || permissionState.context.role_type || '');
+provide(BUSINESS_RECORD_SESSION, { role: currentRoleType, request, key: tableWidthScope });
 const isStudentRole = computed(() => currentRoleType.value === 'student');
 const isTeacherRole = computed(() => currentRoleType.value === 'teacher');
 const isAdminRole = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(currentRoleType.value));
@@ -7399,6 +7404,10 @@ async function loadMessageSummary() {
   } catch (error) {
     messageState.message = error.message;
   }
+}
+
+async function refreshMessageInbox() {
+  await Promise.all([loadMessages(1), loadMessageSummary()]);
 }
 
 async function loadMessages(page = messageState.pagination.page || 1) {
@@ -9151,10 +9160,7 @@ async function withWorkspaceTransition(action) {
       await wechatBinding.refresh();
       workspaceFrozen.value = false;
       if (isLoggedIn.value && !wechatBlocked.value) {
-        await loadProfile();
-        await loadDesktopShortcuts();
-        await loadFavorites();
-        await loadSwitchableAccounts();
+        await loadDesktopData();
       }
     } catch (sessionError) {
       permissionState.context = {};
@@ -9205,7 +9211,6 @@ async function submitLogin() {
   if (loginState.loading || loginCaptcha.state.loading) {
     return;
   }
-  if (nativePasswordEntry.value) { await openNativePasswordLogin(); return; }
   if (!loginForm.login_name.trim() || !loginForm.password) { loginState.message = '请输入账号和密码'; return; }
   if (!(await loginCaptcha.ready())) { loginState.message = loginCaptcha.state.error; return; }
   loginState.loading = true;
@@ -9236,19 +9241,29 @@ async function onFreshAuthentication() {
   else await withWorkspaceTransition(() => refreshAuthenticatedSession(true));
 }
 
-async function openNativePasswordLogin() {
+async function openConnectionEntry(action) {
   loginForm.password = '';
   loginCaptcha.clear();
+  loginInConnectionWindow.value = true;
+  window.addEventListener('focus', resumeLoginPanel, { once: true });
   try {
-    await window.__PRACTICAL_DESKTOP__?.windowControls('connection');
+    await window.__PRACTICAL_DESKTOP__.windowControls(action);
   } catch (error) {
+    window.removeEventListener('focus', resumeLoginPanel);
+    resumeLoginPanel();
     loginState.message = error.message || '请通过客户端菜单打开连接设置';
   }
 }
 
-watch(() => [loginMethod.value, isLoggedIn.value, startupState.loading, desktopIsLocked.value, passwordRecoveryVisible.value], ([mode, loggedIn, starting, locked, recovering]) => {
-  if (mode === 'password' && !loggedIn && !starting && !locked && !recovering && nativePasswordEntry.value) openNativePasswordLogin();
-});
+function resumeLoginPanel() {
+  loginInConnectionWindow.value = false;
+}
+
+function selectLoginMethod(method) {
+  if (method === 'password' && isDesktopShell && !pendingSsoResume.value && !cliEntryMode.value) return openConnectionEntry('connection');
+  loginMethod.value = method;
+  if (method === 'password') nextTick(focusLogin);
+}
 
 async function refreshAuthenticatedSession(resetWorkspace = false) {
   if (resetWorkspace) {
@@ -9261,15 +9276,13 @@ async function refreshAuthenticatedSession(resetWorkspace = false) {
   await wechatBinding.refresh();
   workspaceFrozen.value = false;
   if (wechatBlocked.value) return;
-  await loadProfile();
-  await loadDesktopShortcuts();
-  await loadFavorites(1);
-  await loadProxy();
-  await loadMessageSummary();
-  await loadSwitchableAccounts();
+  await loadDesktopData();
   handleHashNavigation();
 }
 
+function loadDesktopData() {
+  return Promise.all([loadProfile(), loadDesktopShortcuts(), loadFavorites(), loadMessageSummary(), loadSwitchableAccounts()]);
+}
 
 
 const switchAccountsLoading = ref(false);
@@ -9278,6 +9291,8 @@ let switchAccountsController = null;
 let switchAccountsLoadedAt = 0;
 
 watch(workspaceContextKey, () => {
+  applyWechatConfig({});
+  Object.assign(wechatProxy, { loadedFor: '', loading: false, message: '' });
   switchAccountsRequestVersion++;
   switchAccountsController?.abort();
   switchAccountsController = null;
@@ -10557,7 +10572,6 @@ function createArchiveState(type) {
       total: 0,
     },
     editing: emptyArchiveItem(type),
-    selected: null,
     dialogVisible: false,
     loading: false,
     importing: false,
@@ -10614,7 +10628,6 @@ function applyArchivePage(type, data = {}) {
     ...state.pagination,
     ...(data.pagination || {}),
   };
-  state.selected = null;
 }
 
 function archiveKeywordPlaceholder(type) {
@@ -10715,12 +10728,6 @@ function newArchiveItem(type) {
   state.message = '';
 }
 
-function selectArchiveItem(type, row) {
-  const state = archiveStateByType(type);
-  state.selected = row;
-  state.message = '';
-}
-
 function editArchiveItem(type, row) {
   const definition = archiveDefinition(type);
   const editing = emptyArchiveItem(type);
@@ -10777,7 +10784,6 @@ async function saveArchiveConfig(type) {
     applyArchivePage(type, data);
     state.message = '已保存';
     state.dialogVisible = false;
-    state.selected = null;
     await loadAdminFoundation(true);
   } catch (error) {
     state.message = error.message;
@@ -10786,9 +10792,9 @@ async function saveArchiveConfig(type) {
   }
 }
 
-async function deleteArchiveConfig(type) {
+async function deleteArchiveConfig(type, row) {
   const state = archiveStateByType(type);
-  if (!state.selected || !window.confirm(`确认删除当前${archiveDefinition(type).name}？`)) {
+  if (!window.confirm(`确认删除当前${archiveDefinition(type).name}？`)) {
     return;
   }
 
@@ -10798,7 +10804,7 @@ async function deleteArchiveConfig(type) {
     const definition = archiveDefinition(type);
     const data = await deleteArchiveItem({
       type,
-      id: state.selected[definition.idField],
+      id: row[definition.idField],
       ...archiveRequestParams(type),
     });
     state.editing = emptyArchiveItem(type);
@@ -12472,8 +12478,8 @@ function practiceSourceText(value) {
 function practiceProfessionOptions(module) {
   const state = practiceModuleState(module);
   if (state.dialog.panel === 'plans') {
-    const { professions, classes, students } = state.options;
-    return filterAcademicProfessions({ professions, classes, students }, state.form);
+    const { professions, classes, student_academics, students } = state.options;
+    return filterAcademicProfessions({ professions, classes, student_academics, students }, state.form);
   }
   return filterAcademicProfessions(state.options, state.form);
 }
@@ -12956,7 +12962,7 @@ function loadPracticeOptions(module) {
   const moduleType = state.module_type;
   return practiceOptionsLoader.load(
     () => `${internshipFoundationSessionKey()}:${state.module_type}`,
-    () => fetchPracticeOptions(moduleType),
+    () => fetchPracticeOptions(moduleType, { student_options: 'academic' }),
     (options) => {
       state.options = { ...emptyPracticeOptions(), ...(options || {}) };
       const defaults = organizationScopeDefaults(state.options);
@@ -13931,7 +13937,7 @@ function filterAcademicDepartments(options = {}, values = {}) {
   [
     ...(options.professions || []),
     ...(options.classes || []),
-    ...(options.students || []),
+    ...(options.student_academics ?? options.students ?? []),
     ...(options.plans || []),
   ].forEach((item) => {
     if (matchAcademicFilters(item, values, ['grade_id']) && hasFilterValue(item.dep_id)) {
@@ -14442,11 +14448,6 @@ function semesterOptions() {
     }
   });
   internshipState.lists.plans.items.forEach((item) => {
-    if (item.semester) {
-      values.add(item.semester);
-    }
-  });
-  internshipState.options.students.forEach((item) => {
     if (item.semester) {
       values.add(item.semester);
     }
@@ -15359,19 +15360,15 @@ async function changeBaseAvailability(id, status, panel) {
   return false;
 }
 
-async function removeSelectedBases(rows = null, panel = 'baseFlows') {
+async function removeSingleBase(row, panel = 'baseFlows') {
   if (!canManageInternship.value || internshipState.loading) return;
   const session = internshipFoundationSessionKey();
   const generation = baseOperationGeneration;
   const current = () => generation === baseOperationGeneration && session === internshipFoundationSessionKey();
-  const selected = Array.isArray(rows) ? rows : internshipState.baseSelected;
-  const ids = [...new Set(selected.map(row => Number(row?.id || 0)).filter(Boolean))];
-  if (!ids.length) {
-    internshipState.message = '请选择要删除的实习基地';
-    return;
-  }
+  const id = Number(row.id);
+  if (!id) return;
   try {
-    await ElMessageBox.confirm(`确认删除${ids.length === 1 ? `基地“${selected[0].name || ids[0]}”` : `选中的 ${ids.length} 个实习基地`}？基地及关联申报将从列表隐藏，历史数据保留。`, '删除基地', {
+    await ElMessageBox.confirm(`确认删除基地“${row.name || id}”？基地及关联申报将从列表隐藏，历史数据保留。`, '删除基地', {
       type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
     });
   } catch {
@@ -15381,13 +15378,12 @@ async function removeSelectedBases(rows = null, panel = 'baseFlows') {
   internshipState.loading = true;
   internshipState.message = '';
   try {
-    const result = await removeInternshipBase({ ids });
+    await removeInternshipBase({ id });
     if (!current()) return;
-    internshipState.baseSelected = [];
-    internshipState.savedMessage = `已删除 ${result.deleted || ids.length} 个实习基地`;
+    internshipState.savedMessage = '已删除实习基地';
     invalidateInternshipFoundation();
     for (const key of ['baseFlows', 'baseApplications', 'baseUsage']) {
-      internshipState.lists[key].items = internshipState.lists[key].items.filter(item => !ids.includes(Number(key === 'baseFlows' ? item.id : item.base_id)));
+      internshipState.lists[key].items = internshipState.lists[key].items.filter(item => Number(key === 'baseFlows' ? item.id : item.base_id) !== id);
     }
     await loadInternshipPanel(panel, 1);
   } catch (error) {
@@ -16373,7 +16369,7 @@ async function waitForPanelLoads(requests) {
 
 async function loadInternshipOptions() {
   if (wechatBlocked.value || !hasPermission('internship:view')) return;
-  return internshipOptionsLoader.load(internshipFoundationSessionKey, fetchInternshipOptions, applyInternshipOptions);
+  return internshipOptionsLoader.load(internshipFoundationSessionKey, () => fetchInternshipOptions({ student_options: 'academic' }), applyInternshipOptions);
 }
 
 async function refreshInternshipPanel(panel = 'overview', page = 1) {
@@ -17267,7 +17263,6 @@ function resetInternshipState() {
   internshipPanelRequests.clear();
   baseFlowBaseRequest++;
   internshipState.baseStatusSaving = {};
-  internshipState.baseSelected = [];
   internshipState.baseFlowBaseLoading = false;
   internshipState.baseFlowCanManage = false;
   internshipState.baseFlowOriginalStatus = null;
@@ -17355,12 +17350,12 @@ async function loadIamOptions() {
     if (options.available) {
       try { if (sessionStorage.getItem(`practical:iam-login:${new URL(publicSchoolOrigin).origin}:WEB`)) loginMethod.value = 'iam'; } catch {}
     } else if (loginMethod.value === 'iam') {
-      loginMethod.value = 'password';
+      loginMethod.value = 'wechat';
       loginState.message = '当前学校尚未启用统一身份认证，请使用其他登录方式。';
     }
   } catch {
     iamOptions.available = false;
-    if (loginMethod.value === 'iam') { loginMethod.value = 'password'; loginState.message = '读取学校认证入口失败，请重试或使用其他登录方式。'; }
+    if (loginMethod.value === 'iam') { loginMethod.value = 'wechat'; loginState.message = '读取学校认证入口失败，请重试或使用其他登录方式。'; }
   }
 }
 
@@ -17502,15 +17497,18 @@ async function loadProxy() {
     return;
   }
 
+  const scope = workspaceContextKey.value;
   wechatProxy.loading = true;
   wechatProxy.message = '';
   try {
     const data = await fetchWechatConfig();
+    if (scope !== workspaceContextKey.value) return;
     applyWechatConfig(data);
+    wechatProxy.loadedFor = scope;
   } catch (error) {
-    wechatProxy.message = error.message;
+    if (scope === workspaceContextKey.value) wechatProxy.message = error.message;
   } finally {
-    wechatProxy.loading = false;
+    if (scope === workspaceContextKey.value) wechatProxy.loading = false;
   }
 }
 
@@ -17683,7 +17681,7 @@ function wechatConfigPayload() {
 }
 
 async function saveProxy() {
-  if (wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')) {
+  if (!wechatConfigReady.value || wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')) {
     return;
   }
   const menuError = validateWechatMenus(wechatProxy.menu);
@@ -17706,7 +17704,7 @@ async function saveProxy() {
 }
 
 async function syncProxyMenu() {
-  if (wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')) {
+  if (!wechatConfigReady.value || wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')) {
     return;
   }
   const menuError = wechatProxy.menu.length ? validateWechatMenus(wechatProxy.menu) : '请至少配置一个一级菜单';
@@ -17732,7 +17730,7 @@ async function syncProxyMenu() {
 }
 
 async function checkProxyConfig() {
-  if (wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:test')) {
+  if (!wechatConfigReady.value || wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:test')) {
     return;
   }
   wechatProxy.checking = true;
@@ -17774,6 +17772,7 @@ async function loadWindowPanel(win) {
   }
   if (module.id === 'dataManage' || (module.id === 'config' && panel === 'dataManage')) return loadDataEnvironment();
   if (module.id === 'config' && panel === 'operationGuides') return loadGuideAdminItems();
+  if (module.id === 'config' && panel === 'wechatProxy' && wechatProxy.loadedFor !== workspaceContextKey.value) return loadProxy();
   if (module.id === 'file' && panel === 'fileManage') return loadFiles(fileState.pagination.page);
   if (module.id === 'favorite') return loadFavorites();
   if (module.id === 'message') return loadMessages();
@@ -17812,6 +17811,7 @@ watch(() => [workspaceContextKey.value, wechatBlocked.value], ([, blocked]) => {
   const accountId = permissionState.context.account_id;
   if (workspaceFrozen.value) return;
   if (accountId && !blocked) {
+    if (startupState.loading) return;
     loadMessageSummary();
     loadSwitchableAccounts();
     loadDesktopShortcuts();
@@ -17878,7 +17878,7 @@ function passwordRecovered(account) {
   passwordRecoveryVisible.value = false;
   handleAuthExpired({ detail: { message: '密码已重置，请重新登录' } });
   loginForm.login_name = account.login_name || '';
-  loginMethod.value = 'password';
+  selectLoginMethod('password');
 }
 
 async function lockClient() {
@@ -17988,12 +17988,7 @@ async function initializeSession() {
     if (!isLoggedIn.value) return;
     await wechatBinding.refresh();
     if (wechatBlocked.value) return;
-    await loadProfile();
-    await loadDesktopShortcuts();
-    await loadFavorites(1);
-    await loadProxy();
-    await loadMessageSummary();
-    await loadSwitchableAccounts();
+    await loadDesktopData();
     await nextTick();
     handleHashNavigation();
   } catch (error) { startupState.error = error.message || '学校连接失败，请重试'; }
@@ -18024,6 +18019,7 @@ onBeforeUnmount(() => {
   invalidateSessionRequests();
   workspaceSourceEpoch.value++;
   window.removeEventListener('hashchange', handleHashNavigation);
+  window.removeEventListener('focus', resumeLoginPanel);
   window.removeEventListener('keydown', lockShortcut);
   unlockVersion++;
   window.removeEventListener('practical-auth-expired', handleAuthExpired);

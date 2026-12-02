@@ -20,7 +20,7 @@
       :filter-values="filters"
       :loading="loading"
       :pagination="list.pagination"
-      :rows="list.items"
+      :rows="list.items" delete-resource="internship.enterpriseEvaluation"
       storage-key="internship-enterprise-evaluations"
       @filter-change="updateFilter"
       @page-change="load"

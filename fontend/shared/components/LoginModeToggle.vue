@@ -1,9 +1,9 @@
 <template>
   <div v-if="!iamAvailable && mode !== 'iam'" class="login-mode-tabs" role="group" aria-label="登录方式" :data-mode="mode">
     <button type="button" :disabled="disabled" :aria-pressed="mode === 'password'" @click="$emit('update:mode', 'password')">账号密码</button>
-    <button type="button" :disabled="disabled" :aria-pressed="mode === 'wechat'" @click="$emit('update:mode', 'wechat')">扫码登录</button>
+    <button type="button" :disabled="disabled" :aria-pressed="mode === 'wechat'" @click="$emit('update:mode', 'wechat')">{{ wechatLabel || '扫码登录' }}</button>
   </div>
-  <button type="button" class="login-mode-corner" :disabled="disabled" :aria-label="mode === 'password' ? '切换企业微信扫码登录' : '切换账号密码登录'" :title="mode === 'password' ? '企业微信扫码登录' : '账号密码登录'" @click="$emit('update:mode', mode === 'password' ? 'wechat' : 'password')">
+  <button type="button" class="login-mode-corner" :disabled="disabled" :aria-label="'切换' + nextLabel" :title="nextLabel" @click="$emit('update:mode', mode === 'password' ? 'wechat' : 'password')">
     <QrCode v-if="mode === 'password'" :size="24" aria-hidden="true" />
     <Monitor v-else :size="24" aria-hidden="true" />
   </button>
@@ -11,7 +11,9 @@
 
 <script setup>
 import { Monitor, QrCode } from '@lucide/vue';
-defineProps({ mode: { type: String, default: 'password' }, iamAvailable: Boolean, disabled: Boolean });
+import { computed } from 'vue';
+const props = defineProps({ mode: { type: String, default: 'password' }, wechatLabel: String, iamAvailable: Boolean, disabled: Boolean });
+const nextLabel = computed(() => props.mode === 'password' ? (props.wechatLabel || '企业微信扫码登录') : '账号密码登录');
 defineEmits(['update:mode']);
 </script>
 

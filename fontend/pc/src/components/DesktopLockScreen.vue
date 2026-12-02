@@ -4,7 +4,7 @@
       <header class="desktop-lock-window-controls"><div @mousedown="windowAction('drag')">实践系统</div><button type="button" aria-label="最小化" @click="windowAction('minimize')"><Minus :size="15" /></button><button type="button" aria-label="最大化或还原" @click="windowAction('maximize')"><Square :size="13" /></button><button type="button" aria-label="关闭学校窗口" @click="windowAction('close')"><X :size="17" /></button></header>
       <div v-if="recovery" class="desktop-lock-recovery"><PasswordRecovery :request="lock.recoveryRequest" :public-origin="publicOrigin" @close="recovery = false" @done="recovered" /></div>
       <div v-else class="desktop-lock-card">
-        <LoginModeToggle v-if="lock.locked && lock.initialized" :mode="mode" :disabled="lock.busy || !lock.initialized" @update:mode="selectMode" />
+        <LoginModeToggle v-if="lock.locked && lock.initialized" :mode="mode" wechat-label="企业微信解锁" :disabled="lock.busy || !lock.initialized" @update:mode="selectMode" />
         <div class="desktop-lock-mark"><LockKeyhole :size="28" /></div>
         <h1 id="desktop-lock-heading">{{ !lock.initialized ? (lock.error ? '无法读取锁定状态' : '正在读取锁定状态') : lock.locked ? '客户端已锁定' : '正在恢复工作状态' }}</h1>
         <p v-if="lock.initialized" class="desktop-lock-identity">{{ lock.context?.school_name || '当前学校' }}<br>{{ lock.context?.user_name || lock.context?.login_name || '当前账号' }}<span v-if="lock.context?.login_name">{{ lock.context.login_name }}</span></p>
@@ -18,10 +18,15 @@
           <button type="submit" class="desktop-lock-primary" :disabled="lock.busy || !password || !lock.initialized">{{ lock.busy ? '正在验证…' : '解锁' }}</button>
         </form>
         <div v-else-if="lock.initialized && lock.locked" class="desktop-lock-qr">
-          <QRCode v-if="scan && ['pending', 'scanned'].includes(scan.state)" :value="scan.scan_url" :size="220" label="当前账号企业微信解锁二维码" />
-          <p v-if="scan && ['pending', 'scanned'].includes(scan.state)" role="status">{{ scan.state === 'scanned' ? '已扫码，请在企业微信完成验证' : '请用当前账号绑定的企业微信扫码' }}<br>剩余 {{ seconds }} 秒</p>
-          <p v-else>{{ scan?.state === 'expired' ? '二维码已过期' : '请获取解锁二维码' }}</p>
-          <button type="button" :disabled="lock.busy || !lock.initialized" @click="createScan">{{ lock.busy ? '正在生成…' : '重新获取二维码' }}</button>
+          <WechatLoginPanel v-if="waiting" :key="scan.session_id" :panel-url="scan.panel_url || ''" :scan-url="scan.scan_url" :public-origin="scan.origin" :open-browser="openInBrowser" />
+          <p v-if="waiting" role="status">
+            <template v-if="scan.state === 'scanned'">请在企业微信完成当前账号的验证。<br></template>授权剩余 {{ seconds }} 秒
+          </p>
+          <p v-else-if="lock.busy" role="status">{{ scan?.state === 'ready' ? '正在验证当前账号…' : '正在获取企业微信授权…' }}</p>
+          <div class="desktop-lock-wechat-actions">
+            <button type="button" :disabled="lock.busy" @click="createScan">{{ scan ? '刷新二维码' : '获取解锁二维码' }}</button>
+            <button v-if="waiting" type="button" :disabled="lock.busy" @click="selectMode('password')">取消授权</button>
+          </div>
         </div>
         <p v-if="message || lock.error" class="desktop-lock-error" role="alert">{{ message || lock.error }}</p>
         <div v-if="lock.locked" class="desktop-lock-actions"><button v-if="lock.initialized" type="button" :disabled="lock.busy" @click="openRecovery">忘记密码</button><button type="button" :disabled="lock.busy" @click="exit">退出原会话并重新登录</button></div>
@@ -33,7 +38,7 @@
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { LockKeyhole, Minus, Square, X } from '@lucide/vue';
-import QRCode from '../../../shared/components/QRCode.vue';
+import WechatLoginPanel from '../../../shared/components/WechatLoginPanel.vue';
 import LoginModeToggle from '../../../shared/components/LoginModeToggle.vue';
 import PasswordRecovery from '../../../shared/components/PasswordRecovery.vue';
 const props = defineProps({ lock: { type: Object, required: true }, publicOrigin: { type: [String, Function], default: '' } });
@@ -47,6 +52,7 @@ const message = ref('');
 const recovery = ref(false);
 const refreshing = ref(false);
 const scan = ref(null);
+const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
 const now = ref(Date.now());
 const seconds = computed(() => scan.value ? Math.max(0, Math.ceil((scan.value.expiresAt - now.value) / 1000)) : 0);
 let generation = 0;
@@ -59,7 +65,7 @@ let blocked = [];
 async function windowAction(action) { try { await window.__PRACTICAL_DESKTOP__?.windowControls(action); } catch (error) { message.value = error.message; } }
 function trapFocus(event) {
   if (event.key !== 'Tab') return;
-  const items = [...screen.value.querySelectorAll('button:not(:disabled),input:not(:disabled),[tabindex="0"]')].filter(element => element.offsetParent !== null);
+  const items = [...screen.value.querySelectorAll('button:not(:disabled),input:not(:disabled),iframe,[tabindex="0"]')].filter(element => element.offsetParent !== null);
   if (!items.length) { event.preventDefault(); screen.value.focus(); return; }
   const first = items[0]; const last = items[items.length - 1];
   if (event.shiftKey && (document.activeElement === first || document.activeElement === screen.value)) { event.preventDefault(); last.focus(); }
@@ -107,32 +113,48 @@ async function createScan() {
     const expected = typeof props.publicOrigin === 'function' ? props.publicOrigin() : props.publicOrigin;
     const origin = new URL(expected || window.__PRACTICAL_DESKTOP__.serverOrigin).origin;
     const url = new URL(result.scan_url);
-    if (url.protocol !== 'https:' || url.origin !== origin || url.pathname !== '/api/auth/wechat-login/start') throw new Error('扫码地址与当前学校不一致');
+    if (url.protocol !== 'https:' || url.origin !== origin || url.username || url.password || url.hash ||
+      url.pathname !== '/api/auth/wechat-login/start' || !/^\?ticket=[a-f0-9]{64}$/.test(url.search)) throw new Error('学校返回的企业微信解锁地址无效');
     if (!/^[a-f0-9]{64}$/.test(result.session_id) || !['pending', 'scanned'].includes(result.state) || !Number.isFinite(Number(result.expires_in)) || Number(result.expires_in) <= 0) throw new Error('扫码解锁响应无效');
-    scan.value = { ...result, expiresAt: Date.now() + Number(result.expires_in) * 1000 };
+    scan.value = { ...result, origin, expiresAt: Date.now() + Number(result.expires_in) * 1000 };
     now.value = Date.now(); schedulePoll(version);
   } catch (error) {
     if (created) await props.lock.cancelWechat(created).catch(() => {});
     if (!disposed && version === generation) message.value = error.message;
   }
 }
+async function openInBrowser() {
+  if (disposed || !waiting.value || !scan.value?.panel_url) throw new Error('本次授权已结束，请刷新二维码。');
+  await props.lock.openWechatBrowser(scan.value.session_id);
+}
 function schedulePoll(version) { pollTimer = setTimeout(() => poll(version), 2000); }
+function expireScan(current) {
+  current.state = 'expired';
+  message.value = '本次企业微信解锁已过期，请重新发起。';
+  return props.lock.cancelWechat(current.session_id).catch(() => {});
+}
 async function poll(version) {
   if (disposed || version !== generation || !scan.value) return;
   const current = scan.value;
-  if (Date.now() >= current.expiresAt) { current.state = 'expired'; await props.lock.cancelWechat(current.session_id).catch(() => {}); return; }
+  if (Date.now() >= current.expiresAt) return expireScan(current);
   try {
     const result = await props.lock.pollWechat(current.session_id);
     if (disposed || version !== generation || scan.value !== current) return;
-    message.value = '';
+    message.value = result.message || '';
     current.state = result.state;
     if (result.state === 'ready') {
+      if (Date.now() >= current.expiresAt) return expireScan(current);
       try { await props.lock.consumeWechat(current.session_id); }
-      catch (error) { if (!disposed && version === generation) { message.value = error.message; current.state = 'expired'; } }
+      catch (error) { if (!disposed && version === generation) { message.value = error.message; current.state = 'failed'; } }
       return;
     }
-    if (['expired', 'cancelled', 'consumed'].includes(result.state)) return;
-    if (!['pending', 'scanned'].includes(result.state)) throw new Error('扫码状态无效，请重新获取二维码');
+    if (!['pending', 'scanned'].includes(result.state)) {
+      if (!message.value) {
+        const reasons = { expired: '本次授权已过期', cancelled: '本次授权已取消', consumed: '本次授权已使用', unbound: '当前企业微信未绑定锁定账号', failed: '企业微信验证未通过' };
+        message.value = (reasons[result.state] || '本次授权状态无效') + '，请重新发起。';
+      }
+      return;
+    }
   } catch (error) { if (!disposed && version === generation) message.value = error.message; }
   if (!disposed && version === generation) schedulePoll(version);
 }
@@ -167,6 +189,7 @@ onBeforeUnmount(() => {
 });
 </script>
 <style scoped>
+.desktop-lock-wechat-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .desktop-lock-password-types{display:flex;gap:8px}.desktop-lock-password-types button{flex:1;min-width:0;font-size:13px}.desktop-lock-password-types button[aria-pressed="true"]{border-color:var(--primary,#2563eb);color:var(--primary,#2563eb);background:var(--surface-2,#eef2f6)}.desktop-lock-password-hint{margin:0;font-size:12px;line-height:1.7;color:var(--muted,#64748b)}
 .desktop-lock-screen{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;align-items:center;padding:56px 24px 24px;box-sizing:border-box;background:var(--surface-2,#eef2f6);overflow:auto;color:var(--text,#1f2937);outline:none}.desktop-lock-window-controls{position:absolute;inset:0 0 auto;display:flex;height:42px;align-items:stretch;user-select:none;border-bottom:1px solid var(--line,#dce2ea)}.desktop-lock-window-controls>div{flex:1;display:flex;align-items:center;padding:0 16px;font-size:12px}.desktop-lock-window-controls button{width:46px;display:grid;place-items:center;padding:0;border:0;border-radius:0;background:transparent}.desktop-lock-window-controls button:hover{background:var(--line,#dce2ea)}.desktop-lock-window-controls button:last-child:hover{background:#d92d36;color:#fff}.desktop-lock-card{position:relative;flex:none;margin:auto 0;width:min(100%,420px);padding:32px;box-sizing:border-box;border:1px solid var(--line,#dce2ea);border-radius:18px;background:var(--surface,#fff);box-shadow:0 20px 60px #00000014;text-align:center}.desktop-lock-mark{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 18px;border-radius:16px;background:var(--surface-2,#eef2f6);color:var(--primary,#2563eb)}h1{margin:0 0 14px;font-size:23px;font-weight:600}.desktop-lock-identity{font-size:15px;line-height:1.8;margin:0}.desktop-lock-identity span{display:block;font-size:13px;color:var(--muted,#64748b)}.desktop-lock-help{font-size:13px;color:var(--muted,#64748b);line-height:1.7;margin:14px 0 20px}button,input{font:inherit}button{cursor:pointer;border:1px solid var(--line,#dce2ea);border-radius:8px;background:var(--surface,#fff);color:inherit;padding:10px 14px}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible{outline:2px solid var(--primary,#2563eb);outline-offset:2px}.desktop-lock-form{display:flex;flex-direction:column;gap:12px;text-align:left}.desktop-lock-form label{font-size:13px}.desktop-lock-form input{border:1px solid var(--line,#dce2ea);border-radius:8px;padding:12px;background:var(--surface,#fff);color:inherit;min-width:0}.desktop-lock-primary{background:var(--primary,#2563eb);border-color:var(--primary,#2563eb);color:var(--primary-contrast,#fff)}.desktop-lock-error{font-size:13px;line-height:1.7;color:var(--el-color-danger,#dc2626);text-align:left;margin:16px 0 0;overflow-wrap:anywhere}.desktop-lock-actions{display:flex;justify-content:space-between;gap:16px;margin-top:22px}.desktop-lock-actions button{padding:0;border:0;background:none;color:var(--muted,#64748b);font-size:12px;text-align:left}.desktop-lock-qr{display:flex;flex-direction:column;align-items:center;gap:10px}.desktop-lock-qr p{font-size:13px;line-height:1.8;color:var(--muted,#64748b);margin:0}.desktop-lock-recovery{flex:none;margin:auto 0;width:min(100%,500px);background:var(--surface,#fff);border:1px solid var(--line,#dce2ea);border-radius:18px;padding:28px;box-sizing:border-box}@media(max-width:520px){.desktop-lock-screen{padding:44px 12px 12px}.desktop-lock-card{padding:24px}.desktop-lock-recovery{padding:20px}}
 </style>

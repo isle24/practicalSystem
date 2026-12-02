@@ -20,13 +20,13 @@
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(
   .window-title, .module-sidebar, .operation-dialog > header, .operation-dialog > footer,
-  .data-list-action-drawer > header, .file-preview > header, .desktop-native-titlebar,
+  .file-preview > header, .desktop-native-titlebar,
   .profile-navigation, .profile-detail-header
 ) {
   background: var(--skin-chrome);
   border-color: var(--line);
 }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.operation-dialog, .data-list-action-drawer, .el-dialog, .el-message-box) {
+:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.operation-dialog, .el-dialog, .el-message-box) {
   color: var(--text);
 }
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) .operation-dialog > header strong { font-size: 16px; }
@@ -34,11 +34,8 @@
   min-height: 50px;
   padding-inline: 18px;
 }
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.operation-dialog-controls button, .data-list-action-drawer > header > button) {
+:root[data-ui-style]:where(:not([data-ui-style="classic"])) .operation-dialog-controls button {
   border-radius: var(--control-radius);
-}
-:root[data-ui-style]:where(:not([data-ui-style="classic"])) .data-list-action-drawer {
-  border-radius: var(--skin-window-radius) 0 0 var(--skin-window-radius);
 }
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(
   .module-content-panel, .module-collection, .profile-app, .profile-panel-card, .school-asset-card, .stat-card, .internship-stat
@@ -123,12 +120,6 @@
   pointer-events: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-ui-style]:where(:not([data-ui-style="classic"])) .data-list-drawer-enter-active {
-    transition-duration: .28s;
-  }
-  :root[data-ui-style]:where(:not([data-ui-style="classic"])) .data-list-drawer-enter-active .data-list-action-drawer {
-    transition: transform .28s var(--ease-spring);
-  }
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .dialog-fade-enter-active .el-dialog,
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .fade-in-linear-enter-active .el-message-box {
     animation: skin-window-in .32s var(--ease-spring);

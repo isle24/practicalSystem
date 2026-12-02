@@ -247,13 +247,13 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
     </nav>
     <p v-if="message" class="expense-message" role="status">{{ message }}</p>
     <template v-if="view === 'applications'">
-    <el-table v-if="rows.length" :data="rows" row-key="id" class="expense-table" width-storage-key="expense-list">
+    <el-table v-if="rows.length" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" class="expense-table" width-storage-key="expense-list">
       <el-table-column prop="code" column-key="code" label="审批编号" min-width="140"><template #default="{ row }">{{ row.code || row.id }}</template></el-table-column>
       <el-table-column prop="title" column-key="title" label="基地" min-width="180"><template #default="{ row }">{{ row.title || row.name || '—' }}</template></el-table-column>
       <el-table-column prop="name" column-key="name" label="单位" min-width="180"><template #default="{ row }">{{ row.name || '—' }}</template></el-table-column>
       <el-table-column prop="total_amount" column-key="total_amount" label="总金额" min-width="120"><template #default="{ row }">{{ row.total_amount || row.amount || '0.00' }}</template></el-table-column>
       <el-table-column prop="workflow_status" column-key="workflow_status" label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.workflow_status) }}</template></el-table-column>
-      <el-table-column column-key="actions" label="操作" min-width="340"><template #default="{ row }"><button v-if="canEdit(row)" @click="openEdit(row)">编辑</button><button v-if="canEdit(row)" class="primary" @click="editAndSubmit(row)">提交</button><button @click="openExpense(row.id)">查看详情</button><button v-if="canExport" @click="exportItem(row, 'docx')">Word</button><button v-if="canExport" @click="exportItem(row, 'pdf')">PDF</button></template></el-table-column>
+      <el-table-column row-actions column-key="actions" label="操作"><template #default="{ row }"><button v-if="canEdit(row)" @click="openEdit(row)">编辑</button><button v-if="canEdit(row)" class="primary" @click="editAndSubmit(row)">提交</button><button @click="openExpense(row.id)">查看详情</button><button v-if="canExport" @click="exportItem(row, 'docx')">Word</button><button v-if="canExport" @click="exportItem(row, 'pdf')">PDF</button></template></el-table-column>
     </el-table>
     <p v-else-if="!busy && !message" class="expense-empty">暂无费用申请。</p>
     <ListPagination v-if="pagination.total" layout="total, prev, pager, next" :disabled="busy" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" />

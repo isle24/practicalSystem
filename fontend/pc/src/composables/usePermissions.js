@@ -39,6 +39,7 @@ export function usePermissions() {
 
       if (!context.role_id) {
         await loadSchoolDemo(context, request, 'pc');
+        if (version !== loadVersion) return;
         state.context = context;
         state.error = context.auth_error || '';
         state.menus = [];
@@ -47,9 +48,10 @@ export function usePermissions() {
         return;
       }
 
-      const menuResult = await fetchMenus({ platform: 'pc' });
-      if (version !== loadVersion) return;
-      const scope = context.role_type ? await fetchDataScope() : null;
+      const [menuResult, scope] = await Promise.all([
+        fetchMenus({ platform: 'pc' }),
+        context.data_scope ?? (context.role_type ? fetchDataScope() : null),
+      ]);
       if (version !== loadVersion) return;
       const demo = await loadSchoolDemo(context, request, 'pc');
       if (version !== loadVersion) return;

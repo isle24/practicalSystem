@@ -129,7 +129,7 @@
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(
   .login-panel, .h5-login, .connection-page, .captcha-dialog, .desktop-window,
-  .operation-dialog, .data-list-action-drawer, .el-dialog, .el-drawer, .el-message-box,
+  .operation-dialog, .el-dialog, .el-drawer, .el-message-box,
   .app-dialog-popup, .app-sheet-popup, .van-dialog, .van-action-sheet, .file-preview,
   .profile-menu-panel, .demo-popover, .desktop-lock-card, .desktop-lock-recovery,
   .password-recovery-mask > :where(.password-recovery), .wechat-binding-gate > :where(section)
@@ -147,7 +147,7 @@
 }
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(
-  .operation-mask, .password-recovery-mask, .data-list-action-layer, .file-preview-mask,
+  .operation-mask, .password-recovery-mask, .file-preview-mask,
   .captcha-overlay, .el-overlay, .van-overlay, .wechat-binding-gate
 ) {
   background: var(--skin-overlay);

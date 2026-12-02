@@ -156,7 +156,7 @@ impl ClientLock {
         Ok(details.revision)
     }
     pub fn remember_wechat(&self, id: &str, revision: u64) -> Result<(), String> {
-        if !valid_wechat_id(id) {
+        if !valid_wechat_token(id) {
             return Err("扫码解锁响应无效，请重新获取二维码".into());
         }
         let mut details = self.details.lock().map_err(|_| "本机锁定状态不可用")?;
@@ -180,7 +180,7 @@ impl ClientLock {
         Ok(())
     }
     pub fn cancel_wechat(&self, id: &str) -> Result<(), String> {
-        if !valid_wechat_id(id) {
+        if !valid_wechat_token(id) {
             return Err("扫码会话无效".into());
         }
         let mut details = self.details.lock().map_err(|_| "本机锁定状态不可用")?;
@@ -398,7 +398,7 @@ impl ClientLock {
     }
 }
 
-fn valid_wechat_id(id: &str) -> bool {
+pub(crate) fn valid_wechat_token(id: &str) -> bool {
     id.len() == 64
         && id
             .bytes()

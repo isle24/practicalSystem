@@ -6,7 +6,7 @@
       <el-table-column prop="client_name" label="应用名称" min-width="180" />
       <el-table-column prop="client_id" label="Client ID" min-width="220" />
       <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.status === 'enabled' ? '已启用' : '已停用' }}</template></el-table-column>
-      <el-table-column label="操作" width="245"><template #default="{ row }"><el-button link @click="edit(row)">编辑</el-button><el-button link @click="setStatus(row)">{{ row.status === 'enabled' ? '停用' : '启用' }}</el-button><el-button link @click="rotate(row)">轮换密钥</el-button></template></el-table-column>
+      <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link @click="edit(row)">编辑</el-button><el-button link @click="setStatus(row)">{{ row.status === 'enabled' ? '停用' : '启用' }}</el-button><el-button link @click="rotate(row)">轮换密钥</el-button></template></el-table-column>
     </el-table>
     <footer><span>共 {{ pagination.total }} 个应用</span><el-pagination layout="prev, pager, next" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
     <el-dialog v-model="dialog" :title="form.uuid ? '编辑授权应用' : '注册授权应用'" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">

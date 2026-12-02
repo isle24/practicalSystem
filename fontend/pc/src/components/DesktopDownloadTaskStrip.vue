@@ -1,12 +1,12 @@
 <template>
-  <DesktopTaskStrip v-if="scopeKey" ref="strip" :items="items" :suspended="blocked"
-    label="下载任务" entry-label="下载中心"
+  <DesktopTaskStrip v-if="visibleItems.length" ref="strip" :items="visibleItems" :suspended="blocked"
+    label="下载任务" entry-label="下载中心" dismiss-label="隐藏下载提醒" @dismiss="hideReminders"
     @locate="item => openCenter(item, 'locate')" @action="item => openCenter(item, item.action.key)"
     @open-entry="emit('open-center', {})" />
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Download } from '@lucide/vue';
 import { exportTaskName } from '../../../shared/exportDownload';
 import { request } from '../api/client';
@@ -19,6 +19,9 @@ const props = defineProps({
 const emit = defineEmits(['open-center']);
 const strip = ref(null);
 const items = shallowRef([]);
+const hiddenIds = shallowRef(new Set());
+const hiddenStorageKey = computed(() => `practical:pc:hidden-download-reminders:${props.scopeKey}`);
+const visibleItems = computed(() => items.value.filter(item => !hiddenIds.value.has(item.key)));
 const visible = ref(false);
 const focused = ref(false);
 const modalOpen = ref(false);
@@ -28,10 +31,8 @@ const actions = {
   pending: { key: 'locate', label: '查看任务' },
   processing: { key: 'locate', label: '查看进度' },
   completed: { key: 'download', label: '下载文件', icon: Download },
-  failed: { key: 'reason', label: '查看原因' },
-  timeout: { key: 'reason', label: '查看原因' },
 };
-const labels = { pending: '等待处理', processing: '正在生成', completed: '可下载', failed: '生成失败', timeout: '已超时' };
+const labels = { pending: '等待处理', processing: '正在生成', completed: '可下载' };
 let timer;
 let pendingRequest;
 let priorityId = 0;
@@ -39,19 +40,32 @@ let modalObserver;
 
 function itemFor(id, row) {
   const title = exportTaskName(row);
-  const available = row.status !== 'completed' || Boolean(row.download_url);
   return {
     source: 'export', key: id, title,
     displayTitle: title.replace(/_\d{8}_\d{6}(?=\.[^./\s]+$)/, ''),
     time: row.created_at?.slice(11, 16), status: row.status,
-    statusLabel: available ? labels[row.status] : '已完成',
+    statusLabel: labels[row.status],
+    expiresAt: row.reminder_seconds_left == null ? Infinity : Date.now() + row.reminder_seconds_left * 1000,
     progress: row.status === 'processing' ? row.progress : null,
-    action: available ? actions[row.status] : actions.pending,
+    action: actions[row.status],
   };
 }
 
 function openCenter(item, action) {
   emit('open-center', { id: item.key, action });
+}
+
+function restoreHidden(event) {
+  if (event?.key != null && event.key !== hiddenStorageKey.value) return;
+  try { hiddenIds.value = new Set(JSON.parse(localStorage.getItem(hiddenStorageKey.value) || '[]')); }
+  catch { hiddenIds.value = new Set(); }
+}
+
+function hideReminders() {
+  const ids = items.value.map(item => item.key);
+  hiddenIds.value = new Set(ids);
+  try { localStorage.setItem(hiddenStorageKey.value, JSON.stringify(ids)); }
+  catch { /* 本页仍保留隐藏状态。 */ }
 }
 
 function cancelRefresh() {
@@ -82,7 +96,7 @@ async function refresh() {
     const preferred = received.has(priorityId) ? priorityId : (previousFirst && newest > previousFirst ? newest : 0);
     items.value = next;
     priorityId = 0;
-    if (preferred) strip.value?.reveal({ source: 'export', key: preferred });
+    if (preferred) nextTick(() => strip.value?.reveal({ source: 'export', key: preferred }));
     window.dispatchEvent(new CustomEvent('practical:export-reminders-refreshed', {
       detail: Array.from(received, ([id, row]) => ({ id, status: row.status, progress: row.progress })),
     }));
@@ -112,15 +126,27 @@ function readModal() {
     || Boolean(document.body.querySelector(':scope > .operation-mask'));
 }
 
+watch(items, (rows, _, onCleanup) => {
+  const firstExpiry = rows.reduce((first, row) => Math.min(first, row.expiresAt), Infinity);
+  if (!Number.isFinite(firstExpiry)) return;
+  const expiryTimer = window.setTimeout(() => {
+    const now = Date.now();
+    items.value = rows.filter(row => row.expiresAt > now);
+  }, Math.max(0, firstExpiry - Date.now()));
+  onCleanup(() => window.clearTimeout(expiryTimer));
+});
+
 watch([() => props.scopeKey, active], ([scope, enabled], [previousScope]) => {
   if (scope !== previousScope) {
     items.value = [];
     priorityId = 0;
+    restoreHidden();
   }
   if (enabled) refresh();
   else cancelRefresh();
-}, { flush: 'sync' });
+}, { immediate: true, flush: 'sync' });
 onMounted(() => {
+  window.addEventListener('storage', restoreHidden);
   window.addEventListener('practical:export-task-created', created);
   window.addEventListener('practical:export-task-changed', refresh);
   window.addEventListener('focus', focusChanged);
@@ -132,6 +158,7 @@ onMounted(() => {
   visibilityChanged();
 });
 onBeforeUnmount(() => {
+  window.removeEventListener('storage', restoreHidden);
   window.removeEventListener('practical:export-task-created', created);
   window.removeEventListener('practical:export-task-changed', refresh);
   window.removeEventListener('focus', focusChanged);

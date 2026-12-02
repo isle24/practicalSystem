@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { Copy, RefreshCw, Save } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import ListPagination from './ListPagination.vue';
 import { request } from '../api/client';
 
@@ -202,7 +203,9 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
                 <template v-else>
                   <span>{{ row.verified_at }}</span><br>
                   <span v-if="!row.can_approve">{{ row.blocked_reason }}</span>
-                  <el-button v-else link type="primary" :loading="state.approvingId === row.id" :disabled="pending || Boolean(state.approvingId)" @click="reviewConflict(row)">确认迁移</el-button>
+                  <RowActionMenu v-else :aria-label="`${row.user_name || '本校人员'}的操作`">
+                    <el-button link type="primary" :loading="state.approvingId === row.id" :disabled="pending || Boolean(state.approvingId)" @click="reviewConflict(row)">确认迁移</el-button>
+                  </RowActionMenu>
                 </template>
               </template>
             </el-table-column>

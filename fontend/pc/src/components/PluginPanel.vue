@@ -11,18 +11,25 @@
     </header>
     <el-alert v-if="error" type="warning" :closable="false" show-icon :title="error" />
     <div class="plugin-grid" v-loading="loading">
-      <article v-for="item in items" :key="item.id" class="plugin-card">
-        <AppIcon menu-key="pluginCenter" :icon-url="item.icon_url" :backend-url="backendUrl" :size="52" />
-        <div class="plugin-card-body">
-          <header><strong>{{ item.name }}</strong><small>v{{ item.version || '1.0.0' }}</small></header>
-          <el-tag v-if="item.status === 'disabled'" type="info" size="small">已停用</el-tag>
-          <p>{{ item.description || '暂无说明' }}</p>
-          <small class="plugin-permission">{{ item.permission_description || '由学校管理员配置入口权限。' }}</small>
-          <el-button type="primary" :icon="ExternalLink" :disabled="item.status === 'disabled'" @click="open(item)">打开</el-button>
-          <el-button v-if="canManage" link type="primary" @click="edit(item)">编辑</el-button>
-          <el-button v-if="canManage" link type="danger" @click="remove(item)">删除</el-button>
-        </div>
-      </article>
+      <BusinessCardList :resource="canManage ? 'plugin.item' : ''" :rows="items" @deleted="load()">
+        <article v-for="item in items" :key="item.id" class="plugin-card">
+          <AppIcon menu-key="pluginCenter" :icon-url="item.icon_url" :backend-url="backendUrl" :size="52" />
+          <div class="plugin-card-body">
+            <header><strong>{{ item.name }}</strong><small>v{{ item.version || '1.0.0' }}</small></header>
+            <el-tag v-if="item.status === 'disabled'" type="info" size="small">已停用</el-tag>
+            <p>{{ item.description || '暂无说明' }}</p>
+            <small class="plugin-permission">{{ item.permission_description || '由学校管理员配置入口权限。' }}</small>
+          </div>
+          <footer class="plugin-card-actions">
+            <BusinessRecordCheck :row="item" />
+            <RowActionMenu :aria-label="`${item.name}的操作`">
+              <el-button type="primary" :icon="ExternalLink" :disabled="item.status === 'disabled'" @click="open(item)">打开</el-button>
+              <el-button v-if="canManage" link type="primary" @click="edit(item)">编辑</el-button>
+              <el-button v-if="canManage" link type="danger" @click="remove(item)">删除</el-button>
+            </RowActionMenu>
+          </footer>
+        </article>
+      </BusinessCardList>
       <el-empty v-if="!loading && !items.length" description="暂无可用插件" />
     </div>
     <ListPagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="prev, pager, next" @current-change="load" />
@@ -47,7 +54,10 @@
 </template>
 
 <script setup>
+import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
+import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import AppIcon from '../../../shared/components/AppIcon.vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
@@ -136,13 +146,29 @@ onMounted(load);
 .plugin-toolbar h2{margin:0;font-size:20px}
 .plugin-toolbar p{margin:5px 0 0;color:var(--muted);font-size:13px}
 .plugin-search{display:flex;gap:8px;min-width:300px}
-.plugin-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;align-content:start}
-.plugin-card{display:flex;gap:14px;padding:17px;border:1px solid var(--line);border-radius:8px;background:var(--surface);min-width:0}
-.plugin-card-body{display:grid;gap:8px;min-width:0;flex:1}
-.plugin-card-body header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  align-content: start;
+  gap: 16px;
+}
+.plugin-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.plugin-card-body { display: grid; gap: 8px; min-width: 0; }
+.plugin-card-body header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; overflow-wrap: anywhere; }
+.plugin-card-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.plugin-card-actions > .business-record-check { margin-inline-end: auto; }
 .plugin-card-body header small,.plugin-permission{color:var(--muted);font-size:11px}
 .plugin-card-body p{margin:0;color:var(--muted);font-size:13px;line-height:1.55}
-.plugin-card-body .el-button{justify-self:start}
 .plugin-permission{line-height:1.45}
 .plugin-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;padding:20px;min-width:0}
 .plugin-form label{display:grid;gap:6px;color:var(--muted);font-size:13px;min-width:0}

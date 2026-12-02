@@ -1,16 +1,30 @@
 <template>
-  <section class="wechat-login" :aria-label="direct ? '企业微信免密登录' : '企业微信扫码登录'">
+  <section class="wechat-login" :class="{ compact }" :aria-label="loginTitle">
     <h2 v-if="scan?.state === 'ready'">企业微信身份已确认</h2>
-    <h2 v-else-if="direct">企业微信免密登录</h2>
-    <h2 v-else>请使用 <span>企业微信</span> 扫码登录</h2>
-    <div v-if="!direct && scan?.state !== 'ready'" class="scan-code-card" :aria-busy="busy">
-      <QRCode v-if="scan && ['pending', 'scanned'].includes(scan.state)" :value="scan.scan_url" :size="280" label="企业微信扫码登录二维码" />
-      <div v-else class="scan-placeholder"><span>{{ busy ? '正在生成二维码…' : '二维码暂不可用' }}</span><button v-if="!busy" type="button" @click="create">重新获取</button></div>
-    </div>
-    <p v-if="scan && ['pending', 'scanned', 'ready'].includes(scan.state)" class="countdown">{{ direct || scan.state === 'ready' ? '确认登录' : '二维码' }}剩余 {{ seconds }} 秒</p>
+    <h2 v-else-if="!compact">{{ loginTitle }}</h2>
+    <WechatLoginPanel v-if="!direct && waiting" :key="scan.session_id" :panel-url="scan.panel_url"
+      :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 220 : 280">
+      <template v-if="compact" #tools="{ open, opening, alternate }">
+        <details class="login-help" @keydown.esc.prevent="closeHelp">
+          <summary aria-label="企业微信登录帮助" title="登录帮助"><span aria-hidden="true">?</span></summary>
+          <div class="help-content">
+            <strong>登录帮助</strong>
+            <p>可使用已登录的电脑企业微信确认，或用手机企业微信扫码。首次绑定请先用账号密码登录，在个人设置中绑定企业微信。</p>
+            <p class="countdown">本次登录剩余 {{ seconds }} 秒</p>
+            <div class="help-actions" @click="closeHelp">
+              <button v-if="alternate" type="button" @click="alternate">使用备用二维码</button>
+              <button v-if="open" type="button" :disabled="opening" @click="open">在系统浏览器中登录</button>
+              <button type="button" :disabled="busy" @click="create">刷新二维码</button>
+              <button type="button" :disabled="busy" @click="cancel">取消登录</button>
+            </div>
+          </div>
+        </details>
+      </template>
+    </WechatLoginPanel>
+    <p v-if="!direct && busy && !scan" role="status">正在获取企业微信登录二维码…</p>
+    <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
-    <p v-if="!direct && scan?.state === 'pending'" class="scan-guidance">请在企业微信中完成授权，绑定多个账号时需选择登录账号。</p>
-    <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">已扫码，请在企业微信中完成授权。</p>
+    <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">请在企业微信中完成确认。</p>
     <p v-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
     <fieldset v-if="scan?.state === 'ready' && accounts.length > 1">
       <legend><FormFieldLabel :required="true" help="选择当前学校中本人已绑定的账号">请选择登录账号</FormFieldLabel></legend>
@@ -21,11 +35,10 @@
       <button type="button" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
     <p v-if="message" class="message" role="status">{{ message }}</p>
-    <p class="scan-binding-hint">仅支持已绑定账号。未绑定请先用账号密码登录，
-      再在个人设置中绑定企业微信。</p>
-    <div class="actions">
-      <button type="button" :disabled="busy" @click="create">{{ direct ? '重新授权' : busy && !scan ? '正在生成二维码' : scan ? '刷新二维码' : '生成登录二维码' }}</button>
-      <button v-if="scan && ['pending', 'scanned', 'ready'].includes(scan.state)" type="button" :disabled="busy" @click="cancel">{{ direct ? '取消登录' : '取消扫码' }}</button>
+    <p v-if="!compact" class="scan-binding-hint">首次绑定请使用账号密码登录，在个人设置中绑定企业微信。</p>
+    <div v-if="!compact || (!waiting && !busy)" class="actions">
+      <button v-if="scan?.state !== 'ready'" type="button" :disabled="busy" @click="create()">{{ direct ? '重新授权' : waiting ? '刷新二维码' : '重新获取' }}</button>
+      <button v-if="waiting || scan?.state === 'ready'" type="button" :disabled="busy" @click="cancel">取消登录</button>
     </div>
   </section>
 </template>
@@ -33,12 +46,16 @@
 <script setup>
 import FormFieldLabel from './FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import QRCode from './QRCode.vue';
+import WechatLoginPanel from './WechatLoginPanel.vue';
 import { readWechatH5Login, rememberWechatH5Login } from '../wechatH5Login';
 
-const props = defineProps({ request: { type: Function, required: true }, publicOrigin: { type: [String, Function], default: '' }, client: { type: String, default: 'WEB' }, direct: Boolean });
+const props = defineProps({ request: { type: Function, required: true }, publicOrigin: { type: [String, Function], default: '' }, client: { type: String, default: 'WEB' }, direct: Boolean, compact: Boolean });
 const emit = defineEmits(['logged-in']);
+const desktop = window.__PRACTICAL_DESKTOP__;
+const openPanelInBrowser = typeof desktop?.openExternal === 'function' ? url => desktop.openExternal(url, 'browser') : undefined;
+const loginTitle = computed(() => props.direct ? '企业微信免密登录' : props.client === 'WEB' ? '企业微信登录' : '企业微信扫码登录');
 const scan = ref(null);
+const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
 const accounts = ref([]);
 const selectedAccount = ref(null);
 const busy = ref(false);
@@ -52,6 +69,12 @@ let disposed = false;
 let leavingForAuthorization = false;
 let pendingController = null;
 let consumeController = null;
+
+function closeHelp(event) {
+  const details = event.currentTarget.closest('details');
+  details.open = false;
+  details.querySelector('summary').focus();
+}
 
 function schoolOrigin() {
   const value = typeof props.publicOrigin === 'function' ? props.publicOrigin() : props.publicOrigin;
@@ -85,7 +108,7 @@ async function cancel() {
   accounts.value = [];
   selectedAccount.value = null;
   busy.value = false;
-  message.value = directMessage('已取消扫码登录。', '已取消企业微信免密登录。');
+  message.value = '已取消企业微信登录。';
   if (props.direct) rememberWechatH5Login();
   if (current && ['pending', 'scanned', 'ready'].includes(current.state)) await cancelSession(current.session_id, current.requester);
 }
@@ -108,6 +131,7 @@ async function create() {
     const origin = schoolOrigin();
     if (new URL(origin).protocol !== 'https:') throw new Error('企业微信登录需要学校 HTTPS 地址，请检查学校连接。');
     const input = { client: props.client };
+    if (!props.direct && props.client === 'WEB') input.web_panel = true;
     if (props.direct) {
       if (!rememberWechatH5Login()) throw new Error('请允许此页面保存本次授权状态，或使用账号密码登录。');
       input.h5_return = window.location.pathname + window.location.search + window.location.hash;
@@ -130,7 +154,7 @@ async function create() {
   } catch (error) {
     leavingForAuthorization = false;
     if (createdId) await cancelSession(createdId, requester);
-    if (!disposed && version === generation) message.value = error.message || directMessage('二维码生成失败，请重试。', '未能发起企业微信授权，请重试。');
+    if (!disposed && version === generation) message.value = error.message || '未能发起企业微信登录，请重试。';
   } finally {
     if (!disposed && version === generation) busy.value = false;
   }
@@ -166,7 +190,7 @@ async function poll(version) {
     }
     if (['expired', 'cancelled', 'unbound', 'failed', 'consumed'].includes(result.state)) {
       if (props.direct) rememberWechatH5Login();
-      if (!message.value) message.value = props.direct ? '本次企业微信授权已结束，可重新授权或使用其他方式登录。' : result.state === 'expired' ? '二维码已过期，请重新获取。' : '扫码登录已结束，请重新获取二维码。';
+      if (!message.value) message.value = result.state === 'expired' ? '本次企业微信登录已过期，请重新发起。' : '本次企业微信登录已结束。';
       return;
     }
   } catch (error) {
@@ -185,7 +209,7 @@ function expire() {
   scan.value.state = 'expired';
   accounts.value = [];
   selectedAccount.value = null;
-  message.value = directMessage('二维码已过期，请重新获取。', '企业微信授权已过期，请重新授权。');
+  message.value = '本次企业微信登录已过期，请重新发起。';
   if (props.direct) rememberWechatH5Login();
   generation++;
   stop();
@@ -218,7 +242,7 @@ async function login() {
       if (props.direct) rememberWechatH5Login();
       accounts.value = [];
       selectedAccount.value = null;
-      message.value = error.message || directMessage('登录失败，请重新扫码。', '登录失败，请重新授权。');
+      message.value = error.message || '登录失败，请重新发起企业微信登录。';
       cancelSession(current.session_id, requester);
     }
   } finally {
@@ -227,7 +251,6 @@ async function login() {
   }
 }
 
-function directMessage(scanText, directText) { return props.direct ? directText : scanText; }
 function onPageHide() {
   if (props.direct) stop();
   else cancel();
@@ -263,9 +286,6 @@ defineExpose({ cancel });
 <style scoped>
 .wechat-login { color: var(--theme-text, inherit); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 h2 { margin: 10px 0 22px; font-size: 20px; font-weight: 600; line-height: 1.6; }
-h2 span { color: var(--theme-accent, #2563eb); }
-.scan-code-card { width: min(304px, 100%); aspect-ratio: 1; display: grid; place-items: center; border: 1px solid #d8dee8; border-radius: 16px; background: #fff; padding: 10px; box-shadow: 0 4px 20px rgba(30, 50, 80, .04); }
-.scan-placeholder { display: grid; gap: 18px; justify-items: center; color: #64748b; font-size: 14px; }
 .scan-binding-hint { color: var(--muted, #64748b); font-size: 12px; max-width: 320px; }
 .wechat-login p { margin: 12px 0; line-height: 1.6; }
 .countdown { font-size: 12px; color: var(--muted, #64748b); }
@@ -275,8 +295,20 @@ fieldset { width: 100%; box-sizing: border-box; margin: 12px 0; padding: 12px; b
 .wechat-login .account-option { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
 .wechat-login .account-option input { width: 16px; height: 16px; padding: 0; flex-shrink: 0; }
 .account-option small { display: block; margin-top: 4px; opacity: .8; }
-.actions { display: flex; gap: 10px; justify-content: center; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 button { padding: 10px 16px; border: 1px solid var(--theme-border, #cbd5e1); border-radius: 8px; background: var(--theme-panel, #f8fafc); color: inherit; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 fieldset button { width: 100%; margin-top: 10px; background: var(--theme-accent, #2563eb); color: var(--primary-contrast, #fff); border-color: transparent; }
+.wechat-login.compact { position: relative; gap: 5px; width: 100%; }
+.compact h2 { margin: 0; font-size: 16px; }
+.compact p { margin: 2px 0; font-size: 13px; }
+.login-help > summary { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--theme-text, #334155); cursor: pointer; list-style: none; }
+.login-help > summary::-webkit-details-marker { display: none; }
+.login-help > summary > span { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font: 600 12px/1 system-ui, sans-serif; }
+.login-help[open] > summary, .login-help > summary:hover { background: var(--theme-border, #dce5ed); }
+.help-content { position: absolute; z-index: 2; inset-inline: 0; bottom: 34px; margin-inline: auto; width: min(100%, 282px); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--theme-border, #dce5ed); border-radius: 10px; background: var(--theme-panel, #fff); color: var(--theme-text, #253443); box-shadow: 0 4px 18px #0002; text-align: left; }
+.help-content strong { font-size: 14px; }
+.help-content p { margin: 6px 0; line-height: 1.5; }
+.help-actions { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.help-actions button { min-height: 28px; padding: 2px 0; border: 0; background: none; color: var(--theme-accent, #2563eb); font: inherit; font-size: 12px; }
 </style>

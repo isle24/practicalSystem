@@ -96,7 +96,7 @@ watch(() => props.sessionKey, key => {
       <el-table-column label="创建时间" min-width="180"><template #default="{ row }">{{ cliTime(row.created_at) }}</template></el-table-column>
       <el-table-column label="最近使用" min-width="180"><template #default="{ row }">{{ cliTime(row.last_seen_at) }}</template></el-table-column>
       <el-table-column label="到期时间" min-width="180"><template #default="{ row }">{{ cliTime(row.expires_at) }}</template></el-table-column>
-      <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button link type="danger" :disabled="!active(row) || Boolean(revoking) || !sessionKey" :loading="revoking === row.session_id" @click="revoke(row)">撤销</el-button></template></el-table-column>
+      <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="danger" :disabled="!active(row) || Boolean(revoking) || !sessionKey" :loading="revoking === row.session_id" @click="revoke(row)">撤销</el-button></template></el-table-column>
     </el-table>
     <el-pagination v-if="pagination.total > pagination.page_size" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" layout="total, prev, pager, next" :disabled="loading || Boolean(revoking)" @current-change="load" />
   </section>

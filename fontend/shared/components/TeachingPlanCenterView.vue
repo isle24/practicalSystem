@@ -1,6 +1,9 @@
 <script setup>
+import BusinessCardList from './BusinessCardList.vue';
+import BusinessRecordCheck from './BusinessRecordCheck.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
+import RowActionMenu from './RowActionMenu.vue';
 import { teachingPlanFieldLabel, teachingPlanProgress, teachingPlanStage, teachingPlanValue, useTeachingPlanCenter } from '../useTeachingPlanCenter';
 
 const props = defineProps({ request: { type: Function, required: true }, canImport: Boolean, canAssign: Boolean, canChange: Boolean, mobile: Boolean, workspaceComponent: { type: Object, default: null }, sessionKey: { type: String, default: '' } });
@@ -125,6 +128,7 @@ const presentation = computed(() => ({
       <p v-if="state.loading" role="status">正在读取原始计划…</p>
       <div v-else-if="!state.rows.length" class="center-empty">当前筛选条件下没有原始计划。学校管理员可在“上传与批次”导入并确认教学计划。</div>
       <div v-else class="center-records">
+        <BusinessCardList resource="teachingPlan.source" :rows="state.rows" @deleted="load(1)">
         <article v-for="row in state.rows" :key="row.id" class="center-record">
           <div class="record-title"><strong>{{ sourceName(row) }}</strong><span>{{ row.source?.course_code || row.raw_data?.['课程代码'] || '无课程代码' }}</span></div>
           <div class="record-facts"><span>{{ sourceScope(row) }}</span><span>归属：{{ row.owner_dep_name || '未确定' }}</span><span>{{ typeLabel(row.classification) }} · {{ teachingPlanProgress(row) }}</span></div>
@@ -133,8 +137,14 @@ const presentation = computed(() => ({
           <p v-if="row.source_status && row.source_status !== 'active'" class="center-error">来源已{{ row.source_status === 'missing' ? '在最新批次缺失' : '停用' }}，不能继续首次导入。</p>
           <p v-if="row.stage === 'conflict'" class="center-error">来源已有旧业务绑定，请学校管理员先核对。</p>
           <p v-if="row.pending_change">来源存在变更，需查看差异并经目标计划审核。</p>
-          <button type="button" :disabled="state.busy" @click="openDetail(row)">查看原始数据与处理</button>
+          <div class="record-actions">
+            <BusinessRecordCheck :row="row" :label="sourceName(row)" />
+            <RowActionMenu :aria-label="`${sourceName(row)}的操作`">
+              <button type="button" :disabled="state.busy" @click="openDetail(row)">查看原始数据与处理</button>
+            </RowActionMenu>
+          </div>
         </article>
+        </BusinessCardList>
       </div>
       <nav class="center-pagination" aria-label="原始计划分页"><span>共 {{ state.pagination.total }} 条</span><button type="button" :disabled="state.loading || state.pagination.page <= 1" @click="load(state.pagination.page - 1)">上一页</button><span>{{ state.pagination.page }}</span><button type="button" :disabled="state.loading || state.pagination.page * state.pagination.page_size >= state.pagination.total" @click="load(state.pagination.page + 1)">下一页</button></nav>
     </slot>
@@ -153,7 +163,19 @@ const presentation = computed(() => ({
       </form>
       <h2>导入批次</h2>
       <p v-if="state.loading">正在读取批次…</p><p v-else-if="!state.batches.length" class="center-empty">尚无教学计划导入批次。</p>
-      <div class="center-records"><article v-for="item in state.batches" :key="item.id" class="center-record"><strong>{{ item.original_name || item.file_name || `批次 ${item.id}` }}</strong><span>{{ item.academic_year }} / {{ item.semester }} · {{ batchLabel(item.status) }}</span><span>{{ item.created_at }}</span><button type="button" :disabled="state.busy" @click="openBatch(item)">查看校验与预览</button></article></div>
+      <div class="center-records">
+        <BusinessCardList resource="teachingPlan.batch" :rows="state.batches" @deleted="loadBatches(1)">
+        <article v-for="item in state.batches" :key="item.id" class="center-record">
+          <strong>{{ item.original_name || item.file_name || `批次 ${item.id}` }}</strong>
+          <span>{{ item.academic_year }} / {{ item.semester }} · {{ batchLabel(item.status) }}</span>
+          <span>{{ item.created_at }}</span>
+          <div class="record-actions">
+            <BusinessRecordCheck :row="item" :label="item.original_name || item.file_name || `批次 ${item.id}`" />
+            <RowActionMenu :aria-label="`批次 ${item.id} 的操作`"><button type="button" :disabled="state.busy" @click="openBatch(item)">查看校验与预览</button></RowActionMenu>
+          </div>
+        </article>
+        </BusinessCardList>
+      </div>
       <nav class="center-pagination" aria-label="导入批次分页"><span>共 {{ state.batchPagination.total }} 批</span><button type="button" :disabled="state.loading || state.batchPagination.page <= 1" @click="loadBatches(state.batchPagination.page - 1)">上一页</button><span>{{ state.batchPagination.page }}</span><button type="button" :disabled="state.loading || state.batchPagination.page * state.batchPagination.page_size >= state.batchPagination.total" @click="loadBatches(state.batchPagination.page + 1)">下一页</button></nav>
     </slot>
 
@@ -248,7 +270,9 @@ input, select, textarea { width: 100%; min-width: 0; padding: 7px 9px; box-sizin
 label { display: grid; align-content: start; gap: 6px; min-width: 0; } .center-tabs, .center-actions, .center-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .center-tabs button[aria-pressed=true] { color: var(--primary, var(--app-primary, #2563eb)); background: var(--surface-2, var(--app-surface-muted, #f5f7fa)); }
 .center-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); align-items: end; gap: 10px; margin: 16px 0; }
-.center-records { display: grid; } .center-record { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line, var(--app-line, #dce2e9)); } .center-record > button { justify-self: start; }
+.center-records { display: grid; } .center-record { display: grid; gap: 6px; padding: 14px 0; border-bottom: 1px solid var(--line, var(--app-line, #dce2e9)); }
+.record-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.record-actions .business-record-check { margin-inline-end: auto; }
 .record-title, .record-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; } .record-title span { color: var(--muted, var(--app-text-secondary, #627083)); } .center-record p { margin: 0; }
 .center-pagination { justify-content: flex-end; } .center-pagination > span:first-child { margin-right: auto; } .center-empty { padding: 28px 12px; background: var(--surface-2, var(--app-surface-muted, #f5f7fa)); }
 .center-workspace { margin-top: 20px; padding-top: 20px; border-top: 2px solid var(--line, var(--app-line, #dce2e9)); } .center-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; } .wide { grid-column: 1 / -1; }

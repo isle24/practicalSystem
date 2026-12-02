@@ -1,5 +1,5 @@
 <template>
-  <el-table width-storage-key="internship-archive-material-list:materials" :data="materials" border stripe class="archive-material-table" empty-text="暂无材料">
+  <el-table width-storage-key="internship-archive-material-list:materials" :data="materials" :delete-resource="canManage ? 'internship.archiveMaterial' : ''" @records-deleted="$emit('changed')" border stripe class="archive-material-table" empty-text="暂无材料">
     <el-table-column type="index" label="序号" width="66" align="center" />
     <el-table-column prop="label" label="材料" min-width="180" />
     <el-table-column label="业务来源" min-width="150">
@@ -34,64 +34,62 @@
         <span v-else class="archive-empty-file">尚未生成或上传</span>
       </template>
     </el-table-column>
-    <el-table-column label="操作" width="520" fixed="right" align="right">
+    <el-table-column row-actions label="操作">
       <template #default="{ row }">
-        <div class="archive-row-actions">
-          <el-button
-            v-if="row.material_type === 'graduation_appraisal' && (row.source_id || canEditAppraisal || canApprove)"
-            :icon="ClipboardPen"
-            size="small"
-            type="primary"
-            plain
-            @click="$emit('appraisal', row)"
-          >
-            鉴定详情
-          </el-button>
-          <el-button
-            v-if="templates[row.material_type]"
-            :icon="Download"
-            size="small"
-            @click="$emit('open-template', row)"
-          >
-            模板
-          </el-button>
-          <el-button
-            v-if="canManage && canGenerate(row)"
-            :icon="FileCog"
-            size="small"
-            :loading="loadingKey === actionKey('generate', row)"
-            @click="$emit('generate', row)"
-          >
-            生成
-          </el-button>
-          <el-button
-            v-if="canManage"
-            :icon="Upload"
-            size="small"
-            :loading="loadingKey === actionKey('upload', row)"
-            @click="$emit('upload', row)"
-          >
-            上传定稿
-          </el-button>
-          <el-button
-            v-if="row.material"
-            :icon="History"
-            size="small"
-            @click="$emit('history', row)"
-          >
-            历史
-          </el-button>
-          <el-button
-            v-if="canManage && canArchive(row)"
-            :icon="Archive"
-            size="small"
-            type="primary"
-            :loading="loadingKey === actionKey('archive', row)"
-            @click="$emit('archive', row)"
-          >
-            归档
-          </el-button>
-        </div>
+        <el-button
+          v-if="row.material_type === 'graduation_appraisal' && (row.source_id || canEditAppraisal || canApprove)"
+          :icon="ClipboardPen"
+          size="small"
+          type="primary"
+          plain
+          @click="$emit('appraisal', row)"
+        >
+          鉴定详情
+        </el-button>
+        <el-button
+          v-if="templates[row.material_type]"
+          :icon="Download"
+          size="small"
+          @click="$emit('open-template', row)"
+        >
+          模板
+        </el-button>
+        <el-button
+          v-if="canManage && canGenerate(row)"
+          :icon="FileCog"
+          size="small"
+          :loading="loadingKey === actionKey('generate', row)"
+          @click="$emit('generate', row)"
+        >
+          生成
+        </el-button>
+        <el-button
+          v-if="canManage"
+          :icon="Upload"
+          size="small"
+          :loading="loadingKey === actionKey('upload', row)"
+          @click="$emit('upload', row)"
+        >
+          上传定稿
+        </el-button>
+        <el-button
+          v-if="row.history_id || row.material"
+          :icon="History"
+          size="small"
+          @click="$emit('history', row)"
+        >
+          历史
+        </el-button>
+        <el-button
+          v-if="canManage && canArchive(row)"
+          :icon="Archive"
+          size="small"
+          type="primary"
+          :loading="loadingKey === actionKey('archive', row)"
+          @click="$emit('archive', row)"
+        >
+          归档
+        </el-button>
       </template>
     </el-table-column>
   </el-table>
@@ -109,7 +107,7 @@ defineProps({
   loadingKey: { type: String, default: '' },
 });
 
-defineEmits(['appraisal', 'archive', 'generate', 'history', 'open-file', 'open-template', 'upload']);
+defineEmits(['appraisal', 'archive', 'changed', 'generate', 'history', 'open-file', 'open-template', 'upload']);
 
 function targetKey(row) {
   return [row.material_type, row.plan_id || 0, row.arrangement_id || 0, row.student_id || 0, row.class_id || 0].join(':');
@@ -181,10 +179,4 @@ function canArchive(row) {
   font-size: 12px;
 }
 
-.archive-row-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-  white-space: nowrap;
-}
 </style>

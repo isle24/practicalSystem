@@ -51,7 +51,7 @@
           <el-table-column label="状态" width="90">
             <template #default="{ row }"><el-tag :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag></template>
           </el-table-column>
-          <el-table-column label="操作" width="210" fixed="right">
+          <el-table-column row-actions label="操作">
             <template #default="{ row }">
               <el-button size="small" type="primary" plain @click="emit('implementation', row)">实习实施</el-button>
               <el-button v-if="canManage" size="small" link type="primary" @click="emit('edit-task', row)">变更</el-button>

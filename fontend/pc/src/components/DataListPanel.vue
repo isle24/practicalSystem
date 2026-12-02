@@ -53,6 +53,7 @@
         </div>
       </div>
       <div class="data-list-actions">
+        <BusinessDeleteButton v-if="canDelete" :resource="deleteResource" :rows="selectedPageRecords" @deleted="afterDelete" />
         <div v-if="$slots.toolbar" class="data-list-toolbar-actions">
           <slot name="toolbar" />
         </div>
@@ -90,8 +91,8 @@
       </div>
     </div>
 
-    <el-table :width-storage-key="storageKey" :data="rows" row-key="id" height="100%" size="small" stripe v-loading="loading" @selection-change="selection => emit('selection-change', selection)">
-      <el-table-column v-if="selectable" type="selection" width="46" fixed="left" :reserve-selection="reserveSelection" />
+    <el-table ref="recordsTable" :width-storage-key="storageKey" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged">
+      <el-table-column v-if="selectable || canDelete" :selectable="row => selectable || Boolean(businessRecordId(deleteResource, row))" type="selection" width="44" align="center" fixed="left" :reserve-selection="selectable && reserveSelection" />
       <el-table-column type="index" label="序号" width="66" fixed="left" align="center" :index="index => tableSequence(index, pagination)" />
       <el-table-column
         v-for="column in visibleColumns"
@@ -113,12 +114,15 @@
           </slot>
         </template>
       </el-table-column>
-      <el-table-column v-if="actions.length || $slots.actions" label="操作" width="96" fixed="right" align="center">
+      <el-table-column v-if="typeof actions === 'function' || actions.length || $slots.actions" label="操作" width="96" fixed="right" align="center">
         <template #default="{ row }">
-          <button type="button" class="table-operation-trigger" @click.stop="openActionDrawer(row, $event)">
-            <Ellipsis :size="16" />
-            <span>操作</span>
-          </button>
+          <RowActionMenu
+            :items="typeof actions === 'function' ? actions(row) : actions"
+            :row="row"
+            @select="action => handleAction(action, row)"
+          >
+            <template v-if="$slots.actions" #default><slot name="actions" :row="row" /></template>
+          </RowActionMenu>
         </template>
       </el-table-column>
     </el-table>
@@ -135,53 +139,23 @@
       />
     </div>
 
-    <Teleport to="body">
-      <Transition name="data-list-drawer">
-        <div v-if="actionDrawerOpen" class="data-list-action-layer" @pointerdown.self="closeActionDrawer">
-          <aside ref="actionDrawerRef" tabindex="-1" class="data-list-action-drawer" role="dialog" aria-modal="true" aria-label="记录操作">
-            <header>
-              <div>
-                <span>当前记录</span>
-                <strong>{{ actionRowTitle }}</strong>
-              </div>
-              <button type="button" title="关闭" aria-label="关闭" @click="closeActionDrawer">
-                <X :size="18" />
-              </button>
-            </header>
-            <div class="data-list-action-content" @click="handleDrawerContentClick">
-              <template v-if="actions.length">
-                <button
-                  v-for="action in actions"
-                  :key="action.key"
-                  type="button"
-                  class="data-list-drawer-action"
-                  :class="action.theme"
-                  :disabled="isActionDisabled(action, actionRow)"
-                  @click="handleAction($event, action, actionRow)"
-                >
-                  <span>{{ action.label }}</span>
-                  <ChevronRight :size="16" />
-                </button>
-              </template>
-              <slot v-else name="actions" :row="actionRow" />
-            </div>
-          </aside>
-        </div>
-      </Transition>
-    </Teleport>
   </section>
 </template>
 
 <script setup>
+import BusinessDeleteButton from '../../../shared/components/BusinessDeleteButton.vue';
+import { businessRecordId, useBusinessRecords } from '../../../shared/businessRecords';
 import { activeFilterCount, desktopTopInset } from '../composables/viewportArea';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElSelectV2 } from 'element-plus';
-import { ChevronDown, ChevronRight, ChevronUp, Columns3, Ellipsis, Search, X } from '@lucide/vue';
+import { ChevronDown, ChevronUp, Columns3, Search } from '@lucide/vue';
+import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { tableSequence } from '../utils/table';
 
 const props = defineProps({
+  deleteResource: { type: String, default: '' },
   actions: {
-    type: Array,
+    type: [Array, Function],
     default: () => [],
   },
   actionHandler: {
@@ -228,6 +202,27 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'search', 'selection-change']);
+const { enabled: canDelete, session: deleteSession } = useBusinessRecords(computed(() => props.deleteResource));
+const recordsTable = ref(null);
+const selectedRecords = ref([]);
+const selectedPageRecords = computed(() => {
+  const selectedIds = new Set(selectedRecords.value.map(row => businessRecordId(props.deleteResource, row)));
+  return props.rows.filter(row => selectedIds.has(businessRecordId(props.deleteResource, row)));
+});
+function rowIdentity(row) {
+  if (!canDelete.value) return row.id;
+  return businessRecordId(props.deleteResource, row) || row.id || (row.pair_id ? 'pair-' + row.pair_id : [row.plan_id, row.student_id].join('-'));
+}
+function selectionChanged(rows) {
+  selectedRecords.value = rows;
+  emit('selection-change', rows);
+}
+function afterDelete() {
+  recordsTable.value?.clearSelection();
+  selectionChanged([]);
+  emit('search');
+}
+watch(() => [props.deleteResource, deleteSession?.key.value], () => { recordsTable.value?.clearSelection(); selectedRecords.value = []; });
 const localFilterValues = reactive({});
 const filtersRef = ref(null);
 const columnMenuRef = ref(null);
@@ -241,27 +236,12 @@ async function toggleFilters() { filtersVisible.value = !filtersVisible.value; i
 const filtersExpanded = ref(false);
 const filterCollapsible = ref(false);
 const columnMenuOpen = ref(false);
-const actionDrawerOpen = ref(false);
-const actionRow = ref(null);
-const actionDrawerRef = ref(null);
 const columnMenuPosition = reactive({ top: 0, left: 0 });
 const visibleColumnKeys = ref([]);
 let filterResizeObserver = null;
 let lastActionAt = 0;
-let actionTrigger = null;
 const selectableColumns = computed(() => props.columns.filter(column => column.label));
 const visibleColumns = computed(() => props.columns.filter(column => isColumnVisible(column)));
-const actionRowTitle = computed(() => {
-  if (!actionRow.value) {
-    return '-';
-  }
-  const titleKeys = ['title', 'name', 'base_name', 'plan_title', 'course_name', 'student_name', 'teacher_name', 'login_name'];
-  const column = visibleColumns.value.find(item => titleKeys.includes(String(item.prop || item.key)))
-    || visibleColumns.value[1]
-    || visibleColumns.value[0]
-    || props.columns[0];
-  return column ? columnText(column, actionRow.value) : `记录 ${actionRow.value.id || ''}`.trim();
-});
 const columnMenuStyle = computed(() => ({
   top: `${columnMenuPosition.top}px`,
   left: `${columnMenuPosition.left}px`,
@@ -295,7 +275,6 @@ watch(
   [() => props.columns, () => props.storageKey],
   () => {
     loadVisibleColumns();
-    closeActionDrawer();
   },
   { immediate: true, deep: true },
 );
@@ -303,7 +282,6 @@ watch(
 onMounted(() => {
   updateFilterOverflow();
   document.addEventListener('pointerdown', closeColumnMenuOutside);
-  document.addEventListener('keydown', handleDocumentKeydown);
   window.addEventListener('resize', positionColumnMenu);
   window.addEventListener('scroll', positionColumnMenu, true);
   if (typeof ResizeObserver !== 'undefined' && filtersRef.value) {
@@ -315,7 +293,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   filterResizeObserver?.disconnect();
   document.removeEventListener('pointerdown', closeColumnMenuOutside);
-  document.removeEventListener('keydown', handleDocumentKeydown);
   window.removeEventListener('resize', positionColumnMenu);
   window.removeEventListener('scroll', positionColumnMenu, true);
 });
@@ -463,68 +440,17 @@ function columnText(column, row) {
   return value === null || value === undefined || value === '' ? '-' : value;
 }
 
-function isActionDisabled(action, row) {
-  return typeof action.disabled === 'function' ? action.disabled(row) : Boolean(action.disabled);
-}
-
-function handleAction(event, action, row) {
+function handleAction(action, row) {
   const now = Date.now();
   if (now - lastActionAt < 80) {
     return;
   }
   lastActionAt = now;
-  if (isActionDisabled(action, row)) {
-    event.preventDefault();
-    return;
-  }
   if (props.actionHandler) {
-    event.preventDefault();
     props.actionHandler({ action: action.key, row });
-    closeActionDrawer();
     return;
   }
   emit('row-action', { action: action.key, row });
-  closeActionDrawer();
-}
-
-/** 打开当前记录的操作面板 */
-function openActionDrawer(row, event) {
-  actionTrigger = event?.currentTarget || document.activeElement;
-  actionRow.value = row;
-  actionDrawerOpen.value = true;
-  columnMenuOpen.value = false;
-  nextTick(() => actionDrawerRef.value?.focus());
-}
-
-/** 关闭记录操作面板 */
-function closeActionDrawer() {
-  const wasOpen = actionDrawerOpen.value;
-  if (wasOpen && actionDrawerRef.value?.contains(document.activeElement) && actionTrigger?.isConnected) actionTrigger.focus();
-  actionDrawerOpen.value = false;
-  if (wasOpen) nextTick(() => { const active = document.activeElement; if ((!active || active === document.body || !active.isConnected) && actionTrigger?.isConnected) actionTrigger.focus(); });
-}
-
-/** 执行插槽按钮后关闭操作面板 */
-function handleDrawerContentClick(event) {
-  const button = event.target.closest('button, a');
-  if (button && !button.disabled && button.getAttribute('aria-disabled') !== 'true') {
-    closeActionDrawer();
-  }
-}
-
-/** 响应操作面板键盘关闭 */
-function handleDocumentKeydown(event) {
-  if (event.key === 'Tab' && actionDrawerOpen.value && actionDrawerRef.value?.contains(event.target)) {
-    const nodes = [...actionDrawerRef.value.querySelectorAll('button:not(:disabled), a[href], [tabindex="0"]')].filter(node => node.getClientRects().length);
-    const first = nodes[0], last = nodes.at(-1);
-    if (!first) event.preventDefault();
-    else if (event.shiftKey && (document.activeElement === first || document.activeElement === actionDrawerRef.value)) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && (document.activeElement === last || document.activeElement === actionDrawerRef.value)) { event.preventDefault(); first.focus(); }
-  }
-  if (event.key === 'Escape' && actionDrawerOpen.value) {
-    event.stopPropagation();
-    closeActionDrawer();
-  }
 }
 
 </script>

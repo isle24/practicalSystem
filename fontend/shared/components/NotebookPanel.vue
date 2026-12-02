@@ -7,9 +7,14 @@
       <div v-if="error && !mobileDetail" class="note-error" role="alert">{{ error }}<button title="关闭提示" @click="error = ''"><X :size="16" /></button></div>
       <nav><button :class="{ selected: !trash }" @click="setTrash(false)">全部</button><button :class="{ selected: trash }" @click="setTrash(true)">回收站</button><span>{{ pagination.total }} 篇</span></nav>
       <div class="note-rows" :aria-busy="loading">
-        <button v-for="row in items" :key="row.id" class="note-row" :class="{ active: current?.id === row.id }" @click="selectNote(row)">
-          <strong>{{ row.title }}</strong><time>{{ row.updated_at }}</time><p>{{ row.preview || '暂无内容' }}</p>
-        </button>
+        <BusinessCardList :resource="trash ? '' : 'note.item'" :rows="items" @deleted="afterSelectedDelete">
+          <div v-for="row in items" :key="row.id" class="note-entry">
+            <BusinessRecordCheck :row="row" />
+            <button class="note-row" :class="{ active: current?.id === row.id }" @click="selectNote(row)">
+              <strong>{{ row.title }}</strong><time>{{ row.updated_at }}</time><p>{{ row.preview || '暂无内容' }}</p>
+            </button>
+          </div>
+        </BusinessCardList>
         <p v-if="!items.length" class="note-empty">{{ loading ? '正在加载…' : trash ? '回收站为空' : '暂无笔记' }}</p>
       </div>
       <footer><button title="上一页" :disabled="pagination.page <= 1 || loading" @click="load(pagination.page - 1)"><ChevronLeft :size="18" /></button><span class="note-page-summary"><span>{{ pagination.page }} / {{ Math.max(1, Math.ceil(pagination.total / pagination.page_size)) }}</span><span>{{ pagination.page_size }} 条/页</span></span><button title="下一页" :disabled="pagination.page * pagination.page_size >= pagination.total || loading" @click="load(pagination.page + 1)"><ChevronRight :size="18" /></button></footer>
@@ -38,6 +43,8 @@
 </template>
 
 <script setup>
+import BusinessCardList from './BusinessCardList.vue';
+import BusinessRecordCheck from './BusinessRecordCheck.vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import { claimNoteDraft } from '../noteDrafts';
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
@@ -65,6 +72,13 @@ const draftKey = () => localDraft.key;
 let listSequence = 0, disposed = false, autoSaveTimer = null;
 
 /** 获取分页摘要，不让旧请求覆盖新筛选。 */
+async function afterSelectedDelete({ ids }) {
+  if (ids.includes(Number(current.value?.id))) {
+    current.value = null; baseline.value = ''; mobileDetail.value = false;
+    localDraft.clear();
+  }
+  await load(1);
+}
 async function load(page = 1) {
   const sequence = ++listSequence;
   loading.value = true;
@@ -199,6 +213,10 @@ defineExpose({ beforeLeave });
 </script>
 
 <style scoped>
+.note-entry { display: flex; align-items: center; }
+.note-entry .note-row { flex: 1; min-width: 0; }
+.note-entry > .business-record-check { margin-inline-start: 8px; }
+.note-rows :deep(.business-card-actions) { padding: 4px 12px; }
 .note-title-field { display: grid; gap: 2px; flex: 1; min-width: 0; }.note-title-field input { width: 100%; }.note-content-field { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }.note-content-field > :deep(.form-field-label) { padding: 10px 24px 0; }.note-content-field textarea { flex: 1; }.note-meta { flex-wrap: wrap; }
 .note-page-summary{display:grid;gap:3px;text-align:center}
 .note-recovery{margin:6px 14px;padding:10px;background:var(--amber-soft, #fff5cf);border-radius:5px;font-size:12px;color:var(--amber, #715c21)}.note-recovery>div{display:flex;gap:8px;margin-top:5px}

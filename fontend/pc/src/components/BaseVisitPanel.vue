@@ -10,7 +10,7 @@
       :filters="listFilters"
       :filter-values="state.filters"
       :extra-filter-keys="['visit_date']"
-      :rows="state.rows"
+      :rows="state.rows" delete-resource="baseVisit.plan"
       :pagination="state.pagination"
       :loading="state.loading"
       :storage-key="`practical:pc:columns:${sessionKey}:baseVisits`"
