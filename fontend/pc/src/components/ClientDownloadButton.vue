@@ -5,6 +5,7 @@ import ClientPackages from '../../../shared/components/ClientPackages.vue';
 import OperationDialog from './OperationDialog.vue';
 import { backendUrl, request } from '../api/client';
 
+defineOptions({ inheritAttrs: false });
 defineProps({ compact: Boolean, textOnly: Boolean });
 const native = Boolean(window.__PRACTICAL_DESKTOP__);
 const visible = ref(false), loading = ref(false), items = ref([]), error = ref('');
@@ -19,7 +20,7 @@ async function open() {
 
 <template>
   <template v-if="!native">
-    <button type="button" :class="{ 'client-download-entry': !textOnly, compact }" title="下载客户端" aria-label="下载客户端" @click="open"><Download v-if="!textOnly" :size="18" /><span v-if="!compact">下载客户端</span></button>
+    <button v-bind="$attrs" type="button" :class="{ 'client-download-entry': !textOnly, compact }" :title="$attrs['data-tip'] ? undefined : '下载客户端'" aria-label="下载客户端" @click="open"><Download v-if="!textOnly" :size="18" /><span v-if="!compact">下载客户端</span></button>
     <OperationDialog :visible="visible" title="下载客户端" @close="visible = false">
       <section class="client-download-list">
         <p v-if="loading" role="status">正在获取安装包</p>

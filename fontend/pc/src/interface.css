@@ -8,7 +8,7 @@
   --skin-top-edge: 1px solid var(--login-edge);
   --skin-window-radius: 26px;
   --skin-shadow: var(--login-shadow);
-  --skin-blur: blur(28px) saturate(180%);
+  --skin-blur: blur(26px) saturate(180%);
 }
 @media (prefers-reduced-transparency: reduce) {
   .login-shell .login-panel { --login-glass: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }

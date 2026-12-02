@@ -5173,24 +5173,24 @@ img.app-glyph:not(.menu-artwork) {
 .login-shell-native { padding-top: calc(var(--login-gutter) + var(--desktop-top-inset, 0px)); }
 
 .login-panel {
-  --login-glass: rgba(255,255,255,.72);
-  --login-edge: rgba(255,255,255,.65);
-  --login-shadow: 0 24px 48px -12px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.8);
-  --login-secondary: #585860;
-  --login-rule: rgba(0,0,0,.09);
-  --login-button: rgba(255,255,255,.5);
-  --login-hover: rgba(0,0,0,.06);
+  --login-glass: rgba(255,255,255,.74);
+  --login-edge: rgba(255,255,255,.7);
+  --login-shadow: 0 24px 48px -12px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.85);
+  --login-secondary: #57575e;
+  --login-rule: rgba(0,0,0,.06);
+  --login-button: rgba(255,255,255,.65);
+  --login-hover: rgba(0,0,0,.05);
   position: relative;
-  width: min(380px, 100%);
+  width: min(384px, 100%);
   border: 1px solid var(--login-edge);
   border-radius: 26px;
   display: grid;
   gap: 14px;
-  padding: 32px 32px 24px;
+  padding: 28px 28px 20px;
   background: var(--login-glass);
   box-shadow: var(--login-shadow);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
 }
 
 :root[data-theme="dark"] .login-panel {
@@ -5203,7 +5203,7 @@ img.app-glyph:not(.menu-artwork) {
   --login-hover: rgba(255,255,255,.14);
 }
 .login-view-title { margin: 4px 0; font-size: 22px; text-align: center; }
-.login-panel-scan { gap: 24px; }
+.login-panel-scan { gap: 18px; }
 
 .login-brand {
   display: flex;
@@ -5234,8 +5234,8 @@ img.app-glyph:not(.menu-artwork) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding-top: 16px;
+  gap: 6px;
+  padding-top: 14px;
   border-top: 1px solid var(--login-rule);
   color: var(--login-secondary);
 }
@@ -5253,6 +5253,7 @@ img.app-glyph:not(.menu-artwork) {
   background: transparent;
   color: var(--login-secondary);
   cursor: pointer;
+  transition: color .18s ease, background .18s ease;
 }
 
 .login-mode-switch { border: 1px solid var(--login-rule); background: var(--login-button); color: var(--text); }
@@ -5261,12 +5262,15 @@ img.app-glyph:not(.menu-artwork) {
 .login-icon:disabled { opacity: .5; cursor: default; }
 .login-icon[data-tip]::after {
   content: attr(data-tip); position: absolute; z-index: 3; left: 50%; bottom: calc(100% + 8px);
-  transform: translateX(-50%); border-radius: 8px; padding: 5px 10px;
+  --tip-x: -50%;
+  transform: translate(var(--tip-x), 4px); border-radius: 999px; padding: 5px 10px;
   color: #fff; background: rgba(29,29,31,.92); font: 500 12px/18px system-ui, sans-serif;
-  white-space: nowrap; opacity: 0; pointer-events: none;
+  white-space: nowrap; opacity: 0; pointer-events: none; box-shadow: 0 6px 16px #0002;
+  transition: opacity .18s ease, transform .18s ease;
 }
-.login-icon[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; }
-.login-mode-switch[data-tip]::after, .login-help summary[data-tip]::after { right: 0; left: auto; transform: none; }
+.login-icon[data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transform: translate(var(--tip-x), 0); }
+.login-mode-switch[data-tip]::after, .login-help summary[data-tip]::after { right: 0; left: auto; --tip-x: 0%; }
+.login-links > .login-icon:first-child::after { left: 0; --tip-x: 0%; }
 .login-help { margin-inline-start: auto; }
 .login-help summary { list-style: none; }
 .login-help summary::-webkit-details-marker { display: none; }
@@ -5277,11 +5281,14 @@ img.app-glyph:not(.menu-artwork) {
 .login-help-actions { display: flex; gap: 14px; }
 .login-help-actions button { min-height: 28px; padding: 2px 0; border: 0; background: none; color: var(--primary-ink); font: inherit; cursor: pointer; }
 
-@media (max-height: 640px), (max-width: 380px) {
+@media (max-height: 640px) {
   .login-shell { --login-gutter: 8px; }
-  .login-panel { padding: 20px 24px 16px; gap: 10px; }
-  .login-panel-scan { gap: 16px; }
-  .login-links { padding-top: 12px; }
+  .login-panel { padding: 14px 20px 10px; gap: 8px; }
+  .login-links { padding-top: 6px; }
+}
+@media (max-width: 425px) {
+  .login-shell { --login-gutter: 8px; }
+  .login-panel { padding-inline: 14px; }
 }
 
 .login-panel label {

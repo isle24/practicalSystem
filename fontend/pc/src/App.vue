@@ -15,10 +15,9 @@
         <img v-if="loginPageState.school_logo_url" :src="backendUrl(loginPageState.school_logo_url)" alt="">
         <Building2 v-else :size="28" aria-hidden="true" />
         <div class="login-brand-name"><strong>实践管理系统</strong><span>{{ loginSchoolName }}</span></div>
-        <button class="login-icon login-mode-switch" type="button" :disabled="loginEntryBusy"
-          :aria-label="loginMethod === 'wechat' ? '账号密码登录' : '企业微信登录'" :data-tip="loginMethod === 'wechat' ? '账号密码登录' : '企业微信登录'"
-          @click="selectLoginMethod(loginMethod === 'wechat' ? 'password' : 'wechat')">
-          <Monitor v-if="loginMethod === 'wechat'" :size="17" aria-hidden="true" /><QrCode v-else :size="17" aria-hidden="true" />
+        <button v-if="wechatPanel?.canSwitch" class="login-icon login-mode-switch" type="button"
+          :aria-label="wechatViewLabel" :data-tip="wechatViewLabel" @click="wechatPanel.toggleView()">
+          <Monitor v-if="wechatPanel.mobileSelected" :size="17" aria-hidden="true" /><QrCode v-else :size="17" aria-hidden="true" />
         </button>
       </header>
       <h1 v-if="loginMethod === 'password'" class="login-view-title">账号密码登录</h1>
@@ -74,10 +73,11 @@
       <small v-if="registerState.message">{{ registerState.message }}</small>
       <nav class="login-links" aria-label="其他登录选项">
         <button v-if="loginMethod !== 'iam' && iamOptions.available" type="button" class="login-icon" :disabled="loginEntryBusy" :aria-label="iamOptions.display_name" :data-tip="iamOptions.display_name" @click="openIamLogin"><ShieldCheck :size="17" aria-hidden="true" /></button>
-        <button v-if="loginMethod === 'iam'" type="button" class="login-icon" :disabled="loginEntryBusy" aria-label="账号密码登录" data-tip="账号密码登录" @click="selectLoginMethod('password')"><Monitor :size="17" aria-hidden="true" /></button>
-        <button type="button" class="login-icon" :disabled="loginState.loading || registerState.loading" aria-label="忘记密码" data-tip="忘记密码" @click="openPasswordRecovery"><KeyRound :size="17" aria-hidden="true" /></button>
+        <button v-if="loginMethod !== 'password'" type="button" class="login-icon" :disabled="loginEntryBusy" aria-label="账号密码登录" data-tip="账号密码登录" @click="selectLoginMethod('password')"><KeyRound :size="17" aria-hidden="true" /></button>
+        <button v-if="loginMethod !== 'wechat'" type="button" class="login-icon" :disabled="loginEntryBusy" aria-label="企业微信登录" data-tip="企业微信登录" @click="selectLoginMethod('wechat')"><QrCode :size="17" aria-hidden="true" /></button>
+        <button type="button" class="login-icon" :disabled="loginState.loading || registerState.loading" aria-label="忘记密码" data-tip="忘记密码" @click="openPasswordRecovery"><LockKeyholeOpen :size="17" aria-hidden="true" /></button>
         <button v-if="isDesktopShell && !pendingSsoResume && !cliEntryMode" type="button" class="login-icon" aria-label="切换学校" data-tip="切换学校" @click="openConnectionEntry('switch-school')"><Building2 :size="17" aria-hidden="true" /></button>
-        <ClientDownloadButton compact />
+        <ClientDownloadButton compact class="login-icon" data-tip="下载客户端" />
         <details :key="loginMethod" class="login-help" @keydown.esc.prevent="closeLoginHelp">
           <summary class="login-icon" aria-label="登录帮助" data-tip="登录帮助"><CircleHelp :size="17" aria-hidden="true" /></summary>
           <div class="login-help-content">
@@ -4522,6 +4522,7 @@ import {
   List,
   LayoutGrid,
   ListTree,
+  LockKeyholeOpen,
   LogIn,
   LogOut,
   MapPin,
@@ -6147,6 +6148,8 @@ const loginEntryBusy = computed(() => loginState.loading || registerState.loadin
 const iamOptions = reactive({ enabled: false, available: false, display_name: '统一身份认证' });
 const iamLogin = ref(null);
 const wechatLogin = ref(null);
+const wechatPanel = computed(() => wechatLogin.value?.panel);
+const wechatViewLabel = computed(() => wechatPanel.value?.mobileSelected ? '返回快捷登录' : '切换为二维码登录');
 const loginInConnectionWindow = ref(false);
 const loginPanelActive = computed(() => !passwordRecoveryVisible.value && !loginInConnectionWindow.value);
 const tableWidthScope = computed(() => permissionState.context.account_id
@@ -6421,7 +6424,7 @@ const registerRoleOptions = computed(() => registerState.roles.length
 const userEditingRoleType = computed(() => userSelectedRoleType());
 const canManageLoginBackground = computed(() => ['super_admin', 'school_admin'].includes(permissionState.context.role_type));
 const loginPageStyle = computed(() => loginPageState.login_background_url ? {
-  background: `radial-gradient(circle at center, rgba(0, 0, 0, .05), rgba(0, 0, 0, .28)), url("${safeCssUrl(loginPageState.login_background_url)}") center / cover no-repeat`,
+  background: `linear-gradient(rgba(15,23,42,.18), rgba(15,23,42,.18)), url("${safeCssUrl(loginPageState.login_background_url)}") center / cover no-repeat`,
 } : {});
 const selectedWallpaper = computed(() => wallpaperPresets.find(item => item.key === profileState.form.wallpaper) || wallpaperPresets[0]);
 const customDesktopWallpaper = computed(() => Boolean(profileState.form.wallpaper_url || localTheme.current.value.wallpaper_id || selectedWallpaper.value.key !== 'default'));

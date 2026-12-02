@@ -2,7 +2,7 @@
   <section class="wechat-login" :class="{ compact }" :aria-label="loginTitle">
     <h2 v-if="scan?.state === 'ready'">企业微信身份已确认</h2>
     <h2 v-else-if="!compact">{{ loginTitle }}</h2>
-    <WechatLoginPanel v-if="!direct && waiting" :key="scan.session_id" :panel-url="scan.panel_url"
+    <WechatLoginPanel v-if="!direct && waiting" ref="panel" :key="scan.session_id" :panel-url="scan.panel_url"
       :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 320 : 280" />
     <p v-if="!direct && busy && !scan" role="status">正在获取企业微信登录二维码…</p>
     <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
@@ -38,6 +38,7 @@ const desktop = window.__PRACTICAL_DESKTOP__;
 const openPanelInBrowser = typeof desktop?.openExternal === 'function' ? url => desktop.openExternal(url, 'browser') : undefined;
 const loginTitle = computed(() => props.direct ? '企业微信免密登录' : props.client === 'WEB' ? '企业微信登录' : '企业微信扫码登录');
 const scan = ref(null);
+const panel = ref(null);
 const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
 const accounts = ref([]);
 const selectedAccount = ref(null);
@@ -257,7 +258,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow);
   if (!leavingForAuthorization && scan.value?.state !== 'consumed') cancel();
 });
-defineExpose({ create, cancel, busy, waiting, seconds });
+defineExpose({ create, cancel, busy, waiting, seconds, panel });
 </script>
 
 <style scoped>
