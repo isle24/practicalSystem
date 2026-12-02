@@ -50,7 +50,7 @@
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .login-mode-tabs::before {
     transition: transform .26s var(--ease-bounce);
   }
-  :root[data-ui-style="liquid_glass"] :is(.login-panel, .connection-page, .h5-login)::before {
+  :root[data-ui-style="liquid_glass"] :is(.connection-page, .h5-login)::before {
     content: "";
     position: absolute;
     z-index: 1;
@@ -62,7 +62,7 @@
     animation: glass-rim-breathe 3.5s ease-in-out infinite;
   }
   @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
-    :root[data-ui-style="liquid_glass"] :is(.login-panel, .connection-page, .h5-login)::before {
+    :root[data-ui-style="liquid_glass"] :is(.connection-page, .h5-login)::before {
       background: conic-gradient(from var(--beam-angle, 0deg), transparent 60%, #5ab5ff75 73%, #e1f7ff 84%, #1688ff 93%, transparent);
       -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
       mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -71,7 +71,7 @@
       animation: glass-rim-turn 7s linear infinite, glass-rim-breathe 3.5s ease-in-out infinite;
     }
   }
-  :root[data-ui-style="liquid_glass"][data-window-inactive] :is(.login-panel, .connection-page, .h5-login)::before { animation-play-state: paused; }
+  :root[data-ui-style="liquid_glass"][data-window-inactive] :is(.connection-page, .h5-login)::before { animation-play-state: paused; }
   :root[data-ui-style="liquid_glass"] .scan-code-card:has(img)::after {
     content: "";
     position: absolute;

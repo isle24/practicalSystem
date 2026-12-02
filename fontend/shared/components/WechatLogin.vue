@@ -3,24 +3,7 @@
     <h2 v-if="scan?.state === 'ready'">企业微信身份已确认</h2>
     <h2 v-else-if="!compact">{{ loginTitle }}</h2>
     <WechatLoginPanel v-if="!direct && waiting" :key="scan.session_id" :panel-url="scan.panel_url"
-      :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 220 : 280">
-      <template v-if="compact" #tools="{ open, opening, alternate }">
-        <details class="login-help" @keydown.esc.prevent="closeHelp">
-          <summary aria-label="企业微信登录帮助" title="登录帮助"><span aria-hidden="true">?</span></summary>
-          <div class="help-content">
-            <strong>登录帮助</strong>
-            <p>可使用已登录的电脑企业微信确认，或用手机企业微信扫码。首次绑定请先用账号密码登录，在个人设置中绑定企业微信。</p>
-            <p class="countdown">本次登录剩余 {{ seconds }} 秒</p>
-            <div class="help-actions" @click="closeHelp">
-              <button v-if="alternate" type="button" @click="alternate">使用备用二维码</button>
-              <button v-if="open" type="button" :disabled="opening" @click="open">在系统浏览器中登录</button>
-              <button type="button" :disabled="busy" @click="create">刷新二维码</button>
-              <button type="button" :disabled="busy" @click="cancel">取消登录</button>
-            </div>
-          </div>
-        </details>
-      </template>
-    </WechatLoginPanel>
+      :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 320 : 280" />
     <p v-if="!direct && busy && !scan" role="status">正在获取企业微信登录二维码…</p>
     <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
@@ -69,12 +52,6 @@ let disposed = false;
 let leavingForAuthorization = false;
 let pendingController = null;
 let consumeController = null;
-
-function closeHelp(event) {
-  const details = event.currentTarget.closest('details');
-  details.open = false;
-  details.querySelector('summary').focus();
-}
 
 function schoolOrigin() {
   const value = typeof props.publicOrigin === 'function' ? props.publicOrigin() : props.publicOrigin;
@@ -280,7 +257,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow);
   if (!leavingForAuthorization && scan.value?.state !== 'consumed') cancel();
 });
-defineExpose({ cancel });
+defineExpose({ create, cancel, busy, waiting, seconds });
 </script>
 
 <style scoped>
@@ -299,16 +276,7 @@ fieldset { width: 100%; box-sizing: border-box; margin: 12px 0; padding: 12px; b
 button { padding: 10px 16px; border: 1px solid var(--theme-border, #cbd5e1); border-radius: 8px; background: var(--theme-panel, #f8fafc); color: inherit; cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
 fieldset button { width: 100%; margin-top: 10px; background: var(--theme-accent, #2563eb); color: var(--primary-contrast, #fff); border-color: transparent; }
-.wechat-login.compact { position: relative; gap: 5px; width: 100%; }
+.wechat-login.compact { min-height: 230px; justify-content: center; gap: 5px; width: 100%; }
 .compact h2 { margin: 0; font-size: 16px; }
 .compact p { margin: 2px 0; font-size: 13px; }
-.login-help > summary { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--theme-text, #334155); cursor: pointer; list-style: none; }
-.login-help > summary::-webkit-details-marker { display: none; }
-.login-help > summary > span { display: grid; place-items: center; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font: 600 12px/1 system-ui, sans-serif; }
-.login-help[open] > summary, .login-help > summary:hover { background: var(--theme-border, #dce5ed); }
-.help-content { position: absolute; z-index: 2; inset-inline: 0; bottom: 34px; margin-inline: auto; width: min(100%, 282px); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--theme-border, #dce5ed); border-radius: 10px; background: var(--theme-panel, #fff); color: var(--theme-text, #253443); box-shadow: 0 4px 18px #0002; text-align: left; }
-.help-content strong { font-size: 14px; }
-.help-content p { margin: 6px 0; line-height: 1.5; }
-.help-actions { display: flex; flex-wrap: wrap; gap: 2px 12px; }
-.help-actions button { min-height: 28px; padding: 2px 0; border: 0; background: none; color: var(--theme-accent, #2563eb); font: inherit; font-size: 12px; }
 </style>

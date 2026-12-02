@@ -1,6 +1,6 @@
 <template>
   <div class="wechat-panel" :class="{ compact }">
-    <div class="panel-content" :class="{ 'with-panel': panelHref && !failed && !mobileSelected }">
+    <div class="panel-content" :class="{ 'with-panel': compact ? showOfficial : panelHref && !failed && !mobileSelected }">
       <iframe v-if="panelHref && !failed" ref="frame" :src="panelHref" :title="desktopAvailable ? '企业微信账号快捷登录' : '企业微信登录'"
         :class="{ visible: showOfficial }" :aria-hidden="!showOfficial" :inert="!showOfficial"
         sandbox="allow-scripts allow-same-origin allow-top-navigation-to-custom-protocols"
@@ -8,13 +8,12 @@
         @error="failed = true"></iframe>
       <div v-if="!showOfficial" class="panel-qr">
         <QRCode :value="scanUrl" :size="size" label="企业微信扫码二维码" />
-        <span>请使用手机企业微信扫码</span>
+        <span>{{ compact ? '打开手机企业微信扫一扫登录' : '请使用手机企业微信扫码' }}</span>
       </div>
     </div>
-    <div v-if="panelHref || $slots.tools" class="panel-actions">
-      <button v-if="ready && !failed && (!compact || desktopAvailable || mobileSelected)" type="button" @click="mobileSelected = !mobileSelected">{{ mobileSelected ? '返回企业微信登录' : compact ? '手机扫码' : '使用备用二维码' }}</button>
-      <button v-if="openBrowser && panelHref && !compact" type="button" :disabled="opening" @click="open">{{ opening ? '正在打开…' : '在系统浏览器中登录' }}</button>
-      <slot name="tools" :open="openBrowser && panelHref ? open : undefined" :opening="opening" :alternate="ready && !failed && !desktopAvailable && !mobileSelected ? selectMobileCode : undefined" />
+    <div v-if="!compact && panelHref" class="panel-actions">
+      <button v-if="ready && !failed" type="button" @click="mobileSelected = !mobileSelected">{{ mobileSelected ? '返回企业微信登录' : '使用备用二维码' }}</button>
+      <button v-if="openBrowser" type="button" :disabled="opening" @click="open">{{ opening ? '正在打开…' : '在系统浏览器中登录' }}</button>
     </div>
     <p v-if="feedback" role="status">{{ feedback }}</p>
   </div>
@@ -48,9 +47,7 @@ const panelHref = computed(() => {
   } catch {}
   return '';
 });
-const showOfficial = computed(() => Boolean(panelHref.value && ready.value && !failed.value && !mobileSelected.value));
-
-function selectMobileCode() { mobileSelected.value = true; }
+const showOfficial = computed(() => Boolean(panelHref.value && ready.value && !failed.value && !mobileSelected.value && (!props.compact || desktopAvailable.value)));
 
 function panelMessage(event) {
   if (!frame.value || event.source !== frame.value.contentWindow || event.origin !== props.publicOrigin) return;
@@ -96,10 +93,12 @@ onBeforeUnmount(() => window.removeEventListener('message', panelMessage));
 .panel-actions button { padding: 4px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--theme-accent, #2563eb); cursor: pointer; }
 .panel-actions button:disabled { opacity: .6; cursor: wait; }
 .wechat-panel p { margin: 0; font-size: 13px; line-height: 1.5; }
-.wechat-panel.compact { --panel-scale: .9; gap: 3px; }
+.wechat-panel.compact { --panel-scale: .86; gap: 0; }
+.compact .panel-qr { gap: 16px; color: var(--login-secondary, var(--muted)); }
+.compact .shared-qr-code { box-sizing: border-box; display: grid; place-items: center; width: 184px; height: 184px; padding: 11px; border-radius: 18px; border: 1px solid rgba(255,255,255,.9); background: #fff; box-shadow: 0 8px 20px rgba(0,0,0,.06); }
+.compact .shared-qr-code :deep(img) { display: block; width: 160px; height: 160px; }
 .compact .panel-content.with-panel { width: min(100%, calc(320px * var(--panel-scale))); min-height: calc(380px * var(--panel-scale)); }
-.compact .panel-content iframe { left: 50%; width: 320px; margin-left: -160px; transform: scale(var(--panel-scale)); transform-origin: top center; }
-.compact .panel-actions { align-items: center; gap: 8px; min-height: 28px; }
-.compact .panel-actions button { min-height: 28px; padding: 2px 4px; font-size: 12px; }
+.compact .panel-content iframe { left: 50%; width: 320px; margin-left: -160px; border-radius: 16px; transform: scale(var(--panel-scale)); transform-origin: top center; }
+:root:not([data-theme="dark"]) .compact .panel-content iframe { mix-blend-mode: multiply; }
 @media (max-height: 640px), (max-width: 360px) { .wechat-panel.compact { --panel-scale: .82; } }
 </style>

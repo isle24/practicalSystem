@@ -2,6 +2,18 @@
   --el-border-radius-base: var(--control-radius);
 }
 :root[data-ui-style="liquid_glass"] { --control-height: 36px; }
+:root[data-ui-style="liquid_glass"] .login-panel {
+  --skin-pane: var(--login-glass);
+  --skin-edge: var(--login-edge);
+  --skin-top-edge: 1px solid var(--login-edge);
+  --skin-window-radius: 26px;
+  --skin-shadow: var(--login-shadow);
+  --skin-blur: blur(28px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .login-shell .login-panel { --login-glass: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  :root[data-ui-style="liquid_glass"] .login-panel { --skin-blur: none; }
+}
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(.desktop-shell, .login-shell, .desktop-lock-screen) { background: var(--skin-canvas); }
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) .desktop-window { animation: none; }
