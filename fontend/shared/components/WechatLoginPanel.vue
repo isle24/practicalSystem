@@ -1,6 +1,6 @@
 <template>
   <div class="wechat-panel" :class="{ compact }">
-    <div class="panel-content" :class="{ 'with-panel': panelHref && !failed && (compact || !mobileSelected) }">
+    <div class="panel-content" :class="{ 'with-panel': compact ? showOfficial : panelHref && !failed && !mobileSelected }">
       <iframe v-if="panelHref && !failed" ref="frame" :src="panelHref" :title="desktopAvailable ? '企业微信账号快捷登录' : '企业微信登录'"
         :class="{ visible: showOfficial }" :aria-hidden="!showOfficial" :inert="!showOfficial"
         sandbox="allow-scripts allow-same-origin allow-top-navigation-to-custom-protocols"
@@ -8,7 +8,7 @@
         @error="failed = true"></iframe>
       <div v-if="!showOfficial" class="panel-qr">
         <QRCode :value="scanUrl" :size="size" label="企业微信扫码二维码" />
-        <span>{{ compact ? '使用企业微信扫一扫登录' : '请使用手机企业微信扫码' }}</span>
+        <span v-if="!compact">请使用手机企业微信扫码</span>
       </div>
     </div>
     <div v-if="!compact && panelHref" class="panel-actions">
@@ -48,7 +48,7 @@ const panelHref = computed(() => {
   return '';
 });
 const canSwitch = computed(() => ready.value && desktopAvailable.value && !failed.value);
-const showOfficial = computed(() => Boolean(panelHref.value && ready.value && !failed.value && !mobileSelected.value));
+const showOfficial = computed(() => Boolean(panelHref.value && ready.value && !failed.value && !mobileSelected.value && (!props.compact || desktopAvailable.value)));
 
 function toggleView() { mobileSelected.value = !mobileSelected.value; }
 
@@ -103,14 +103,12 @@ defineExpose({ canSwitch, mobileSelected, toggleView });
 .wechat-panel p { margin: 0; font-size: 13px; line-height: 1.5; }
 .wechat-panel.compact { gap: 0; }
 .compact .panel-content {
-  box-sizing: border-box; width: 100%; min-height: 250px; display: grid; place-items: center;
-  background: rgba(255,255,255,.92); border: 1px solid rgba(255,255,255,.9);
-  border-radius: 18px; box-shadow: 0 6px 18px rgba(0,0,0,.04);
+  box-sizing: border-box; width: 100%; display: grid; place-items: center;
 }
-.compact .panel-content.with-panel { min-height: 382px; }
+.compact .panel-content.with-panel { min-height: 382px; background: #fff; border-radius: 18px; }
 .compact .panel-content iframe { left: 50%; width: 320px; margin-left: -160px; }
-.compact .panel-qr { gap: 12px; padding: 16px; color: #626269; }
-.compact .shared-qr-code :deep(img) { display: block; width: 168px; height: 168px; }
+.compact .panel-qr { padding: 12px; border-radius: 12px; background: #fff; box-shadow: 0 3px 14px #0000000c; }
+.compact .shared-qr-code :deep(img) { display: block; width: 180px; height: 180px; image-rendering: pixelated; }
 @media (max-width: 375px) {
   .compact .panel-content.with-panel { min-height: calc(380px * .88 + 2px); }
   .compact .panel-content iframe { transform: scale(.88); transform-origin: top center; }

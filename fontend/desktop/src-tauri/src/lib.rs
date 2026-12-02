@@ -401,13 +401,13 @@ fn read_connection_settings(
 
 /// 连接前读取所选学校的公开外观。
 #[tauri::command]
-async fn read_school_appearance(window: WebviewWindow, domain: String) -> Result<String, String> {
+async fn read_school_appearance(
+    window: WebviewWindow,
+    domain: String,
+) -> Result<connection::School, String> {
     require_connection(&window)?;
     let origin = connection::school_origin(&domain)?;
-    Ok(connection::connect(origin, 0)
-        .await?
-        .school
-        .default_ui_style)
+    Ok(connection::connect(origin, 0).await?.school)
 }
 
 /// 读取所选账号的密码状态。

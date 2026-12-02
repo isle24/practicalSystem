@@ -14,10 +14,11 @@ const emit = defineEmits(['updated']);
 const draftStyle = ref(DEFAULT_UI_STYLE);
 const draftMenuIcons = ref(DEFAULT_MENU_ICON_STYLE);
 const draftAllowPersonal = ref(true);
+const draftLoginMethod = ref('wechat');
 const styleMessage = ref('');
 const state = reactive({ loading: false, uploading: '', error: '', school_name: '', school_logo_url: '', login_background_url: '', default_wallpaper_url: '', default_ui_style: DEFAULT_UI_STYLE, default_menu_icon_style: null, allow_personal_appearance: null, sharedWallpapers: [], wallpaperPage: 1, wallpaperTotal: 0 });
 const policyChanged = computed(() => state.allow_personal_appearance !== null && draftAllowPersonal.value !== state.allow_personal_appearance);
-const styleChanged = computed(() => policyChanged.value || draftStyle.value !== state.default_ui_style || (state.default_menu_icon_style && draftMenuIcons.value !== state.default_menu_icon_style));
+const styleChanged = computed(() => policyChanged.value || draftStyle.value !== state.default_ui_style || (state.default_menu_icon_style && draftMenuIcons.value !== state.default_menu_icon_style) || (state.default_login_method && draftLoginMethod.value !== state.default_login_method));
 const assets = [
   { type: 'logo', label: '学校 Logo', field: 'school_logo_url', accept: 'image/png,image/jpeg,image/webp', limit: 2, hint: '推荐 256 × 256 px，透明 PNG / WebP，最大 2 MB。按原比例完整显示。' },
   { type: 'background', label: '登录页背景', field: 'login_background_url', accept: 'image/png,image/jpeg,image/webp,image/gif', limit: 8, hint: '推荐 1920 × 1080 px 或更大横图，最大 8 MB。按比例铺满登录页。' },
@@ -28,6 +29,7 @@ function applyStyleSettings(data) {
   draftStyle.value = state.default_ui_style || DEFAULT_UI_STYLE;
   draftMenuIcons.value = state.default_menu_icon_style || DEFAULT_MENU_ICON_STYLE;
   draftAllowPersonal.value = state.allow_personal_appearance !== false;
+  draftLoginMethod.value = data.default_login_method || 'wechat';
 }
 
 async function load() {
@@ -50,10 +52,11 @@ async function saveStyle() {
     if (state.allow_personal_appearance === null || draftStyle.value !== state.default_ui_style) settings.default_ui_style = draftStyle.value;
     if (state.default_menu_icon_style && draftMenuIcons.value !== state.default_menu_icon_style) settings.default_menu_icon_style = draftMenuIcons.value;
     if (policyChanged.value) settings.allow_personal_appearance = draftAllowPersonal.value;
+    if (state.default_login_method && draftLoginMethod.value !== state.default_login_method) settings.default_login_method = draftLoginMethod.value;
     const data = await request('/school-appearance/ui-style', { method: 'POST', body: JSON.stringify(settings) });
     applyStyleSettings(data);
     emit('updated', data);
-    styleMessage.value = '学校默认外观已保存';
+    styleMessage.value = '学校设置已保存';
   } catch (error) { state.error = error.message; }
   finally { state.uploading = ''; }
 }
@@ -121,11 +124,18 @@ onMounted(load);
 <template>
   <section class="school-settings" v-loading="state.loading">
     <header class="school-settings-heading">
-      <div><h2>学校设置</h2><p>{{ state.school_name }} · 学校标识与外观</p></div>
+      <div><h2>学校设置</h2><p>{{ state.school_name }}</p></div>
       <el-button :icon="RefreshCw" :disabled="Boolean(state.uploading)" @click="load">刷新</el-button>
     </header>
     <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" />
     <section class="school-asset-card">
+      <div class="school-login-setting">
+        <FormFieldLabel id="school-login-method" :required="true">默认登录方式</FormFieldLabel>
+        <el-radio-group v-model="draftLoginMethod" aria-labelledby="school-login-method" :disabled="state.loading || Boolean(state.uploading) || !state.default_login_method" @change="styleMessage = ''">
+          <el-radio-button value="wechat">企业微信</el-radio-button>
+          <el-radio-button value="password">账号密码</el-radio-button>
+        </el-radio-group>
+      </div>
       <UiStylePicker v-model="draftStyle" label="学校默认界面风格（必选）" :disabled="state.loading || Boolean(state.uploading)" @update:model-value="styleMessage = ''" />
       <p>登录页和选择「跟随学校」的用户使用此风格。</p>
       <MenuIconPicker v-model="draftMenuIcons" label="学校默认菜单图标（必选）"
@@ -137,7 +147,7 @@ onMounted(load);
       </label>
       <p id="school-personal-appearance-help">{{ !state.loading && state.allow_personal_appearance === null ? '更新学校服务端后可设置此开关。' : '关闭并保存后，全校使用统一壁纸和菜单图标。再次开启后，用户需重新选择，原有壁纸素材仍可使用。' }}</p>
       <div class="school-asset-controls">
-        <el-button type="primary" :loading="state.uploading === 'style'" :disabled="state.loading || Boolean(state.uploading) || !styleChanged" @click="saveStyle">保存学校默认外观</el-button>
+        <el-button type="primary" :loading="state.uploading === 'style'" :disabled="state.loading || Boolean(state.uploading) || !styleChanged" @click="saveStyle">保存学校设置</el-button>
         <span role="status">{{ styleMessage }}</span>
       </div>
     </section>
@@ -183,6 +193,7 @@ onMounted(load);
 .school-settings p { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
 .school-asset-card { border: 1px solid var(--line); border-radius: 10px; padding: 20px; background: var(--surface); }
 .school-asset-card .menu-icon-picker { margin: 18px 0; }
+.school-login-setting { display: grid; justify-items: start; gap: 9px; margin-bottom: 20px; }
 .school-policy-switch { display: flex; gap: 14px; align-items: center; font-size: 14px; }
 .school-asset-controls { display: flex; align-items: center; gap: 20px; margin-top: 18px; flex-wrap: wrap; }
 .school-asset-preview { background: var(--surface-2); color: var(--muted); display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

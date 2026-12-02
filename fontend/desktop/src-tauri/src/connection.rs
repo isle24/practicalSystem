@@ -39,6 +39,8 @@ pub struct School {
     #[serde(default)]
     pub default_ui_style: String,
     #[serde(default)]
+    pub default_login_method: String,
+    #[serde(default)]
     pub port: u16,
     #[serde(default)]
     pub username: String,
@@ -290,6 +292,10 @@ pub async fn connect_with_cancel(
             default_ui_style: payload["data"]["default_ui_style"]
                 .as_str()
                 .unwrap_or_default()
+                .to_owned(),
+            default_login_method: payload["data"]["default_login_method"]
+                .as_str()
+                .unwrap_or("wechat")
                 .to_owned(),
             port,
             username: String::new(),

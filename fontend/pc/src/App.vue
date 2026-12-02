@@ -15,9 +15,9 @@
         <img v-if="loginPageState.school_logo_url" :src="backendUrl(loginPageState.school_logo_url)" alt="">
         <Building2 v-else :size="28" aria-hidden="true" />
         <div class="login-brand-name"><strong>实践管理系统</strong><span>{{ loginSchoolName }}</span></div>
-        <button v-if="wechatPanel?.canSwitch" class="login-icon login-mode-switch" type="button"
-          :aria-label="wechatViewLabel" :data-tip="wechatViewLabel" @click="wechatPanel.toggleView()">
-          <Monitor v-if="wechatPanel.mobileSelected" :size="17" aria-hidden="true" /><QrCode v-else :size="17" aria-hidden="true" />
+        <button class="login-icon login-mode-switch" type="button" :disabled="loginEntryBusy"
+          :aria-label="loginSwitchLabel" :data-tip="loginSwitchLabel" @click="selectLoginMethod(loginMethod === 'password' ? 'wechat' : 'password')">
+          <QrCode v-if="loginMethod === 'password'" :size="18" aria-hidden="true" /><Monitor v-else :size="18" aria-hidden="true" />
         </button>
       </header>
       <h1 v-if="loginMethod === 'password'" class="login-view-title">账号密码登录</h1>
@@ -73,8 +73,7 @@
       <small v-if="registerState.message">{{ registerState.message }}</small>
       <nav class="login-links" aria-label="其他登录选项">
         <button v-if="loginMethod !== 'iam' && iamOptions.available" type="button" class="login-icon" :disabled="loginEntryBusy" :aria-label="iamOptions.display_name" :data-tip="iamOptions.display_name" @click="openIamLogin"><ShieldCheck :size="17" aria-hidden="true" /></button>
-        <button v-if="loginMethod !== 'password'" type="button" class="login-icon" :disabled="loginEntryBusy" aria-label="账号密码登录" data-tip="账号密码登录" @click="selectLoginMethod('password')"><KeyRound :size="17" aria-hidden="true" /></button>
-        <button v-if="loginMethod !== 'wechat'" type="button" class="login-icon" :disabled="loginEntryBusy" aria-label="企业微信登录" data-tip="企业微信登录" @click="selectLoginMethod('wechat')"><QrCode :size="17" aria-hidden="true" /></button>
+        <button v-if="wechatPanel?.canSwitch" type="button" class="login-icon" :aria-label="wechatViewLabel" :data-tip="wechatViewLabel" @click="wechatPanel.toggleView()"><UsersRound :size="17" aria-hidden="true" /></button>
         <button type="button" class="login-icon" :disabled="loginState.loading || registerState.loading" aria-label="忘记密码" data-tip="忘记密码" @click="openPasswordRecovery"><LockKeyholeOpen :size="17" aria-hidden="true" /></button>
         <button v-if="isDesktopShell && !pendingSsoResume && !cliEntryMode" type="button" class="login-icon" aria-label="切换学校" data-tip="切换学校" @click="openConnectionEntry('switch-school')"><Building2 :size="17" aria-hidden="true" /></button>
         <ClientDownloadButton compact class="login-icon" data-tip="下载客户端" />
@@ -4443,6 +4442,7 @@
 </template>
 
 <script setup>
+import '../../shared/loginIcons.css';
 import BusinessCardList from '../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../shared/components/BusinessRecordCheck.vue';
 import { BUSINESS_RECORD_SESSION, internshipResource, practiceResource } from '../../shared/businessRecords';
@@ -4518,7 +4518,6 @@ import {
   GraduationCap,
   HardDrive,
   ImagePlus,
-  KeyRound,
   List,
   LayoutGrid,
   ListTree,
@@ -4888,6 +4887,7 @@ const loginPageState = reactive({
   school_name: '成都锦城学院',
   school_logo_url: '',
   login_background_url: '',
+  default_login_method: 'wechat',
 });
 const wechatProxy = reactive({
   loadedFor: '',
@@ -6143,13 +6143,15 @@ const cliOperationId = cliEntryParams.get('cli_operation')?.trim() || '';
 const cliEntryMode = ref(cliEntryParams.has('cli_operation') ? 'operation' : cliEntryParams.has('cli_authorize') ? 'authorize' : cliEntryParams.get('cli_sessions') === '1' ? 'sessions' : '');
 const iamEntryRequested = window.location.hash === '#login=iam';
 const pendingSsoResume = ref(Boolean(ssoResume()));
-const loginMethod = ref(iamEntryRequested || window.__PRACTICAL_DESKTOP__?.loginMethod === 'iam' ? 'iam' : pendingSsoResume.value ? 'password' : 'wechat');
+const nativeLoginMethod = window.__PRACTICAL_DESKTOP__?.loginMethod;
+const loginMethod = ref(iamEntryRequested ? 'iam' : pendingSsoResume.value ? 'password' : nativeLoginMethod || 'wechat');
+const loginSwitchLabel = computed(() => loginMethod.value === 'password' ? '企业微信扫码登录' : '账号密码登录');
 const loginEntryBusy = computed(() => loginState.loading || registerState.loading || loginCaptcha.state.loading);
 const iamOptions = reactive({ enabled: false, available: false, display_name: '统一身份认证' });
 const iamLogin = ref(null);
 const wechatLogin = ref(null);
 const wechatPanel = computed(() => wechatLogin.value?.panel);
-const wechatViewLabel = computed(() => wechatPanel.value?.mobileSelected ? '返回快捷登录' : '切换为二维码登录');
+const wechatViewLabel = computed(() => wechatPanel.value?.mobileSelected ? '返回快捷登录' : '切换其他企业微信');
 const loginInConnectionWindow = ref(false);
 const loginPanelActive = computed(() => !passwordRecoveryVisible.value && !loginInConnectionWindow.value);
 const tableWidthScope = computed(() => permissionState.context.account_id
@@ -9478,6 +9480,7 @@ async function submitLogout() {
       if (permissionState.error) throw new Error(permissionState.error);
       workspaceFrozen.value = false;
       await loadLoginPageSettings();
+      loginMethod.value = loginPageState.default_login_method;
       await loadRegisterOptions();
       await loadIamOptions();
     });
@@ -17358,6 +17361,7 @@ function applyLoginPageData(data) {
   loginPageState.school_name = payload.school_name || '成都锦城学院';
   loginPageState.school_logo_url = payload.school_logo_url || '';
   loginPageState.login_background_url = payload.login_background_url || payload.url || '';
+  loginPageState.default_login_method = payload.default_login_method === 'password' ? 'password' : 'wechat';
 }
 
 async function loadLoginPageSettings() {
@@ -18011,6 +18015,7 @@ async function initializeSession() {
   startupState.started = true; startupState.loading = true; startupState.error = '';
   try {
     await Promise.all([loadLoginPageSettings(), loadRegisterOptions(), loadIamOptions()]);
+    if (!nativeLoginMethod && !pendingSsoResume.value && loginMethod.value !== 'iam') loginMethod.value = loginPageState.default_login_method;
     if (!pendingSsoResume.value) await consumeUrlPasskey();
     await load();
     if (permissionState.error) throw new Error(permissionState.error);

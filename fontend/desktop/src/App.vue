@@ -1,66 +1,76 @@
 <template>
   <main class="connection-page">
     <fieldset class="connection-background" :inert="captchaVisible" :aria-hidden="captchaVisible ? 'true' : undefined" :disabled="captchaVisible || busy || loading || captchaLoading">
-    <LoginModeToggle v-if="!switching" :mode="loginMethod" iam-available wechat-label="企业微信登录" :disabled="busy || loading" @update:mode="switchLoginMode" />
     <header class="connection-heading">
-      <span class="product-name">实践系统</span>
-      <h1>{{ editingSchool ? (domain.trim() === defaultSchool.origin ? defaultSchool.name : '连接学校') : schoolName }}</h1>
-      <div v-if="!editingSchool" class="school-identity">
-        <span>{{ remark || '学校账号登录' }}</span>
-        <button type="button" class="switch-school" :disabled="busy || loading || captchaLoading" @click="profiles.length ? (switching = !switching) : newSchool()"><RefreshCw :size="14" />切换学校</button>
-      </div>
+      <span class="brand-mark" aria-hidden="true"><Building2 :size="22" /></span>
+      <div class="brand-name"><strong>实践管理系统</strong><span>{{ editingSchool ? '连接其他学校' : schoolName }}</span></div>
+      <button v-if="!switching && !editingSchool" class="login-icon login-mode-switch" type="button" :aria-label="switchLabel" :data-tip="switchLabel" @click="switchLoginMode(loginMethod === 'password' ? 'wechat' : 'password')">
+        <QrCode v-if="loginMethod === 'password'" :size="18" /><Monitor v-else :size="18" />
+      </button>
     </header>
     <DesktopUpdateStatus v-if="connectionVisible" :key="domain" inline />
-    <p v-if="requireFreshLogin" class="connection-guidance" role="status">客户端此前已锁定，请重新输入密码，或使用企业微信、统一认证登录。</p>
 
     <section v-if="switching" class="recent-schools" aria-label="切换学校">
-      <div class="history-heading"><h2>学校与账号</h2><button type="button" class="icon-button" aria-label="关闭切换" @click="switching = false"><X :size="16" /></button></div>
-      <button v-for="school in schoolChoices" :key="`${school.origin}:${school.username || ''}`" class="school-row" :disabled="busy || loading" type="button" @click="selectSchool(school)">
+      <div class="history-heading"><h2>学校与账号</h2><button type="button" class="icon-button" aria-label="返回登录" @click="switching = false; resumeSchoolLogin()"><X :size="16" /></button></div>
+      <button v-for="school in schoolChoices" :key="`${school.origin}:${school.username || ''}`" class="school-row" type="button" @click="selectSchool(school)">
         <span class="school-label"><strong>{{ school.name || '学校' }}</strong><small>{{ [school.remark, school.username].filter(Boolean).join(' · ') }}</small></span>
         <ChevronRight :size="18" />
       </button>
       <button class="add-school" type="button" @click="newSchool"><Plus :size="16" />连接其他学校</button>
     </section>
 
-    <form v-else class="connection-form" @submit.prevent="connect()">
-      <template v-if="editingSchool">
-      <label for="school-domain"><FormFieldLabel :required="true" help="填写学校域名和可选端口；学校服务器使用 HTTPS">学校域名</FormFieldLabel></label>
-      <div class="domain-field" :class="{ invalid: error }">
-        <Globe2 :size="19" aria-hidden="true" />
-        <input id="school-domain" v-model="domain" type="text" autocomplete="url" autocapitalize="off"
-          spellcheck="false" placeholder="请输入学校服务器域名" :disabled="busy || loading" :aria-invalid="!!error"
-          :aria-describedby="error ? 'connection-error' : undefined" autofocus @change="refreshSelectedSchool">
+    <form v-else-if="editingSchool" class="connection-form" @submit.prevent="confirmAddress">
+      <label for="school-domain"><FormFieldLabel :required="true">学校域名</FormFieldLabel></label>
+      <div class="domain-field" :class="{ invalid: error }"><Globe2 :size="18" aria-hidden="true" />
+        <input id="school-domain" v-model="domain" type="text" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="请输入学校服务器域名" :aria-invalid="!!error" autofocus>
       </div>
-      <button v-if="profiles.length" class="switch-school history-entry" type="button" @pointerdown.prevent @click="switching = true">选择学校与账号<ChevronRight :size="14" /></button>
-      <button v-else class="switch-school history-entry" type="button" @pointerdown.prevent @click="selectSchool(defaultSchool)">返回{{ defaultSchool.name }}<ChevronRight :size="14" /></button>
-      </template>
-      <template v-if="loginMethod === 'password'">
-      <label for="school-username"><FormFieldLabel :required="true">账号</FormFieldLabel></label>
-      <input id="school-username" v-model="username" type="text" autocomplete="username" placeholder="请输入账号" :disabled="busy || loading">
-      <label for="school-password"><FormFieldLabel :required="true">密码</FormFieldLabel></label>
-      <input id="school-password" ref="passwordInput" v-model="password" type="password" autocomplete="current-password" :placeholder="passwordPlaceholder" :disabled="busy || loading" @input="markFreshPassword">
-      </template>
-      <p v-else-if="loginMethod === 'iam'" class="connection-guidance">连接后进入学校统一认证页面，在系统浏览器完成授权后返回客户端。</p>
-      <p v-else class="connection-guidance">连接学校后，可在登录页使用企业微信快捷登录或扫码登录。</p>
-      <label for="school-remark"><FormFieldLabel :required="false" help="最多 60 字，用于区分学校账号">备注</FormFieldLabel></label>
-      <input id="school-remark" v-model="remark" maxlength="60" placeholder="例如：工作账号" :disabled="busy || loading">
-      <div v-if="loginMethod === 'password'" class="connection-options">
-        <label class="check-option" :title="localSchoolPasswords ? '按学校和账号加密保存在本机' : undefined"><input v-model="rememberPassword" type="checkbox" :disabled="busy || loading || !username.trim() || !hasPassword"><span>记住密码</span></label>
-        <label class="check-option"><input v-model="autoLogin" type="checkbox" :disabled="busy || loading || !rememberPassword"><span>自动登录</span></label>
-      </div>
-      <button v-if="legacyPasswordAvailable && !password && !savedPasswordSource" type="button" class="switch-school" @click="selectLegacyPassword">从旧版钥匙串导入密码</button>
-      <p v-if="savedPasswordSource === 'legacy' && !password" class="connection-guidance">登录时将请求 macOS 钥匙串授权。勾选记住密码后，登录成功会将密码加密保存在本机。</p>
-      <p v-if="error" id="connection-error" class="error" role="alert"><CircleAlert :size="17" />{{ error }}</p>
-      <button ref="loginButton" class="connect-button" type="submit" :disabled="busy || loading || captchaLoading || retrySeconds > 0 || !domain.trim()">
-        <LoaderCircle v-if="busy" :size="19" class="spin" />
-        <span>{{ busy ? '正在连接' : retrySeconds > 0 ? `${retrySeconds} 秒后重试` : loginMethod === 'wechat' ? '企业微信登录' : loginMethod === 'iam' ? '连接学校并统一认证' : '登录' }}</span>
-        <ArrowRight v-if="!busy" :size="19" />
-      </button>
-      <button type="button" class="switch-school recovery-entry" :disabled="busy || loading || !domain.trim()" @click="recoverPassword">忘记密码</button>
-      <IamLoginEntry v-if="loginMethod !== 'iam'" display-name="统一认证登录" @click="switchLoginMode('iam')" />
+      <button class="connect-button" type="submit" :disabled="!domain.trim()">连接学校</button>
+      <button class="history-entry switch-school" type="button" @click="selectSchool(defaultSchool)">返回默认学校</button>
     </form>
 
-    <footer><LockKeyhole :size="13" /><span>学校独立登录</span><span class="version">v{{ version }}</span><button type="button" class="switch-school" :disabled="!domain.trim() || loading || updateRequest" @click="manualUpdate">检查更新</button></footer>
+    <section v-else-if="subview" class="connection-details" @keydown.esc="closeSubview">
+      <div class="history-heading"><h2>{{ subview === 'options' ? '账号选项' : '登录帮助' }}</h2><button type="button" class="icon-button" aria-label="返回登录" @click="closeSubview"><X :size="16" /></button></div>
+      <template v-if="subview === 'options'">
+        <label for="school-remark"><FormFieldLabel :required="false" help="最多 60 字，下次登录成功后保存">账号备注</FormFieldLabel></label>
+        <input id="school-remark" v-model="remark" maxlength="60" placeholder="例如：工作账号">
+        <div v-if="loginMethod === 'password'" class="connection-options">
+          <label class="check-option"><input v-model="rememberPassword" type="checkbox" :disabled="!username.trim() || !hasPassword"><span>记住密码</span></label>
+          <label class="check-option"><input v-model="autoLogin" type="checkbox" :disabled="!rememberPassword"><span>自动登录</span></label>
+        </div>
+        <button v-if="legacyPasswordAvailable && !password && !savedPasswordSource" type="button" class="switch-school" @click="selectLegacyPassword">从旧版钥匙串导入密码</button>
+        <p v-if="savedPasswordSource === 'legacy' && !password">登录时将请求钥匙串授权。</p>
+      </template>
+      <template v-else>
+        <p v-if="requireFreshLogin">客户端已锁定。请手动输入当前账号密码，或使用企业微信、统一身份认证重新登录。</p>
+        <p>点右上角切换账号密码与企业微信。首次绑定企业微信，请先用学校账号登录，再到个人设置中绑定。</p>
+        <small>客户端 v{{ version }}</small>
+      </template>
+    </section>
+
+    <form v-else-if="loginMethod === 'password'" class="connection-form" @submit.prevent="connect()">
+      <h1>账号密码登录</h1>
+      <label for="school-username"><FormFieldLabel :required="true">账号</FormFieldLabel></label>
+      <input id="school-username" v-model="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="请输入账号" required>
+      <label for="school-password"><FormFieldLabel :required="true">密码</FormFieldLabel></label>
+      <input id="school-password" ref="passwordInput" v-model="password" type="password" autocomplete="current-password" :required="!savedPasswordSource" :placeholder="passwordPlaceholder" @input="markFreshPassword">
+      <button ref="loginButton" class="connect-button" type="submit" :disabled="retrySeconds > 0">
+        <LoaderCircle v-if="busy" :size="17" class="spin" /><LogIn v-else :size="17" />
+        {{ busy ? '正在登录' : retrySeconds > 0 ? `${retrySeconds} 秒后重试` : '登录' }}
+      </button>
+    </form>
+    <div v-else class="connection-opening" role="status">
+      <template v-if="busy || loading"><LoaderCircle :size="20" class="spin" /><span>正在连接学校</span></template>
+      <button v-else class="login-icon" type="button" aria-label="重新连接学校" data-tip="重新连接学校" @click="connect()"><RefreshCw :size="19" /></button>
+    </div>
+    <p v-if="error && !captchaVisible" id="connection-error" class="error" role="alert"><CircleAlert :size="16" />{{ error }}</p>
+    <nav v-if="!switching && !editingSchool" class="connection-links login-links" aria-label="其他登录选项">
+      <button type="button" class="login-icon" aria-label="统一身份认证" data-tip="统一身份认证" @click="switchLoginMode('iam')"><ShieldCheck :size="17" /></button>
+      <button type="button" class="login-icon" aria-label="忘记密码" data-tip="忘记密码" @click="recoverPassword"><LockKeyholeOpen :size="17" /></button>
+      <button type="button" class="login-icon" aria-label="切换学校" data-tip="切换学校" @click="subview = ''; switching = true"><Building2 :size="17" /></button>
+      <button type="button" class="login-icon" aria-label="账号选项" data-tip="账号选项" :aria-expanded="subview === 'options'" @click="toggleSubview('options')"><SlidersHorizontal :size="17" /></button>
+      <button type="button" class="login-icon" aria-label="检查更新" :data-tip="`检查更新 · v${version}`" :disabled="!!updateRequest" @click="manualUpdate"><Download :size="17" /></button>
+      <button type="button" class="login-icon help-entry" aria-label="登录帮助" data-tip="登录帮助" :aria-expanded="subview === 'help'" @click="toggleSubview('help')"><CircleHelp :size="17" /></button>
+    </nav>
     </fieldset>
 
     <Teleport to="body">
@@ -78,14 +88,13 @@
 </template>
 
 <script setup>
+import '../../shared/loginIcons.css';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import DesktopUpdateStatus from '../../shared/components/DesktopUpdateStatus.vue';
 import { computed, ref, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
-import { ArrowRight, ChevronRight, CircleAlert, Globe2, LoaderCircle, LockKeyhole, Plus, RefreshCw, X } from '@lucide/vue';
-import IamLoginEntry from '../../shared/components/IamLoginEntry.vue';
-import LoginModeToggle from '../../shared/components/LoginModeToggle.vue';
+import { Building2, ChevronRight, CircleAlert, CircleHelp, Download, Globe2, LoaderCircle, LockKeyholeOpen, LogIn, Monitor, Plus, QrCode, RefreshCw, ShieldCheck, SlidersHorizontal, X } from '@lucide/vue';
 import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import { applyUiStyle } from '../../shared/uiStyles';
 import { useWindowAppearance } from './useWindowAppearance';
@@ -97,6 +106,8 @@ const remark = ref('');
 const editingSchool = ref(false);
 const switching = ref(false);
 const loginMethod = ref('wechat');
+const subview = ref('');
+const switchLabel = computed(() => loginMethod.value === 'password' ? '企业微信扫码登录' : '账号密码登录');
 const username = ref('');
 const password = ref('');
 const localSchoolPasswords = ref(false);
@@ -189,19 +200,19 @@ function manualUpdate() {
   if (!loading.value) checkConnectionUpdate(true);
 }
 
-function refreshSelectedSchool() {
-  refreshSchoolAppearance();
-  return checkConnectionUpdate();
-}
-
-async function refreshSchoolAppearance() {
+async function refreshSchoolAppearance(reportError = false) {
   const address = domain.value.trim();
   const revision = ++appearanceRevision;
   if (!address || disposed || document.hidden) return;
   try {
-    const style = await invoke('read_school_appearance', { domain: address });
-    if (!disposed && revision === appearanceRevision) applyUiStyle(style);
-  } catch { /* 离线时沿用已保存的学校外观。 */ }
+    const school = await invoke('read_school_appearance', { domain: address });
+    if (!disposed && revision === appearanceRevision) {
+      applyUiStyle(school.default_ui_style);
+      return school;
+    }
+  } catch (reason) {
+    if (reportError) throw reason;
+  }
 }
 
 function resetLoginScope() {
@@ -350,13 +361,17 @@ onMounted(async () => {
     profiles.value = settings.schools;
     const recent = lastSchool(settings);
     const tryAutoLogin = recent.auto_login && profileLoginMethod(recent) === 'password' && !requireFreshLogin.value;
-    applySchool(recent, tryAutoLogin ? 'password' : 'wechat');
+    applySchool(recent);
     applyUiStyle(recent.default_ui_style);
-    startupUpdate = refreshSelectedSchool();
+    startupUpdate = checkConnectionUpdate();
+    const appearance = await refreshSchoolAppearance();
+    if (disposed) return;
+    const preferred = (appearance || recent).default_login_method === 'password' ? 'password' : 'wechat';
+    loginMethod.value = tryAutoLogin ? 'password' : preferred;
     await restoreSavedPassword(recent);
     if (tryAutoLogin && !autoLogin.value) {
-      loginMethod.value = 'wechat';
-      clearPassword();
+      loginMethod.value = preferred;
+      if (preferred !== 'password') clearPassword();
     }
     const appVersion = await getVersion();
     if (!disposed) version.value = appVersion;
@@ -446,7 +461,7 @@ function lastSchool(settings) {
     || { origin, name: origin === defaultSchool.origin ? defaultSchool.name : '已选择学校', login_method: 'wechat' };
 }
 
-function applySchool(school, method = profileLoginMethod(school)) {
+function applySchool(school, method = school.default_login_method === 'password' ? 'password' : 'wechat') {
   domain.value = school.origin;
   schoolName.value = school.name;
   remark.value = school.remark || '';
@@ -454,6 +469,7 @@ function applySchool(school, method = profileLoginMethod(school)) {
   loginMethod.value = method;
   editingSchool.value = false;
   switching.value = false;
+  subview.value = '';
 }
 
 async function refreshProfiles() {
@@ -478,7 +494,7 @@ async function refreshProfiles() {
       restoreProfileOnShow = '';
       if (entry || recent) {
         const school = lastSchool(settings);
-        await selectSchool(school, entry === 'password' ? 'password' : entry === 'schools' ? 'wechat' : profileLoginMethod(school));
+        await selectSchool(school, entry === 'password' || (!entry && !required) ? 'password' : undefined, entry !== 'schools');
         if (entry === 'schools') {
           if (profiles.value.length) switching.value = true;
           else newSchool();
@@ -515,6 +531,7 @@ async function selectLoginMethod(method) {
 
 async function switchLoginMode(method) {
   if (busy.value || loading.value) return;
+  subview.value = '';
   await selectLoginMethod(method);
   if (method !== 'password' && domain.value.trim()) await connect();
 }
@@ -600,21 +617,45 @@ async function recoverPassword() {
 }
 
 // 选择最近使用的学校。
-async function selectSchool(school, method = profileLoginMethod(school)) {
+async function selectSchool(school, method, showLogin = true) {
   if (busy.value || loading.value || captchaLoading.value) return;
   resetLoginScope();
   const scope = loginScope;
   const version = scopeVersion;
   loading.value = true;
   error.value = '';
-  applySchool(school, method);
-  refreshSelectedSchool();
   clearPassword();
   try {
+    domain.value = school.origin;
+    const appearance = await refreshSchoolAppearance(editingSchool.value);
+    if (!currentScope(version, scope) || document.hidden) return;
+    applySchool({ ...school, ...(appearance && { origin: appearance.origin, name: appearance.name, default_login_method: appearance.default_login_method }) }, method);
+    checkConnectionUpdate();
     await restoreSavedPassword(school);
+  } catch (reason) {
+    if (currentScope(version, scope)) error.value = String(reason);
   } finally {
     if (currentScope(version, scope)) loading.value = false;
   }
+  if (showLogin && !error.value && currentScope(version, scope) && !document.hidden) resumeSchoolLogin();
+}
+
+function confirmAddress() {
+  return selectSchool({ origin: domain.value.trim() });
+}
+
+function resumeSchoolLogin() {
+  if (loginMethod.value !== 'password' && !editingSchool.value && !switching.value) return connect();
+}
+
+function closeSubview() {
+  subview.value = '';
+  resumeSchoolLogin();
+}
+
+function toggleSubview(view) {
+  if (subview.value === view) closeSubview();
+  else subview.value = view;
 }
 
 // 切换到域名输入时不携带原学校的凭据。
@@ -628,21 +669,39 @@ function newSchool() {
 </script>
 
 <style scoped>
-.connection-page { --surface: #fff; --line: #d9dfe5; --muted: var(--connection-muted, #5f6b78); }
-.connection-guidance { margin: 0 0 14px; color: var(--connection-muted, #5f6b78); font-size: 13px; line-height: 1.6; }
-.recovery-entry { margin-top: 16px; }
-footer .switch-school { margin-left: 4px; }
-.connection-form .iam-login-entry { margin-top: 16px; }
-@media (max-height: 680px) {
-  .connection-page { padding-top: 20px; }
-  .connection-heading { margin-bottom: 12px; }
-  .connection-heading h1 { margin-top: 8px; }
-  .connection-form label { margin-bottom: 6px; }
-  .connection-form > input, .connection-form .domain-field { height: 42px; margin-bottom: 8px; }
-  .connection-form .connect-button { margin-top: 8px; }
-  .connection-form .recovery-entry, .connection-form .iam-login-entry { margin-top: 8px; }
+:global(#app) { min-height: 100vh; display: grid; align-content: center; }
+.connection-page {
+  --surface: var(--skin-solid, #fff); --line: var(--skin-edge, #d9dfe5);
+  --login-secondary: var(--connection-muted); --login-rule: color-mix(in srgb, currentColor 14%, transparent);
+  --login-button: color-mix(in srgb, currentColor 5%, transparent); --login-hover: color-mix(in srgb, currentColor 10%, transparent);
+  width: calc(100% - 28px); max-width: 384px; margin: 14px auto; padding: 25px 26px 18px;
+}
+.connection-heading { display: flex; align-items: center; gap: 12px; margin: 0 0 22px; padding: 0; }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: #fff; background: #203d61; flex: none; }
+.brand-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.brand-name strong { font-size: 17px; line-height: 1.25; }
+.brand-name span, .connection-details small { color: var(--login-secondary); font-size: 12px; }
+.connection-form h1 { font-size: 21px; margin: 0 0 18px; line-height: 1.3; }
+.connection-form label { margin-bottom: 6px; }
+.connection-form > input, .connection-form .domain-field, .connection-details > input { height: 40px; margin-bottom: 12px; font-size: 14px; }
+.connection-form .connect-button { height: 40px; margin-top: 2px; border-radius: 9px; }
+.connection-links { display: flex; align-items: center; gap: 3px; border-top: 1px solid var(--login-rule); margin-top: 18px; padding-top: 10px; }
+.help-entry { margin-left: auto; }
+.help-entry[data-tip]::after { right: 0; left: auto; --tip-x: 0%; }
+.connection-opening { min-height: 132px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--login-secondary); font-size: 13px; }
+.connection-details { font-size: 13px; }
+.connection-details h2, .history-heading h2 { font-size: 16px; margin: 0; }
+.connection-details p, .connection-guidance { margin: 8px 0 12px; color: var(--login-secondary); font-size: 13px; line-height: 1.55; }
+.connection-details > input { display: block; width: 100%; margin-top: 7px; border: 1px solid var(--line); padding-inline: 12px; border-radius: 8px; color: inherit; background: var(--surface); }
+.connection-details .check-option { margin: 0; }
+.recent-schools { margin: 0; }
+.history-entry { margin: 8px 0 0; }
+@media (max-height: 520px) {
+  .connection-heading { margin-bottom: 14px; }
+  .connection-form h1 { margin-bottom: 12px; }
+  .connection-links { margin-top: 12px; }
 }
 @media (prefers-color-scheme: dark) {
-  .connection-page { --surface: #18212f; --line: #354359; --primary-ink: #91bff1; }
+  .connection-page { --surface: var(--skin-solid, #18212f); --line: var(--skin-edge, #354359); }
 }
 </style>
