@@ -1024,7 +1024,22 @@ fn handle_menu(app: &AppHandle, id: &str) {
 
 /// 初始化原生客户端与本地连接命令。
 pub fn run() {
-    let mut builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "windows")]
+    let builder = builder
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.len() == 1 {
+                if let Some(window) = app.get_webview_window("school") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                } else {
+                    windows::show_connection(app);
+                }
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init());
+    let mut builder = builder
         .manage(AppState::default())
         .manage(diagnostics::Diagnostics::default())
         .plugin(tauri_plugin_dialog::init())
@@ -1057,6 +1072,16 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    for url in event.urls() {
+                        windows::wechat_auth_callback(&handle, &url);
+                    }
+                });
+            }
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             if let Some(window) = app.get_webview_window("connection") {
                 input_activity::install(&window);

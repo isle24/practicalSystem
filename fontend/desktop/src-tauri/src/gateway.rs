@@ -106,6 +106,10 @@ struct WechatPanel {
     url: Url,
     expires: Instant,
     locked: bool,
+    #[cfg(target_os = "windows")]
+    windows_state: Option<String>,
+    #[cfg(target_os = "windows")]
+    browser_opened: bool,
 }
 
 impl GatewayState {
@@ -126,6 +130,13 @@ impl GatewayState {
             url: url.clone(),
             expires,
             locked,
+            #[cfg(target_os = "windows")]
+            windows_state: data["windows_state"]
+                .as_str()
+                .filter(|s| crate::client_lock::valid_wechat_token(s))
+                .map(str::to_owned),
+            #[cfg(target_os = "windows")]
+            browser_opened: false,
         });
         Some(url)
     }
@@ -157,6 +168,10 @@ impl GatewayState {
             return;
         };
         if matches!(data["state"].as_str(), Some("pending" | "scanned")) {
+            return;
+        }
+        #[cfg(target_os = "windows")]
+        if data["state"] == "ready" && data["return_code"].is_string() {
             return;
         }
         if data["state"] == "ready"
@@ -200,6 +215,20 @@ impl Drop for Gateway {
 }
 
 impl Gateway {
+    #[cfg(target_os = "windows")]
+    pub(crate) fn expects_wechat_return(&self, state: &str) -> bool {
+        self.state.wechat_panel.lock().ok().is_some_and(|entry| {
+            entry.as_ref().is_some_and(|p| {
+                p.browser_opened
+                    && !p.locked
+                    && !self.lock.is_locked()
+                    && !self.cancel.is_cancelled()
+                    && p.expires > Instant::now()
+                    && p.windows_state.as_deref() == Some(state)
+            })
+        })
+    }
+
     pub fn wechat_panel(&self) -> Option<Url> {
         self.state.active_wechat_panel(None)
     }
@@ -865,8 +894,8 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
             let mode = input["mode"].as_str().unwrap_or("client");
             let result = match mode {
                 #[cfg(target_os = "windows")]
-                "wechat-client" | "wechat-browser" => {
-                    let Some(panel) = state
+                "wechat-running" | "wechat-client" | "wechat-browser" => {
+                    let Some(mut panel) = state
                         .active_wechat_panel(None)
                         .filter(|url| url.as_str() == address)
                     else {
@@ -875,15 +904,26 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
                     if !crate::school_owner_current(&state.app, &state.owner) {
                         return error(StatusCode::GONE, "学校连接已变更，请重新操作");
                     }
-                    if mode == "wechat-client" {
-                        crate::windows::launch_wecom()
-                    } else {
-                        state
-                            .app
-                            .opener()
-                            .open_url(panel.as_str(), None::<&str>)
-                            .map_err(|_| "未能打开系统浏览器，可使用手机扫码".into())
+                    if mode == "wechat-running" {
+                        let running = crate::windows::wecom::is_running();
+                        crate::diagnostics::record(&state.app, "native", serde_json::json!({
+                            "kind": "wecom_process", "running": running,
+                        }));
+                        return local_json(serde_json::json!({"running": running}));
                     }
+                    if let Ok(mut entry) = state.wechat_panel.lock() {
+                        if let Some(p) = entry.as_mut().filter(|p| {
+                            !p.locked && p.url == panel && p.windows_state.is_some()
+                        }) {
+                            p.browser_opened = true;
+                            panel.query_pairs_mut().append_pair("from", "client");
+                        }
+                    }
+                    let opened = state.app.opener().open_url(panel.as_str(), None::<&str>);
+                    crate::diagnostics::record(&state.app, "native", serde_json::json!({
+                        "kind": "wecom_handoff", "route": "browser", "opened": opened.is_ok(),
+                    }));
+                    opened.map_err(|_| "未能打开系统浏览器，可使用手机扫码".into())
                 }
                 _ => crate::external::open(&state.app, address, mode),
             };

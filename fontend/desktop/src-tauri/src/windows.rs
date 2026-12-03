@@ -8,6 +8,9 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
+#[cfg(target_os = "windows")]
+pub(crate) mod wecom;
+
 /// 打开学校主窗口或共享浏览上下文的预览、打印窗口。
 pub fn build(
     app: &AppHandle,
@@ -32,6 +35,10 @@ pub fn build(
     let downloads = Arc::new(Downloads::default());
     let document_state = downloads.clone();
     let document_local = local.clone();
+    #[cfg(target_os = "windows")]
+    let wecom_guard = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(target_os = "windows")]
+    let navigation_wecom_guard = wecom_guard.clone();
     let context = serde_json::json!({
         "serverOrigin": remote.origin().ascii_serialization(),
         "localOrigin": local.origin().ascii_serialization(),
@@ -78,6 +85,9 @@ pub fn build(
             Object.defineProperty(window, '__PRACTICAL_DESKTOP__', {{
                 value:Object.freeze({{...context, version:'{}',
                     openExternal:(url,mode='client',favorite_id=0)=>bridge('external',{{url,mode,favorite_id}}),
+                    ...(context.platform === 'windows' && context.windowLabel === 'school' ? {{
+                        checkWeComRunning:url=>bridge('external',{{url,mode:'wechat-running'}})
+                    }} : {{}}),
                     openSso:(favorite_id,mode='client')=>bridge('sso',{{favorite_id,mode}}),
                     favoriteCredentials:(id,action,profile)=>bridge('favorite-credentials',{{id,action,profile}}),
                     credentialVault:(action,payload={{}})=>bridge('credential-vault',{{action,...payload}}),
@@ -142,6 +152,10 @@ pub fn build(
                     && panel.is_some_and(|active| active == *url || official);
             }
             if panel.is_some() {
+                #[cfg(target_os = "windows")]
+                if url.scheme() == "wxwork" {
+                    return navigation_wecom_guard.load(std::sync::atomic::Ordering::Acquire);
+                }
                 return !cfg!(target_os = "windows") && url.as_str() == "about:blank";
             }
             if crate::current_school_locked(&navigation_app) { return false; }
@@ -221,6 +235,15 @@ pub fn build(
         })
         .on_download(move |webview, event| downloads.handle(webview, event));
     if label == "school" {
+        #[cfg(target_os = "windows")]
+        app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("windows-wechat-login-events")
+                .local(false)
+                .window("school")
+                .remote(format!("{}/*", local.origin().ascii_serialization()))
+                .permission("core:event:allow-listen")
+                .permission("core:event:allow-unlisten"),
+        )?;
         builder = builder.decorations(false);
     }
     if let Some(features) = features {
@@ -231,7 +254,10 @@ pub fn build(
     if label == "school" {
         finish_window_frame(&window)?;
         #[cfg(target_os = "windows")]
-        crate::diagnostics::attach(&window);
+        {
+            wecom::install_launch_guard(&window, owner.to_owned(), wecom_guard);
+            crate::diagnostics::attach(&window);
+        }
     }
     Ok(window)
 }
@@ -325,23 +351,48 @@ fn apply_window_frame(webview: tauri::webview::PlatformWebview) {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn launch_wecom() -> Result<(), String> {
-    let executable = windows_registry::CURRENT_USER
-        .open(r"Software\Tencent\WXWork")
-        .and_then(|key| key.get_string("Executable"))
-        .map(std::path::PathBuf::from)
-        .map_err(|_| "未找到本机企业微信，可在浏览器中登录或使用手机扫码")?;
-    if !executable.is_absolute()
-        || !executable
-            .file_name()
-            .is_some_and(|name| name.eq_ignore_ascii_case("WXWork.exe"))
+pub(crate) fn wechat_auth_callback(app: &AppHandle, url: &Url) {
+    use tauri::Emitter;
+    let Some((code, state)) = url
+        .as_str()
+        .strip_prefix("sxxt-client://auth?code=")
+        .and_then(|q| q.split_once("&state="))
+    else {
+        return;
+    };
+    if !crate::client_lock::valid_wechat_token(code)
+        || !crate::client_lock::valid_wechat_token(state)
     {
-        return Err("本机企业微信安装路径无效".into());
+        return;
     }
-    std::process::Command::new(executable)
-        .spawn()
-        .map(|_| ())
-        .map_err(|_| "未能启动本机企业微信，可在浏览器中登录或使用手机扫码".into())
+    let Some(window) = app.get_webview_window("school") else {
+        return;
+    };
+    let origin = app
+        .state::<crate::AppState>()
+        .gateway
+        .lock()
+        .ok()
+        .and_then(|g| {
+            g.as_ref()
+                .filter(|g| g.expects_wechat_return(state))
+                .map(|g| g.origin.origin())
+        });
+    if !origin.is_some_and(|origin| {
+        window
+            .url()
+            .is_ok_and(|url| url.origin() == origin && url.path().starts_with("/pc/"))
+    }) {
+        return;
+    }
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    let _ = app.emit_to(
+        tauri::EventTarget::webview_window("school"),
+        "wxwork-auth-callback",
+        serde_json::json!({ "code": code, "state": state }),
+    );
 }
 
 /// 仅把普通网页和邮件链接交给系统应用。

@@ -50,6 +50,12 @@ import { request, backendUrl } from './api/client';
 configureFilePreview({ request, backendUrl });
 
 const app = createApp(App);
+if (import.meta.env.MODE === 'desktop' && window.__PRACTICAL_DESKTOP__?.platform === 'windows' && window.__PRACTICAL_DESKTOP__.windowLabel === 'school') {
+  app.provide('listenWindowsWechatReturn', async handler => {
+    const { listen } = await import('@tauri-apps/api/event');
+    return listen('wxwork-auth-callback', event => handler(event.payload), { target: { kind: 'WebviewWindow', label: 'school' } });
+  });
+}
 app.component('ListPagination', ListPagination);
 app.component('ElTable', LocalWidthTable);
 

@@ -8,14 +8,16 @@
     <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
     <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">请在企业微信中完成确认。</p>
-    <p v-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
+    <button v-if="scan?.state === 'ready' && accounts.length === 1 && scan.returnCode && scan.receivedCode !== scan.returnCode"
+      type="button" :disabled="busy" @click="login(true)">浏览器已确认，继续登录</button>
+    <p v-else-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
     <fieldset v-if="scan?.state === 'ready' && accounts.length > 1">
       <legend><FormFieldLabel :required="true" help="选择当前学校中本人已绑定的账号">请选择登录账号</FormFieldLabel></legend>
       <label v-for="account in accounts" :key="account.id" class="account-option">
         <input v-model="selectedAccount" type="radio" :value="account.id" name="wechat-login-account" :disabled="busy">
         <span>{{ account.name }} · {{ account.login_name }}<small>{{ account.role_name }}{{ organizationLabel(account) }}</small></span>
       </label>
-      <button type="button" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
+      <button type="button" :disabled="busy || !selectedAccount" @click="login(true)">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
     <p v-if="message" class="message" role="status">{{ message }}</p>
     <p v-if="!compact" class="scan-binding-hint">首次绑定请使用账号密码登录，在个人设置中绑定企业微信。</p>
@@ -28,13 +30,15 @@
 
 <script setup>
 import FormFieldLabel from './FormFieldLabel.vue';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import WechatLoginPanel from './WechatLoginPanel.vue';
 import { readWechatH5Login, rememberWechatH5Login } from '../wechatH5Login';
 
 const props = defineProps({ request: { type: Function, required: true }, publicOrigin: { type: [String, Function], default: '' }, client: { type: String, default: 'WEB' }, direct: Boolean, compact: Boolean });
 const emit = defineEmits(['logged-in']);
 const desktop = window.__PRACTICAL_DESKTOP__;
+const listenWindowsReturn = inject('listenWindowsWechatReturn', null);
+let unlistenReturn;
 const openPanelInBrowser = typeof desktop?.openExternal === 'function' ? url => desktop.openExternal(url, 'browser') : undefined;
 const loginTitle = computed(() => props.direct ? '企业微信免密登录' : props.client === 'WEB' ? '企业微信登录' : '企业微信扫码登录');
 const scan = ref(null);
@@ -110,6 +114,7 @@ async function create() {
     if (new URL(origin).protocol !== 'https:') throw new Error('企业微信登录需要学校 HTTPS 地址，请检查学校连接。');
     const input = { client: props.client };
     if (!props.direct && props.client === 'WEB') input.web_panel = true;
+    if (listenWindowsReturn && props.compact && input.web_panel) input.windows_return = true;
     if (props.direct) {
       if (!rememberWechatH5Login()) throw new Error('请允许此页面保存本次授权状态，或使用账号密码登录。');
       input.h5_return = window.location.pathname + window.location.search + window.location.hash;
@@ -159,7 +164,8 @@ async function poll(version) {
     if (result.state === 'ready') {
       accounts.value = Array.isArray(result.accounts) ? result.accounts : [];
       selectedAccount.value = accounts.value.length === 1 ? accounts.value[0].id : null;
-      if (accounts.value.length === 1) await login();
+      current.returnCode = result.return_code;
+      if (accounts.value.length === 1 && (!current.returnCode || current.receivedCode === current.returnCode)) await login();
       return;
     }
     if (props.direct && ['pending', 'scanned'].includes(result.state)) {
@@ -194,11 +200,13 @@ function expire() {
   cancelSession(id, requester);
 }
 
-async function login() {
+async function login(manual = false) {
   if (disposed || busy.value || !selectedAccount.value || scan.value?.state !== 'ready') return;
   if (Date.now() >= scan.value.expiresAt) { expire(); return; }
   const version = generation;
   const current = scan.value;
+  const returnCode = manual ? current.returnCode : current.receivedCode;
+  if (current.returnCode && returnCode !== current.returnCode) return;
   const accountId = selectedAccount.value;
   if (!accounts.value.some(account => account.id === accountId)) return;
   const requester = current.requester;
@@ -208,7 +216,7 @@ async function login() {
   busy.value = true;
   message.value = '';
   try {
-    const result = await requester('/auth/wechat-login/consume', { method: 'POST', body: JSON.stringify({ session_id: current.session_id, account_id: accountId }), refreshOnUnauthorized: false, signal: controller.signal });
+    const result = await requester('/auth/wechat-login/consume', { method: 'POST', body: JSON.stringify({ session_id: current.session_id, account_id: accountId, return_code: current.returnCode ? returnCode : undefined }), refreshOnUnauthorized: false, signal: controller.signal });
     if (disposed || version !== generation || scan.value !== current) return;
     current.state = 'consumed';
     if (props.direct) rememberWechatH5Login(null);
@@ -233,6 +241,18 @@ function onPageHide() {
   if (props.direct) stop();
   else cancel();
 }
+
+function onWindowsReturn(payload) {
+  const current = scan.value;
+  if (!current || !current.windows_state || current.windows_state !== payload?.state || !/^[a-f0-9]{64}$/.test(payload?.code)) return;
+  current.receivedCode = payload.code;
+  if (current.state === 'ready') {
+    if (accounts.value.length === 1) void login();
+  } else if (waiting.value && !pendingController) {
+    clearTimeout(pollTimer);
+    void poll(generation);
+  }
+}
 function onPageShow(event) {
   if (event.persisted && props.direct && leavingForAuthorization) {
     leavingForAuthorization = false;
@@ -242,6 +262,10 @@ function onPageShow(event) {
 
 watch(() => [schoolOrigin(), props.client], () => { cancel(); });
 onMounted(() => {
+  if (listenWindowsReturn && props.compact && !props.direct) {
+    listenWindowsReturn(onWindowsReturn).then(off => { if (disposed) void off(); else unlistenReturn = off; })
+      .catch(() => { /* 已确认的会话仍可在原窗口领取。 */ });
+  }
   countdownTimer = setInterval(() => { now.value = Date.now(); if (scan.value && seconds.value === 0) expire(); }, 1000);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
@@ -253,6 +277,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   disposed = true;
+  unlistenReturn?.();
   clearInterval(countdownTimer);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('pageshow', onPageShow);
