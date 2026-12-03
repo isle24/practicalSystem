@@ -545,6 +545,26 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
     {
         return error(StatusCode::LOCKED, "客户端已锁定，请先验证当前账号");
     }
+    if path == "/_desktop/diagnostics" {
+        if request.method() != axum::http::Method::POST
+            || headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+                != Some(state.local.origin().ascii_serialization().as_str())
+            || state.cancel.is_cancelled()
+            || !crate::school_owner_current(&state.app, &state.owner)
+        {
+            return error(StatusCode::FORBIDDEN, "仅当前学校窗口可以使用客户端诊断");
+        }
+        let Some(window) = state.app.get_webview_window("school") else {
+            return error(StatusCode::GONE, "学校窗口已关闭");
+        };
+        let input = axum::body::to_bytes(request.into_body(), 2048).await.ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let Some(input) = input else { return error(StatusCode::BAD_REQUEST, "诊断参数无效") };
+        return match crate::diagnostics::action(window, input).await {
+            Ok(value) => local_json(serde_json::json!(value)),
+            Err(message) => error(StatusCode::BAD_REQUEST, &message),
+        };
+    }
     let authorization_cancel = state.authorization_cancel.lock().await.clone();
     if path == "/_desktop/agent-appearance" {
         if request.method() != axum::http::Method::POST
@@ -1146,10 +1166,23 @@ async fn proxy(
     if serialized {
         upstream = upstream.header(header::ACCEPT_ENCODING, "identity");
     }
-    let response = match tokio::select! {
+    let recording = crate::diagnostics::active_recording(&state.app);
+    let started = Instant::now();
+    let upstream = tokio::select! {
         _ = authorization_cancel.cancelled() => return error(StatusCode::LOCKED, "客户端已锁定或账号已变更"),
         response = upstream.send() => response,
-    } {
+    };
+    if recording.is_some() && recording == crate::diagnostics::active_recording(&state.app) {
+        let transport = upstream.as_ref().err().map(|error| {
+            if error.is_timeout() { "timeout" } else if error.is_connect() { "connect" } else { "request" }
+        });
+        crate::diagnostics::record(&state.app, "gateway", serde_json::json!({
+            "kind": "school_request", "group": crate::diagnostics::request_group(parts.uri.path()),
+            "status": upstream.as_ref().ok().map(|response| response.status().as_u16()),
+            "transport": transport, "duration_ms": started.elapsed().as_millis() as u64,
+        }));
+    }
+    let response = match upstream {
         Ok(response) => response,
         Err(error_value) => {
             return error(
@@ -1718,6 +1751,8 @@ async fn lock_session(state: &GatewayState, manual: bool) -> Result<serde_json::
     if !state.lock.is_locked() {
         return persisted.and_then(|_| state.lock.status());
     }
+    crate::diagnostics::close_tools(&state.app, "connection");
+    crate::diagnostics::close_tools(&state.app, "school");
     if manual {
         if let Some(window) = state.app.get_webview_window("school") {
             let _ = window.show();

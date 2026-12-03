@@ -41,6 +41,7 @@ pub fn build(
     });
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("实践系统")
+        .devtools(false)
         .inner_size(1360.0, 900.0)
         .min_inner_size(880.0, 580.0)
         .resizable(true)
@@ -59,7 +60,8 @@ pub fn build(
                 const abort = () => controller.abort();
                 if (signal?.aborted) controller.abort();
                 signal?.addEventListener('abort', abort, {{once:true}});
-                const timer = setTimeout(() => controller.abort(), action === 'office-preview' ? 300000 : action === 'credential-vault' ? 180000 : action === 'external' ? 90000 : 60000);
+                const timer = action === 'diagnostics' && payload.action === 'export' ? null :
+                    setTimeout(() => controller.abort(), action === 'office-preview' ? 300000 : action === 'credential-vault' ? 180000 : action === 'external' ? 90000 : 60000);
                 try {{
                     const response = await fetch('/_desktop/' + action, {{
                         method:'POST', credentials:'same-origin', signal:controller.signal,
@@ -82,6 +84,7 @@ pub fn build(
                     agent:(action,payload={{}})=>bridge('agent',{{...payload,action}}),
                     windowControls:(action)=>bridge('window',{{action}}),
                     lock:(action,payload={{}})=>bridge('lock',{{...payload,action}}),
+                    ...(context.windowLabel === 'school' ? {{ diagnostics:(input)=>bridge('diagnostics',input) }} : {{}}),
                     previewCache:(action='status',max_gb)=>bridge('preview-cache',{{action,max_gb}}),
                     previewFileUrl:(id)=>'/_desktop/preview-file?id='+encodeURIComponent(id),
                     officePreview:(action='status',payload={{}},signal)=>bridge('office-preview',{{...payload,action}},signal),
@@ -227,6 +230,8 @@ pub fn build(
     crate::input_activity::install(&window);
     if label == "school" {
         finish_window_frame(&window)?;
+        #[cfg(target_os = "windows")]
+        crate::diagnostics::attach(&window);
     }
     Ok(window)
 }

@@ -1,13 +1,13 @@
 <template>
   <main class="connection-page">
-    <fieldset class="connection-background" :inert="captchaVisible" :aria-hidden="captchaVisible ? 'true' : undefined" :disabled="captchaVisible || busy || loading || captchaLoading">
-    <header class="connection-heading">
+    <header class="connection-heading" :inert="captchaVisible">
       <span class="brand-mark" aria-hidden="true"><Building2 :size="22" /></span>
-      <div class="brand-name"><strong>实践管理系统</strong><span>{{ editingSchool ? '连接其他学校' : schoolName }}</span></div>
-      <button v-if="!switching && !editingSchool" class="login-icon login-mode-switch" type="button" :aria-label="switchLabel" :data-tip="switchLabel" @click="switchLoginMode(loginMethod === 'password' ? 'wechat' : 'password')">
+      <div class="brand-name"><DesktopDiagnostics :request="diagnosticsRequest"><strong>实践管理系统</strong></DesktopDiagnostics><span>{{ editingSchool ? '连接其他学校' : schoolName }}</span></div>
+      <button v-if="!switching && !editingSchool" class="login-icon login-mode-switch" type="button" :disabled="busy || loading || captchaLoading" :aria-label="switchLabel" :data-tip="switchLabel" @click="switchLoginMode(loginMethod === 'password' ? 'wechat' : 'password')">
         <QrCode v-if="loginMethod === 'password'" :size="18" /><Monitor v-else :size="18" />
       </button>
     </header>
+    <fieldset class="connection-background" :inert="captchaVisible" :aria-hidden="captchaVisible ? 'true' : undefined" :disabled="captchaVisible || busy || loading || captchaLoading">
     <DesktopUpdateStatus v-if="connectionVisible" :key="domain" inline />
 
     <section v-if="switching" class="recent-schools" aria-label="切换学校">
@@ -91,6 +91,7 @@
 import '../../shared/loginIcons.css';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import DesktopUpdateStatus from '../../shared/components/DesktopUpdateStatus.vue';
+import DesktopDiagnostics from '../../shared/components/DesktopDiagnostics.vue';
 import { computed, ref, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
@@ -100,6 +101,7 @@ import { applyUiStyle } from '../../shared/uiStyles';
 import { useWindowAppearance } from './useWindowAppearance';
 
 const defaultSchool = { origin: 'https://sxxt.cdjcc.edu.cn', name: '成都锦城学院', login_method: 'wechat' };
+const diagnosticsRequest = input => invoke('connection_diagnostics', { input });
 const domain = ref(defaultSchool.origin);
 const schoolName = ref(defaultSchool.name);
 const remark = ref('');
@@ -555,6 +557,7 @@ async function connect(fromCaptcha = false) {
   const savedPassword = passwordLogin && !password.value ? savedPasswordSource.value || null : null;
   busy.value = true;
   error.value = '';
+  window.dispatchEvent(new CustomEvent('practical-diagnostics-event', { detail: { kind: 'school_connection', result: 'started' } }));
   try {
     const settings = await invoke('connect_school', {
       domain: domain.value,
@@ -570,6 +573,7 @@ async function connect(fromCaptcha = false) {
       captchaId: passwordLogin && captchaRequired.value ? captcha.value?.id : null,
       captchaCode: passwordLogin && captchaRequired.value ? captchaCode.value : null,
     });
+    window.dispatchEvent(new CustomEvent('practical-diagnostics-event', { detail: { kind: 'school_connection', result: 'opened' } }));
     if (!disposed) restoreProfileOnShow = 'last-login';
     if (!currentScope(version, scope)) return;
     profiles.value = settings.schools;
@@ -586,6 +590,7 @@ async function connect(fromCaptcha = false) {
     resetLoginScope();
   } catch (reason) {
     if (currentScope(version, scope)) {
+      window.dispatchEvent(new CustomEvent('practical-diagnostics-event', { detail: { kind: 'school_connection', result: 'failed' } }));
       if (savedPassword === 'legacy' && !reason?.captcha_required) {
         savedPasswordSource.value = '';
         rememberPassword.value = false;

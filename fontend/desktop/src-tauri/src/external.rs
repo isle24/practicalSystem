@@ -89,6 +89,7 @@ pub fn open_authenticated(
         WebviewUrl::External(Url::parse("about:blank").map_err(|_| "无法创建认证窗口")?),
     )
     .title(format!("{} - 外部网页", url.host_str().unwrap_or("网页")))
+    .devtools(false)
     .inner_size(1180.0, 820.0)
     .incognito(true)
     .on_navigation(move |target| {
@@ -157,6 +158,7 @@ pub fn open_sso(
         WebviewUrl::External(Url::parse("about:blank").map_err(|_| "无法创建授权窗口")?),
     )
     .title("应用授权")
+    .devtools(false)
     .inner_size(1180.0, 820.0)
     .incognito(true)
     .on_navigation(move |url| sso_navigation_allowed(url, &issuer, &target_origin))
@@ -267,6 +269,7 @@ fn build(
         WebviewUrl::External(url),
     )
     .title(title)
+    .devtools(false)
     .inner_size(1180.0, 820.0)
     .min_inner_size(600.0, 420.0)
     .resizable(true)

@@ -13,6 +13,7 @@ mod client_lock;
 mod connection;
 mod connection_login;
 mod credential_vault;
+mod diagnostics;
 mod downloads;
 mod external;
 mod favorite_auth;
@@ -533,6 +534,7 @@ async fn connect_school(
                 .and_then(|_| school.unminimize())
                 .and_then(|_| school.set_focus())
                 .map_err(|_| "无法显示学校登录窗口，请重试")?;
+            diagnostics::close_tools(&app, "connection");
             let _ = window.hide();
             return Ok(settings);
         }
@@ -827,6 +829,7 @@ async fn activate_school(
             }
         }
     }
+    diagnostics::close_tools(app, "connection");
     let _ = window.hide();
     Ok(settings)
 }
@@ -1023,6 +1026,7 @@ fn handle_menu(app: &AppHandle, id: &str) {
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .manage(AppState::default())
+        .manage(diagnostics::Diagnostics::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -1033,6 +1037,7 @@ pub fn run() {
         )
         .invoke_handler(tauri::generate_handler![
             gateway::agent_request,
+            diagnostics::connection_diagnostics,
             read_connection_settings,
             read_school_appearance,
             updater::select_connection_update_school,
@@ -1061,6 +1066,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(target_os = "windows")]
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                diagnostics::forget(window.label());
+            }
             if matches!(event, tauri::WindowEvent::Focused(true))
                 && window.label() != "school"
                 && window.label() != "connection"
@@ -1078,6 +1087,7 @@ pub fn run() {
             }
             if window.label() == "connection" {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    diagnostics::close_tools(window.app_handle(), "connection");
                     updater::cancel_connection(None);
                     let pending = window
                         .app_handle()

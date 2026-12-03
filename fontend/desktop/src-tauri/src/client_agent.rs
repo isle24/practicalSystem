@@ -178,6 +178,7 @@ pub fn open(app: &AppHandle, connection: &Connection, owner: &str) -> Result<Val
     let page = WebviewUrl::App(format!("agent.html?{session}").into());
     let window = WebviewWindowBuilder::new(app, &label, page)
             .title("客户端 Agent - 实践系统")
+            .devtools(false)
             .inner_size(1360.0, 900.0)
             .min_inner_size(880.0, 580.0)
             .resizable(true)

@@ -1,7 +1,10 @@
 <template>
   <button v-if="autoHide" type="button" class="native-title-edge" aria-label="显示窗口控制" aria-controls="desktop-native-titlebar" @pointerenter="hovered = true" @focus="hovered = true" @blur="hovered = false" @pointerleave="hovered = false" />
   <header id="desktop-native-titlebar" class="desktop-native-titlebar" :class="{ mac: platform === 'macos', revealed: !autoHide || hovered || menuOpen }" @pointerenter="hovered = true" @pointerleave="hovered = false">
-    <div class="native-title-drag" @mousedown="drag" @dblclick="act('maximize')"><span>实践系统</span></div>
+    <div class="native-title-drag" @mousedown="drag" @dblclick="act('maximize')">
+      <DesktopDiagnostics v-if="bridge?.diagnostics" :request="bridge.diagnostics" :disabled="locked"><span>实践系统</span></DesktopDiagnostics>
+      <span v-else>实践系统</span>
+    </div>
     <button v-if="active && bridge?.agent" type="button" class="native-title-agent" title="打开 Agent 独立模块" @click="openAgent"><Bot :size="16" /><span>Agent</span></button>
     <div v-if="active" class="native-title-user"><slot /></div>
     <div class="native-title-controls">
@@ -14,7 +17,8 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { Bot, Copy, Minus, Square, X } from '@lucide/vue';
-const props = defineProps({ active: { type: Boolean, default: false }, autoHide: { type: Boolean, default: false }, menuOpen: Boolean, maximized: Boolean, controls: { type: Function, required: true } });
+import DesktopDiagnostics from '../../../shared/components/DesktopDiagnostics.vue';
+const props = defineProps({ active: { type: Boolean, default: false }, autoHide: { type: Boolean, default: false }, menuOpen: Boolean, maximized: Boolean, locked: Boolean, controls: { type: Function, required: true } });
 const emit = defineEmits(['window-action', 'error']);
 const bridge = window.__PRACTICAL_DESKTOP__;
 const platform = bridge?.platform || '';

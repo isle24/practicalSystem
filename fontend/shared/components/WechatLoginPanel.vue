@@ -61,6 +61,10 @@ function toggleView() { mobileSelected.value = !mobileSelected.value; }
 
 function panelMessage(event) {
   if (!frame.value || event.source !== frame.value.contentWindow || event.origin !== props.publicOrigin) return;
+  const result = /^practical-wecom-panel-(ready|desktop-available|desktop-offline|unavailable)$/.exec(event.data?.type);
+  if (nativeSchool && result) {
+    window.dispatchEvent(new CustomEvent('practical-diagnostics-event', { detail: { kind: 'wecom', state: result[1].replace('-', '_') } }));
+  }
   if (event.data?.type === 'practical-wecom-panel-ready') ready.value = true;
   if (event.data?.type === 'practical-wecom-panel-desktop-available') {
     desktopAvailable.value = true;
