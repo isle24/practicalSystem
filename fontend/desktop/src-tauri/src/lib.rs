@@ -518,40 +518,39 @@ async fn connect_school(
     let origin = connection::school_origin(&domain)?;
     let settings = connection::load(&app)?;
     if let Some(school) = app.get_webview_window("school") {
-        let same_school = state
+        let same_school_login = state
             .gateway
             .lock()
             .map_err(|_| "连接状态不可用")?
             .as_ref()
-            .is_some_and(|gateway| gateway.remote.origin() == origin.origin());
-        if !recovery
-            && same_school
-            && settings.last_username == username.trim()
-            && !has_password
-            && settings.schools.iter().any(|profile| {
-                profile.origin == origin.origin().ascii_serialization()
-                    && profile.username == settings.last_username
-                    && (profile.login_method == login_method
-                        || profile.login_method.is_empty() && login_method == "wechat")
-            })
-        {
-            let _ = school.unminimize();
-            let _ = school.set_focus();
+            .is_some_and(|gateway| {
+                gateway.remote.origin() == origin.origin() && gateway.lock.is_signed_out()
+            });
+        if same_school_login && !has_password && !recovery {
+            school
+                .eval(format!("window.dispatchEvent(new CustomEvent('practical-client-show-login', {{ detail: '{login_method}' }}))"))
+                .and_then(|_| school.show())
+                .and_then(|_| school.unminimize())
+                .and_then(|_| school.set_focus())
+                .map_err(|_| "无法显示学校登录窗口，请重试")?;
             let _ = window.hide();
             return Ok(settings);
         }
-        let proceed = app
-            .dialog()
-            .message("重新连接学校或账号将关闭当前学校的所有窗口，并结束本次登录。请先保存正在填写的内容。")
-            .title("重新连接")
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "重新连接".into(),
-                "取消".into(),
-            ))
-            .blocking_show();
-        if !proceed {
-            discard_pending_login(&app, Some(login_scope.as_str())).await?;
-            return Err("已取消切换，当前学校保持打开".into());
+        if !same_school_login {
+            let proceed = app
+                .dialog()
+                .message("重新连接学校或账号将关闭当前学校的所有窗口，并结束本次登录。请先保存正在填写的内容。")
+                .title("重新连接")
+                .parent(&window)
+                .buttons(MessageDialogButtons::OkCancelCustom(
+                    "重新连接".into(),
+                    "取消".into(),
+                ))
+                .blocking_show();
+            if !proceed {
+                discard_pending_login(&app, Some(login_scope.as_str())).await?;
+                return Err("已取消切换，当前学校保持打开".into());
+            }
         }
     }
     let preferred_port = settings
@@ -737,7 +736,23 @@ async fn activate_school(
         .map_err(|reason| format!("原学校退出未完成，当前学校连接已保留：{reason}"))?
     {
         state.gateway.lock().map_err(|_| "连接状态不可用")?.take();
-        windows::close_school(app, &owner);
+        windows::close_account_windows(app, &owner);
+    }
+    if let Some(previous) = app.get_webview_window("school") {
+        // Tauri 在 Destroyed 事件中释放窗口标签。
+        let closed = Arc::new(tokio::sync::Notify::new());
+        let signal = closed.clone();
+        previous.on_window_event(move |event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                signal.notify_one();
+            }
+        });
+        previous
+            .destroy()
+            .map_err(|_| "无法关闭原学校窗口，请重试")?;
+        tokio::time::timeout(std::time::Duration::from_secs(10), closed.notified())
+            .await
+            .map_err(|_| "原学校窗口仍在关闭，请稍后重试")?;
     }
     if login_scope_cancelled(state, login_scope) {
         return Err("登录连接已取消，请重新连接".into());

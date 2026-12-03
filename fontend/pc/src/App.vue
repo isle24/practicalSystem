@@ -9281,8 +9281,12 @@ async function openConnectionEntry(action) {
   }
 }
 
-function resumeLoginPanel() {
+function resumeLoginPanel(event) {
   loginInConnectionWindow.value = false;
+  const method = event?.detail;
+  if (isLoggedIn.value || !['wechat', 'iam'].includes(method)) return;
+  loginMethod.value = method;
+  if (method === 'iam' && !iamOptions.available) loadIamOptions();
 }
 
 function closeLoginHelp(event) {
@@ -18032,6 +18036,7 @@ async function initializeSession() {
 
 onMounted(() => {
   if (iamEntryRequested) clearNavigationHash();
+  if (isDesktopShell) window.addEventListener('practical-client-show-login', resumeLoginPanel);
   window.addEventListener('hashchange', handleHashNavigation);
   window.addEventListener('keydown', lockShortcut);
   window.addEventListener('practical-auth-expired', handleAuthExpired);
@@ -18055,6 +18060,7 @@ onBeforeUnmount(() => {
   workspaceSourceEpoch.value++;
   window.removeEventListener('hashchange', handleHashNavigation);
   window.removeEventListener('focus', resumeLoginPanel);
+  window.removeEventListener('practical-client-show-login', resumeLoginPanel);
   window.removeEventListener('keydown', lockShortcut);
   unlockVersion++;
   window.removeEventListener('practical-auth-expired', handleAuthExpired);

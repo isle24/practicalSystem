@@ -110,6 +110,11 @@ impl ClientLock {
     pub fn is_locked(&self) -> bool {
         self.locked.load(Ordering::Acquire)
     }
+    pub fn is_signed_out(&self) -> bool {
+        self.details
+            .lock()
+            .is_ok_and(|details| !self.is_locked() && details.context.is_none())
+    }
     pub fn password_context(&self, locked: bool) -> Result<(Value, u64), String> {
         let details = self.details.lock().map_err(|_| "本机锁定状态不可用")?;
         if self.is_locked() != locked {
