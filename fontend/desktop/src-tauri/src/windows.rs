@@ -319,6 +319,26 @@ fn apply_window_frame(webview: tauri::webview::PlatformWebview) {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn launch_wecom() -> Result<(), String> {
+    let executable = windows_registry::CURRENT_USER
+        .open(r"Software\Tencent\WXWork")
+        .and_then(|key| key.get_string("Executable"))
+        .map(std::path::PathBuf::from)
+        .map_err(|_| "未找到本机企业微信，可在浏览器中登录或使用手机扫码")?;
+    if !executable.is_absolute()
+        || !executable
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("WXWork.exe"))
+    {
+        return Err("本机企业微信安装路径无效".into());
+    }
+    std::process::Command::new(executable)
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "未能启动本机企业微信，可在浏览器中登录或使用手机扫码".into())
+}
+
 /// 仅把普通网页和邮件链接交给系统应用。
 fn open_external(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "https" | "http" | "mailto")

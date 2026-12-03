@@ -1,6 +1,6 @@
 [package]
 name = "practical-system-desktop"
-version = "0.3.72"
+version = "0.3.73"
 description = "Practical System desktop client"
 edition = "2021"
 rust-version = "1.88"
@@ -56,6 +56,8 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "CALayer", "objc2-core-foundation"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.38.2"
+windows-registry = "0.6.1"
 windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
 winx = "0.36.4"
 

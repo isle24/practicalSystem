@@ -322,6 +322,20 @@ async fn ask(window: WebviewWindow, message: String, yes: &str, no: &str) -> boo
 }
 
 fn update_window(app: &AppHandle, origin: &Url) -> Option<WebviewWindow> {
+    let connection = app.get_webview_window("connection").filter(|window| {
+        window.is_visible().unwrap_or(false)
+            && CONNECTION_SCHOOL.lock().is_ok_and(|selected| {
+                selected
+                    .as_ref()
+                    .is_some_and(|(school, _)| school == origin)
+            })
+    });
+    if connection
+        .as_ref()
+        .is_some_and(|window| window.is_focused().unwrap_or(false))
+    {
+        return connection;
+    }
     let connected = app
         .state::<crate::AppState>()
         .gateway
@@ -333,15 +347,9 @@ fn update_window(app: &AppHandle, origin: &Url) -> Option<WebviewWindow> {
                 .is_some_and(|gateway| &gateway.remote == origin)
         });
     if connected {
-        app.get_webview_window("school")
-    } else if CONNECTION_SCHOOL.lock().is_ok_and(|selected| {
-        selected
-            .as_ref()
-            .is_some_and(|(school, _)| school == origin)
-    }) {
-        app.get_webview_window("connection")
+        app.get_webview_window("school").or(connection)
     } else {
-        None
+        connection
     }
 }
 

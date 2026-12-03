@@ -44,6 +44,49 @@ pub fn poll(app: &AppHandle, owner: &str, lock: &crate::client_lock::ClientLock)
 }
 
 pub fn install(window: &WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        use webview2_com::{
+            AcceleratorKeyPressedEventHandler,
+            Microsoft::Web::WebView2::Win32::COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
+        };
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetKeyState, VK_CONTROL, VK_L, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+        };
+        let app = window.app_handle().clone();
+        let _ = window.with_webview(move |webview| unsafe {
+            let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut key = 0;
+                args.VirtualKey(&mut key)?;
+                if key != u32::from(VK_L) {
+                    return Ok(());
+                }
+                let mut kind = Default::default();
+                args.KeyEventKind(&mut kind)?;
+                let pressed = |key: u16| GetKeyState(i32::from(key)) < 0;
+                if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    && pressed(VK_CONTROL)
+                    && pressed(VK_SHIFT)
+                    && !pressed(VK_MENU)
+                    && !pressed(VK_LWIN)
+                    && !pressed(VK_RWIN)
+                {
+                    args.SetHandled(true)?;
+                    let mut status = Default::default();
+                    args.PhysicalKeyStatus(&mut status)?;
+                    if !status.WasKeyDown.as_bool() {
+                        crate::gateway::lock_from_shortcut(&app);
+                    }
+                }
+                Ok(())
+            }));
+            let mut token = 0;
+            let _ = webview
+                .controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token);
+        });
+    }
     #[cfg(target_os = "linux")]
     {
         use gtk::prelude::*;
@@ -51,7 +94,17 @@ pub fn install(window: &WebviewWindow) {
         let label = window.label().to_owned();
         let _ = window.with_webview(move |webview| {
             webview.inner().connect_event(move |_, event| {
-                use gtk::gdk::EventType;
+                use gtk::gdk::{keys, EventKey, EventType, ModifierType};
+                if event.event_type() == EventType::KeyPress
+                    && event.downcast_ref::<EventKey>().is_some_and(|key| {
+                        key.keyval().to_lower() == keys::constants::l
+                            && key.state() & gtk::accelerator_get_default_mod_mask()
+                                == ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK
+                    })
+                {
+                    crate::gateway::lock_from_shortcut(&app);
+                    return gtk::glib::Propagation::Stop;
+                }
                 if matches!(
                     event.event_type(),
                     EventType::KeyPress
@@ -85,6 +138,6 @@ pub fn install(window: &WebviewWindow) {
             });
         });
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let _ = window;
 }

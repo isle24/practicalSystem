@@ -169,6 +169,7 @@ function clearUpdateSchool() {
 async function checkConnectionUpdate(interactive = false) {
   const address = domain.value.trim();
   if (!address || disposed || document.hidden) return;
+  if (!interactive && loginMethod.value !== 'password' && !error.value) return;
   if (updateSchool === address) {
     if (updateRequest.value) return updateRequest.value;
     if (!interactive && Date.now() < nextUpdateCheck) return;
@@ -363,7 +364,6 @@ onMounted(async () => {
     const tryAutoLogin = recent.auto_login && profileLoginMethod(recent) === 'password' && !requireFreshLogin.value;
     applySchool(recent);
     applyUiStyle(recent.default_ui_style);
-    startupUpdate = checkConnectionUpdate();
     const appearance = await refreshSchoolAppearance();
     if (disposed) return;
     const preferred = (appearance || recent).default_login_method === 'password' ? 'password' : 'wechat';
@@ -379,8 +379,8 @@ onMounted(async () => {
     if (!disposed) error.value = String(reason);
   } finally {
     if (!disposed) {
-      startupUpdate ??= checkConnectionUpdate();
       loading.value = false;
+      startupUpdate = checkConnectionUpdate();
     }
   }
   if (disposed) return;
@@ -591,6 +591,7 @@ async function connect(fromCaptcha = false) {
         rememberPassword.value = false;
       }
       showLoginFailure(reason);
+      if (!passwordLogin) checkConnectionUpdate();
     }
   } finally {
     if (!disposed && operation === operationVersion) busy.value = false;

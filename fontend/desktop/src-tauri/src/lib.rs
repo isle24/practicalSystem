@@ -872,6 +872,13 @@ fn application_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &settings,
             &MenuItem::with_id(
                 app,
+                "lock-client",
+                "锁定客户端",
+                true,
+                Some("CmdOrCtrl+Shift+L"),
+            )?,
+            &MenuItem::with_id(
+                app,
                 "client-agent",
                 "客户端 Agent…",
                 true,
@@ -926,6 +933,10 @@ fn application_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 /// 处理原生导航与窗口菜单。
 #[cfg(target_os = "macos")]
 fn handle_menu(app: &AppHandle, id: &str) {
+    if id == "lock-client" {
+        gateway::lock_from_shortcut(app);
+        return;
+    }
     if id == "client-agent" {
         if let Some(window) = app.get_webview_window("school") {
             let _ = window
@@ -1041,6 +1052,10 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if let Some(window) = app.get_webview_window("connection") {
+                input_activity::install(&window);
+            }
             crate::credential_vault::initialize(app.path().app_config_dir()?)
                 .map_err(std::io::Error::other)?;
             Ok(())

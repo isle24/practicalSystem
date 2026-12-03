@@ -366,7 +366,7 @@ pub async fn start(
                     .connecting
                     .load(std::sync::atomic::Ordering::Acquire)
             {
-                if let Err(message) = lock_session(&timer_state).await {
+                if let Err(message) = lock_session(&timer_state, false).await {
                     timer_state
                         .app
                         .dialog()
@@ -526,7 +526,7 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
         return error(StatusCode::UNAUTHORIZED, "请从客户端连接学校");
     }
     if state.lock.due() {
-        let _ = lock_session(&state).await;
+        let _ = lock_session(&state, false).await;
     }
     if path == "/_desktop/lock" {
         return lock_request(state, request).await;
@@ -840,12 +840,36 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
             {
                 return error(StatusCode::BAD_REQUEST, &message);
             }
-        } else if let Err(message) = crate::external::open(
-            &state.app,
-            input["url"].as_str().unwrap_or(""),
-            input["mode"].as_str().unwrap_or("client"),
-        ) {
-            return error(StatusCode::BAD_REQUEST, &message);
+        } else {
+            let address = input["url"].as_str().unwrap_or("");
+            let mode = input["mode"].as_str().unwrap_or("client");
+            let result = match mode {
+                #[cfg(target_os = "windows")]
+                "wechat-client" | "wechat-browser" => {
+                    let Some(panel) = state
+                        .active_wechat_panel(None)
+                        .filter(|url| url.as_str() == address)
+                    else {
+                        return error(StatusCode::GONE, "本次企业微信登录已失效，请刷新二维码");
+                    };
+                    if !crate::school_owner_current(&state.app, &state.owner) {
+                        return error(StatusCode::GONE, "学校连接已变更，请重新操作");
+                    }
+                    if mode == "wechat-client" {
+                        crate::windows::launch_wecom()
+                    } else {
+                        state
+                            .app
+                            .opener()
+                            .open_url(panel.as_str(), None::<&str>)
+                            .map_err(|_| "未能打开系统浏览器，可使用手机扫码".into())
+                    }
+                }
+                _ => crate::external::open(&state.app, address, mode),
+            };
+            if let Err(message) = result {
+                return error(StatusCode::BAD_REQUEST, &message);
+            }
         }
         let mut response = Response::new(Body::from("{\"ok\":true}"));
         response.headers_mut().insert(
@@ -1292,7 +1316,7 @@ pub async fn agent_request(
         .ok_or_else(forbidden)?;
     let view = crate::client_agent::view(&state.owner, &window).map_err(|msg| (400, msg))?;
     if state.lock.due() {
-        let _ = lock_session(&state).await;
+        let _ = lock_session(&state, false).await;
     }
     let cancel = state.authorization_cancel.lock().await.clone();
     let locked = || (423, "客户端已锁定或账号已变更".to_owned());
@@ -1651,7 +1675,30 @@ fn is_wechat_panel_url(origin: &Url, url: &Url) -> bool {
             .is_some_and(crate::client_lock::valid_wechat_token)
 }
 
-async fn lock_session(state: &GatewayState) -> Result<serde_json::Value, String> {
+pub fn lock_from_shortcut(app: &tauri::AppHandle) {
+    let state = app
+        .state::<crate::AppState>()
+        .gateway
+        .lock()
+        .ok()
+        .and_then(|active| active.as_ref().map(|gateway| gateway.state.clone()));
+    let Some(state) = state else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Err(message) = lock_session(&state, true).await {
+            state
+                .app
+                .dialog()
+                .message(message)
+                .title("客户端锁定")
+                .show(|_| {});
+        }
+    });
+}
+
+async fn lock_session(state: &GatewayState, manual: bool) -> Result<serde_json::Value, String> {
+    if state.lock.is_locked() || state.lock.is_signed_out() {
+        return state.lock.status();
+    }
     let app_state = state.app.state::<crate::AppState>();
     if app_state
         .connecting
@@ -1666,13 +1713,17 @@ async fn lock_session(state: &GatewayState) -> Result<serde_json::Value, String>
     if state.cancel.is_cancelled() {
         return Err("学校连接已关闭".into());
     }
-    if state.lock.is_locked() {
-        return state.lock.status();
-    }
     state.clear_wechat_panel(None);
     let persisted = state.lock.begin(&state.app, &state.owner);
     if !state.lock.is_locked() {
         return persisted.and_then(|_| state.lock.status());
+    }
+    if manual {
+        if let Some(window) = state.app.get_webview_window("school") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
     }
     crate::client_agent::cancel_owner(&state.owner);
     {
@@ -1765,7 +1816,7 @@ async fn lock_action(
     }
     match action {
         "status" => return state.lock.status(),
-        "manual" => return lock_session(state).await,
+        "manual" => return lock_session(state, true).await,
         "activity" => {
             state.lock.activity();
             return state.lock.status();

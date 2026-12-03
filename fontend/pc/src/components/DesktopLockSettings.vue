@@ -1,6 +1,6 @@
 <template>
   <section class="profile-panel-card desktop-lock-settings">
-    <header><strong>客户端锁定</strong><small>自动锁定设置仅保存在本机。</small></header>
+    <header><strong>客户端锁定</strong><small>在客户端窗口按 <kbd>{{ lockShortcut }}</kbd> 可立即锁定。自动锁定设置仅保存在本机。</small></header>
     <form @submit.prevent="save">
       <div class="lock-setting-row"><div><strong id="desktop-lock-enabled">无操作自动锁定</strong><small>可用账号密码、本机锁屏密码或企业微信解锁。</small></div><el-switch v-model="enabled" aria-labelledby="desktop-lock-enabled" :disabled="lock.busy || lock.locked" /></div>
       <div class="lock-setting-row"><label for="desktop-lock-minutes"><FormFieldLabel :required="true" help="1-480 的整数；关闭自动锁定后保留此时长">无操作时长（分钟）</FormFieldLabel></label><el-input-number id="desktop-lock-minutes" v-model="minutes" :min="1" :max="480" :precision="0" :disabled="lock.busy || lock.locked || !enabled" /></div>
@@ -21,6 +21,7 @@ import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { onBeforeUnmount, ref, watch } from 'vue';
 const props = defineProps({ lock: { type: Object, required: true } });
 const emit = defineEmits(['close']);
+const lockShortcut = window.__PRACTICAL_DESKTOP__?.platform === 'macos' ? 'Command + Shift + L' : 'Ctrl + Shift + L';
 const enabled = ref(true);
 const minutes = ref(30);
 const message = ref('');

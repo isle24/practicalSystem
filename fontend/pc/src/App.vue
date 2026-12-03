@@ -76,7 +76,8 @@
         <button v-if="wechatPanel?.canSwitch" type="button" class="login-icon" :aria-label="wechatViewLabel" :data-tip="wechatViewLabel" @click="wechatPanel.toggleView()"><UsersRound :size="17" aria-hidden="true" /></button>
         <button type="button" class="login-icon" :disabled="loginState.loading || registerState.loading" aria-label="忘记密码" data-tip="忘记密码" @click="openPasswordRecovery"><LockKeyholeOpen :size="17" aria-hidden="true" /></button>
         <button v-if="isDesktopShell && !pendingSsoResume && !cliEntryMode" type="button" class="login-icon" aria-label="切换学校" data-tip="切换学校" @click="openConnectionEntry('switch-school')"><Building2 :size="17" aria-hidden="true" /></button>
-        <ClientDownloadButton compact class="login-icon" data-tip="下载客户端" />
+        <button v-if="isDesktopShell" type="button" class="login-icon" aria-label="检查更新" :data-tip="`检查更新 · v${clientVersion}`" @click="checkLoginUpdate(true)"><Download :size="17" aria-hidden="true" /></button>
+        <ClientDownloadButton v-else compact class="login-icon" data-tip="下载客户端" />
         <details :key="loginMethod" class="login-help" @keydown.esc.prevent="closeLoginHelp">
           <summary class="login-icon" aria-label="登录帮助" data-tip="登录帮助"><CircleHelp :size="17" aria-hidden="true" /></summary>
           <div class="login-help-content">
@@ -6173,6 +6174,25 @@ const currentExternalItem = ref(null);
 let messagePreviewVersion = 0;
 let clockTimer;
 const isLoggedIn = computed(() => Boolean(permissionState.context.account_id));
+const nativeLoginVisible = computed(() => isDesktopShell && !startupState.loading && !startupState.error
+  && (!isLoggedIn.value || pendingSsoResume.value) && !desktopIsLocked.value && loginPanelActive.value);
+let nextLoginUpdateCheck = 0;
+
+function checkLoginUpdate(interactive) {
+  window.__PRACTICAL_DESKTOP__.checkUpdate(interactive).catch(error => {
+    nextLoginUpdateCheck = 0;
+    if (interactive) loginState.message = error.message;
+  });
+}
+
+function refreshLoginUpdate(event) {
+  if (!nativeLoginVisible.value || document.hidden || navigator.onLine === false) return;
+  if (event?.type !== 'online' && Date.now() < nextLoginUpdateCheck) return;
+  nextLoginUpdateCheck = Date.now() + 300000;
+  checkLoginUpdate(false);
+}
+
+watch(nativeLoginVisible, () => refreshLoginUpdate());
 const businessAccountId = computed(() => schoolDemo.subject?.id || permissionState.context.account_id);
 const downloadReminderScope = computed(() => JSON.stringify([publicSchoolOrigin,
   permissionState.context.school_database_id || permissionState.context.school_id, businessAccountId.value]));
@@ -17926,13 +17946,6 @@ async function lockClient() {
   catch (error) { ElMessage.error(error.message); }
 }
 
-function lockShortcut(event) {
-  if (event.isTrusted && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'l') {
-    event.preventDefault();
-    lockClient();
-  }
-}
-
 watch(() => [desktopLock.locked, desktopLock.initialized], async ([locked, initialized], previous = []) => {
   if (!initialized) return;
   const [wasLocked, wasInitialized] = previous;
@@ -18036,9 +18049,12 @@ async function initializeSession() {
 
 onMounted(() => {
   if (iamEntryRequested) clearNavigationHash();
-  if (isDesktopShell) window.addEventListener('practical-client-show-login', resumeLoginPanel);
+  if (isDesktopShell) {
+    window.addEventListener('practical-client-show-login', resumeLoginPanel);
+    window.addEventListener('focus', refreshLoginUpdate);
+    window.addEventListener('online', refreshLoginUpdate);
+  }
   window.addEventListener('hashchange', handleHashNavigation);
-  window.addEventListener('keydown', lockShortcut);
   window.addEventListener('practical-auth-expired', handleAuthExpired);
   window.addEventListener('practical-open-current-link', handleCurrentExternal);
   document.addEventListener('visibilitychange', refreshVisibleDesktop);
@@ -18060,8 +18076,9 @@ onBeforeUnmount(() => {
   workspaceSourceEpoch.value++;
   window.removeEventListener('hashchange', handleHashNavigation);
   window.removeEventListener('focus', resumeLoginPanel);
+  window.removeEventListener('focus', refreshLoginUpdate);
+  window.removeEventListener('online', refreshLoginUpdate);
   window.removeEventListener('practical-client-show-login', resumeLoginPanel);
-  window.removeEventListener('keydown', lockShortcut);
   unlockVersion++;
   window.removeEventListener('practical-auth-expired', handleAuthExpired);
   window.removeEventListener('practical-open-current-link', handleCurrentExternal);
