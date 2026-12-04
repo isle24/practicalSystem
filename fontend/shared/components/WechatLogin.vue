@@ -8,16 +8,14 @@
     <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
     <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">请在企业微信中完成确认。</p>
-    <button v-if="scan?.state === 'ready' && accounts.length === 1 && scan.returnCode && scan.receivedCode !== scan.returnCode"
-      type="button" :disabled="busy" @click="login(true)">浏览器已确认，继续登录</button>
-    <p v-else-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
+    <p v-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
     <fieldset v-if="scan?.state === 'ready' && accounts.length > 1">
       <legend><FormFieldLabel :required="true" help="选择当前学校中本人已绑定的账号">请选择登录账号</FormFieldLabel></legend>
       <label v-for="account in accounts" :key="account.id" class="account-option">
         <input v-model="selectedAccount" type="radio" :value="account.id" name="wechat-login-account" :disabled="busy">
         <span>{{ account.name }} · {{ account.login_name }}<small>{{ account.role_name }}{{ organizationLabel(account) }}</small></span>
       </label>
-      <button type="button" :disabled="busy || !selectedAccount" @click="login(true)">{{ busy ? '正在登录' : '确认登录' }}</button>
+      <button type="button" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
     <p v-if="message" class="message" role="status">{{ message }}</p>
     <p v-if="!compact" class="scan-binding-hint">首次绑定请使用账号密码登录，在个人设置中绑定企业微信。</p>
@@ -165,7 +163,7 @@ async function poll(version) {
       accounts.value = Array.isArray(result.accounts) ? result.accounts : [];
       selectedAccount.value = accounts.value.length === 1 ? accounts.value[0].id : null;
       current.returnCode = result.return_code;
-      if (accounts.value.length === 1 && (!current.returnCode || current.receivedCode === current.returnCode)) await login();
+      if (accounts.value.length === 1) await login();
       return;
     }
     if (props.direct && ['pending', 'scanned'].includes(result.state)) {
@@ -200,13 +198,11 @@ function expire() {
   cancelSession(id, requester);
 }
 
-async function login(manual = false) {
+async function login() {
   if (disposed || busy.value || !selectedAccount.value || scan.value?.state !== 'ready') return;
   if (Date.now() >= scan.value.expiresAt) { expire(); return; }
   const version = generation;
   const current = scan.value;
-  const returnCode = manual ? current.returnCode : current.receivedCode;
-  if (current.returnCode && returnCode !== current.returnCode) return;
   const accountId = selectedAccount.value;
   if (!accounts.value.some(account => account.id === accountId)) return;
   const requester = current.requester;
@@ -216,7 +212,7 @@ async function login(manual = false) {
   busy.value = true;
   message.value = '';
   try {
-    const result = await requester('/auth/wechat-login/consume', { method: 'POST', body: JSON.stringify({ session_id: current.session_id, account_id: accountId, return_code: current.returnCode ? returnCode : undefined }), refreshOnUnauthorized: false, signal: controller.signal });
+    const result = await requester('/auth/wechat-login/consume', { method: 'POST', body: JSON.stringify({ session_id: current.session_id, account_id: accountId, return_code: current.returnCode }), refreshOnUnauthorized: false, signal: controller.signal });
     if (disposed || version !== generation || scan.value !== current) return;
     current.state = 'consumed';
     if (props.direct) rememberWechatH5Login(null);
@@ -243,15 +239,10 @@ function onPageHide() {
 }
 
 function onWindowsReturn(payload) {
-  const current = scan.value;
-  if (!current || !current.windows_state || current.windows_state !== payload?.state || !/^[a-f0-9]{64}$/.test(payload?.code)) return;
-  current.receivedCode = payload.code;
-  if (current.state === 'ready') {
-    if (accounts.value.length === 1) void login();
-  } else if (waiting.value && !pendingController) {
-    clearTimeout(pollTimer);
-    void poll(generation);
-  }
+  const state = scan.value?.windows_state;
+  if (!state || state !== payload?.state || !waiting.value || pendingController) return;
+  clearTimeout(pollTimer);
+  void poll(generation);
 }
 function onPageShow(event) {
   if (event.persisted && props.direct && leavingForAuthorization) {
