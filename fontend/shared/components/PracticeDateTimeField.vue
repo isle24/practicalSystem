@@ -2,7 +2,7 @@
 import { computed, ref, watchEffect } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 
-const props = defineProps({ field: { type: Object, required: true }, native: Boolean });
+const props = defineProps({ field: { type: Object, required: true }, native: Boolean, chineseDate: Boolean });
 const model = defineModel({ type: String, default: '' });
 const dateInput = ref(null);
 const date = computed(() => model.value.slice(0, 10));
@@ -11,6 +11,14 @@ const minute = computed(() => model.value.slice(14, 16));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
 const hours = minutes.slice(0, 24);
 watchEffect(() => dateInput.value?.setCustomValidity(props.field.error || ''));
+
+function isDateDisabled(day) {
+  const { min, max } = props.field;
+  return Boolean(
+    (min && day < new Date(`${min.slice(0, 10)}T00:00:00`))
+    || (max && day > new Date(`${max.slice(0, 10)}T23:59:59.999`))
+  );
+}
 
 function outsideWindow(time) {
   const value = `${date.value}T${time}` + (props.field.defaultTime && time.length === 5 ? ':00' : '');
@@ -44,10 +52,25 @@ function changeTime(day, selectedHour, selectedMinute) {
 </script>
 
 <template>
-  <fieldset class="plan-date-field">
+  <fieldset class="plan-date-field" :aria-invalid="chineseDate && field.error ? 'true' : undefined">
     <legend><FormFieldLabel :required="field.defaultTime ? true : undefined" :submit-required="!field.defaultTime" :help="field.help" :error="field.error">{{ field.label }}</FormFieldLabel></legend>
-    <div class="plan-date-controls">
-      <input ref="dateInput" type="date" :name="field.key" :aria-label="`${field.label}日期`" :aria-invalid="Boolean(field.error)" :required="Boolean(field.defaultTime)" :value="date" :min="field.min.slice(0, 10)" :max="field.max.slice(0, 10)" @input="changeDate($event.target.value)">
+    <div class="plan-date-controls" :class="{ 'plan-date-controls--chinese': chineseDate }">
+      <component
+        :is="'ElDatePicker'"
+        v-if="chineseDate"
+        class="plan-date-picker"
+        :model-value="date"
+        :name="field.key"
+        :aria-label="`${field.label}日期`"
+        :disabled-date="isDateDisabled"
+        :editable="false"
+        format="YYYY年MM月DD日"
+        value-format="YYYY-MM-DD"
+        placeholder="年月日"
+        @update:model-value="changeDate"
+        @keydown.delete.prevent="changeDate('')"
+      />
+      <input v-else ref="dateInput" type="date" :name="field.key" :aria-label="`${field.label}日期`" :aria-invalid="Boolean(field.error)" :required="Boolean(field.defaultTime)" :value="date" :min="field.min.slice(0, 10)" :max="field.max.slice(0, 10)" @input="changeDate($event.target.value)">
       <select v-if="native" :aria-label="`${field.label}小时`" :value="hour" :disabled="!date" @change="changeTime(date, $event.target.value, minute)">
         <option value="">时</option>
         <option v-for="value in hours" :key="value" :disabled="outsideWindow(value)" :value="value">{{ value }}</option>
@@ -71,7 +94,14 @@ function changeTime(day, selectedHour, selectedMinute) {
 .plan-date-field { min-width: 0; margin: 0; padding: 0; border: 0; container-type: inline-size; }
 .plan-date-field legend { padding: 0 0 6px; }
 .plan-date-controls { display: grid; grid-template-columns: minmax(0, 1fr) 62px auto 62px; align-items: center; gap: 4px; }
+.plan-date-controls--chinese { grid-template-columns: minmax(0, 1fr) 56px auto 56px; }
+.plan-date-controls :deep(.plan-date-picker) { --el-date-editor-width: 100%; --el-input-height: var(--control-height, 36px); min-width: 0; }
+.plan-date-controls--chinese :deep(.el-input__wrapper), .plan-date-controls--chinese :deep(.el-select__wrapper) { padding-inline: 7px; }
 .plan-date-controls input, .plan-date-controls select { min-width: 0; width: 100%; height: var(--control-height, 36px); box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line, var(--app-line)); border-radius: var(--control-radius, 6px); background: var(--surface, var(--app-surface)); color: inherit; font: inherit; }
+@container (max-width: 290px) {
+  .plan-date-controls--chinese { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .plan-date-controls--chinese :deep(.plan-date-picker) { grid-column: 1 / -1; }
+}
 @container (max-width: 260px) {
   .plan-date-controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .plan-date-controls input[type="date"] { grid-column: 1 / -1; }

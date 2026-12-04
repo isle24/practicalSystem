@@ -40,7 +40,7 @@ jobs:
       matrix:
         include:
           - name: macOS universal
-            os: macos-latest
+            os: macos-15-intel
             target: universal-apple-darwin
             args: --target universal-apple-darwin --bundles app,dmg
             artifact: macos
