@@ -1,8 +1,9 @@
 <script setup>
 import { computed } from 'vue';
+import BusinessPage from '../BusinessPage.vue';
 import { UserRound, Palette, ShieldCheck, Bell, PenLine, HardDrive } from '@lucide/vue';
 import AppIcon from '../../../../shared/components/AppIcon.vue';
-const props = defineProps({ modelValue: { type: String, default: 'general' }, desktop: Boolean, canChooseWallpaper: { type: Boolean, default: true } });
+const props = defineProps({ guide: { type: Object, required: true }, modelValue: { type: String, default: 'general' }, desktop: Boolean, canChooseWallpaper: { type: Boolean, default: true } });
 const emit = defineEmits(['update:modelValue']);
 const tabs = computed(() => [
   { id: 'general', label: '基本资料', icon: UserRound, hint: '管理头像、姓名和联系信息。' },
@@ -27,16 +28,13 @@ const current = computed(() => tabs.value.find(tab => tab.id === props.modelValu
       </nav>
       <p>学校标识与默认壁纸<br>请前往学校设置</p>
     </aside>
-    <section class="profile-detail">
-      <header class="profile-detail-header">
-        <div><h1>{{ current.label }}</h1><p>{{ current.hint }}</p></div>
-        <div class="profile-detail-actions"><slot name="help" /><template v-if="['general', 'notifications'].includes(current.id)"><slot name="actions" /></template></div>
-      </header>
+    <BusinessPage class="profile-detail" :guide="guide" :page-key="current.id" :title="current.label" :description="current.hint">
+      <template #actions><slot name="help" /><slot v-if="['general', 'notifications'].includes(current.id)" name="actions" /></template>
       <div :key="current.id" class="profile-detail-body">
         <slot name="message" />
         <slot :name="current.id" />
       </div>
-    </section>
+    </BusinessPage>
   </div>
 </template>
 
@@ -50,12 +48,7 @@ nav button:hover { background: var(--surface-2); color: var(--text); }
 nav button.active { color: var(--primary-ink, var(--primary)); background: var(--primary-soft); font-weight: 600; }
 .profile-navigation p { padding: 0 14px; margin: auto 0 0; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .profile-detail { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.profile-detail-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 24px 28px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
-h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
-.profile-detail-header p { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
-.profile-detail-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.profile-detail-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.profile-detail-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
+.profile-detail-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
 .profile-detail-body > :deep(*) { flex-shrink: 0; }
 .profile-detail-body :deep(.profile-panel-card), .profile-detail-body :deep(.account-links), .profile-detail-body :deep(.signature-settings), .profile-detail-body :deep(.credential-vault), .profile-detail-body :deep(.preview-cache-settings) { width: 100%; padding: 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); }
 .profile-detail-body :deep(.profile-card-main) { gap: 26px; }
@@ -69,8 +62,6 @@ h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
   .profile-navigation-title, .profile-navigation p { display: none; }
   nav { display: flex; overflow-x: auto; gap: 4px; }
   nav button { padding: 10px 12px; }
-  .profile-detail-header { padding: 18px; flex-wrap: wrap; }
-  .profile-detail-body { padding: 18px; }
 }
 @media (max-width: 740px) { .profile-layout { grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr); } }
 </style>

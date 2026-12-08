@@ -123,10 +123,10 @@ onMounted(load);
 
 <template>
   <section class="school-settings" v-loading="state.loading">
-    <header class="school-settings-heading">
-      <div><h2>学校设置</h2><p>{{ state.school_name }}</p></div>
-      <el-button :icon="RefreshCw" :disabled="Boolean(state.uploading)" @click="load">刷新</el-button>
-    </header>
+    <PageHeading title="学校设置" :description="`${state.school_name || '本校'}的登录、壁纸与菜单图标设置。`">
+      <el-button :icon="RefreshCw" :loading="state.loading" :disabled="Boolean(state.uploading)" @click="load">刷新</el-button>
+      <el-button type="primary" :loading="state.uploading === 'style'" :disabled="state.loading || Boolean(state.uploading) || !styleChanged" @click="saveStyle">保存外观与登录设置</el-button>
+    </PageHeading>
     <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" />
     <section class="school-asset-card">
       <div class="school-login-setting">
@@ -146,10 +146,7 @@ onMounted(load);
           :disabled="state.loading || Boolean(state.uploading) || state.allow_personal_appearance === null" @change="styleMessage = ''" />
       </label>
       <p id="school-personal-appearance-help">{{ !state.loading && state.allow_personal_appearance === null ? '更新学校服务端后可设置此开关。' : '关闭并保存后，全校使用统一壁纸和菜单图标。再次开启后，用户需重新选择，原有壁纸素材仍可使用。' }}</p>
-      <div class="school-asset-controls">
-        <el-button type="primary" :loading="state.uploading === 'style'" :disabled="state.loading || Boolean(state.uploading) || !styleChanged" @click="saveStyle">保存学校设置</el-button>
-        <span role="status">{{ styleMessage }}</span>
-      </div>
+      <p v-if="styleMessage" role="status">{{ styleMessage }}</p>
     </section>
     <section v-for="asset in assets" :key="asset.type" class="school-asset-card">
       <div><h3>{{ asset.label }}</h3><p>{{ asset.hint }}</p></div>
@@ -187,9 +184,7 @@ onMounted(load);
 
 <style scoped>
 .school-settings { height: 100%; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
-.school-settings-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.school-settings h2, .school-settings h3 { margin: 0; font-size: 18px; }
-.school-settings h3 { font-size: 15px; }
+.school-settings h3 { margin: 0; font-size: 15px; }
 .school-settings p { color: var(--muted); font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
 .school-asset-card { border: 1px solid var(--line); border-radius: 10px; padding: 20px; background: var(--surface); }
 .school-asset-card .menu-icon-picker { margin: 18px 0; }

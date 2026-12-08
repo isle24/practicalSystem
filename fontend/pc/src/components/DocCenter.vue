@@ -1,5 +1,10 @@
 <template>
   <section class="support-panel doc-center-panel">
+    <PageHeading>
+      <el-button :icon="RefreshCw" :loading="loading" @click="reload">刷新</el-button>
+      <el-button v-if="canManage" :icon="Plus" @click="openCategoryDialog()">分类</el-button>
+      <el-button v-if="canManage" type="primary" :icon="Plus" @click="openArticleDialog()">新增文档</el-button>
+    </PageHeading>
     <div class="support-toolbar list-toolbar">
       <FilterToolbar class="list-filter-controls" :values="filters">
         <el-select v-model="filters.category_id" clearable filterable placeholder="全部分类" @change="loadArticles(1)">
@@ -12,13 +17,8 @@
           <el-option label="已归档" value="archived" />
         </el-select>
         <el-input v-model="filters.keyword" clearable placeholder="搜索标题、内容、分类" @keyup.enter="loadArticles(1)" />
-        <template #actions><el-button type="primary" :icon="Search" :loading="loading" @click="loadArticles(1)">查询</el-button>
-        <el-button :icon="RefreshCw" :loading="loading" @click="reload">刷新</el-button>
-      </template></FilterToolbar>
-      <div v-if="canManage" class="list-toolbar-actions">
-        <el-button v-if="canManage" :icon="Plus" @click="openCategoryDialog()">分类</el-button>
-        <el-button v-if="canManage" type="primary" :icon="Plus" @click="openArticleDialog()">新增文档</el-button>
-      </div>
+        <template #actions><el-button type="primary" :icon="Search" :loading="loading" @click="loadArticles(1)">查询</el-button></template>
+      </FilterToolbar>
     </div>
 
     <div class="support-layout doc-layout">
@@ -635,8 +635,7 @@ function statusTagType(status) {
 .category-choice svg { flex: none; }
 .category-choice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .support-side :deep(.business-card-actions) { gap: 4px 8px; margin-bottom: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.support-toolbar.list-toolbar,
-.message-template-library-toolbar.list-toolbar {
+.support-toolbar.list-toolbar {
   display: flex;
   align-items: flex-start;
   flex-wrap: wrap;
@@ -654,14 +653,6 @@ function statusTagType(status) {
 
 .list-filter-controls :deep(.shared-filter-fields > .el-select) { width: 150px; max-width: 100%; }
 .list-filter-controls :deep(.shared-filter-fields > .el-input) { width: 250px; max-width: 100%; }
-
-.list-toolbar-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
 
 .list-toolbar :deep(.el-button) {
   height: var(--control-height);

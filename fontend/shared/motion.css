@@ -29,6 +29,11 @@
   50% { transform: translateY(calc(100% - 2px)); opacity: .65; }
 }
 
+@keyframes campus-os-window-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) :is(
     .desktop-window.skin-window-enter-active:not(.dragging, .resizing),
@@ -49,6 +54,20 @@
   }
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .login-mode-tabs::before {
     transition: transform .26s var(--ease-bounce);
+  }
+  :root[data-ui-style="campus_os"] :is(
+    .desktop-window.skin-window-enter-active:not(.dragging, .resizing),
+    .operation-dialog:not(.is-resizing), .password-recovery-mask > :where(.password-recovery),
+    .login-panel, .connection-page, .captcha-dialog, .h5-login, .file-preview,
+    .app-dialog-popup, .app-sheet-popup, .agent-shell :where(dialog[open])
+  ) {
+    animation: campus-os-window-in var(--ui-duration-base) var(--ui-ease);
+  }
+  :root[data-ui-style="campus_os"] .desktop-window.skin-window-leave-active {
+    animation: campus-os-window-in var(--ui-duration-base) var(--ui-ease) reverse both;
+  }
+  :root[data-ui-style="campus_os"] .login-mode-tabs::before {
+    transition: transform var(--ui-duration-base) var(--ui-ease);
   }
   :root[data-ui-style="liquid_glass"] :is(.connection-page, .h5-login)::before {
     content: "";
@@ -98,5 +117,15 @@
       background: linear-gradient(90deg, transparent, #ffffff66, transparent);
       animation: skin-glint .6s var(--ease-apple) both;
     }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-style="campus_os"] *,
+  :root[data-ui-style="campus_os"] *::before,
+  :root[data-ui-style="campus_os"] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,5 +1,6 @@
 import { onBeforeUnmount, watch } from 'vue';
 import { applyUiStyle, cachedSchoolStyle, desktopUiKey, schoolUiOrigin } from '../../shared/uiStyles';
+import '../../shared/tokens.css';
 import '../../shared/interface.css';
 import './window-appearance.css';
 

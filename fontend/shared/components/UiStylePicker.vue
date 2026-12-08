@@ -1,5 +1,5 @@
 <script setup>
-import { FOLLOW_SCHOOL, uiStyles } from '../uiStyles';
+import { FOLLOW_SCHOOL, normalizeUiStyleKey, uiStyles } from '../uiStyles';
 
 defineProps({
   modelValue: { type: String, required: true },
@@ -15,9 +15,9 @@ defineEmits(['update:modelValue']);
     <legend>{{ label }}</legend>
     <div class="ui-style-options">
       <button v-if="school" type="button" :aria-pressed="modelValue === FOLLOW_SCHOOL" @click="$emit('update:modelValue', FOLLOW_SCHOOL)">
-        <span class="style-sample" :data-sample="school" aria-hidden="true"><i /></span><span>跟随学校</span>
+        <span class="style-sample" :data-sample="normalizeUiStyleKey(school)" aria-hidden="true"><i /></span><span>跟随学校</span>
       </button>
-      <button v-for="style in uiStyles" :key="style.key" type="button" :aria-pressed="modelValue === style.key" @click="$emit('update:modelValue', style.key)">
+      <button v-for="style in uiStyles" :key="style.key" type="button" :aria-pressed="normalizeUiStyleKey(modelValue) === style.key" @click="$emit('update:modelValue', style.key)">
         <span class="style-sample" :data-sample="style.key" aria-hidden="true"><i /></span><span>{{ style.name }}</span>
       </button>
     </div>
@@ -39,4 +39,8 @@ defineEmits(['update:modelValue']);
 [data-sample=obsidian_pro] i { border: 1px solid #72727c; border-left: 4px solid #29292d; }
 [data-sample=ivory_editorial] { background: #eee7d9; }
 [data-sample=ivory_editorial] i { border: 1px solid #c9bea9; border-top: 3px solid #9f3024; background: #fffcf5; border-radius: 0; }
+[data-sample=campus_os] { position: relative; background: #dfeaf9; }
+[data-sample=campus_os]::before { content: ''; position: absolute; inset: 0 0 auto; height: 6px; background: #f8fafc; border-bottom: 1px solid #cbd5e1; }
+[data-sample=campus_os]::after { content: ''; position: absolute; bottom: 3px; width: 42%; height: 5px; border-radius: 5px; background: #f8fafc; box-shadow: 0 0 0 1px #aabed8; }
+[data-sample=campus_os] i { width: 56%; height: 48%; margin-top: -3px; border: 1px solid #aabed8; border-top: 4px solid #1d5bd6; border-radius: 3px; background: #fff; box-shadow: 0 2px 5px #3655773d; }
 </style>

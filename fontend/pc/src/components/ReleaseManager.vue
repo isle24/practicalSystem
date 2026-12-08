@@ -1,5 +1,12 @@
 <template>
-  <section class="release-manager"><header><el-radio-group v-model="product" @change="load(1)"><el-radio-button value="system">系统更新</el-radio-button><el-radio-button value="desktop">客户端版本</el-radio-button></el-radio-group><el-button :icon="RefreshCw" :loading="loading" @click="load(page)">刷新</el-button><el-button v-if="product === 'desktop'" :icon="Download" :loading="busy" @click="github">从 GitHub 导入</el-button><ServerUpdatePanel v-if="product === 'system'" /></header>
+  <section class="release-manager">
+    <header><el-radio-group v-model="product" @change="load(1)"><el-radio-button value="system">系统更新</el-radio-button><el-radio-button value="desktop">客户端版本</el-radio-button></el-radio-group></header>
+    <PageHeading :view-key="product">
+      <el-button :icon="RefreshCw" :loading="loading" @click="load(page)">刷新</el-button>
+      <el-button v-if="product === 'system'" :icon="Download" :loading="busy" :disabled="Boolean(schoolDemo.selection)" :title="schoolDemo.selection ? '请退出演示后导入系统版本' : '将服务器上的系统版本清单导入当前学校'" @click="importSystem">导入新增系统版本</el-button>
+      <el-button v-if="product === 'desktop'" :icon="Download" :loading="busy" @click="github">从 GitHub 导入</el-button>
+      <ServerUpdatePanel v-if="product === 'system'" />
+    </PageHeading>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table width-storage-key="release-manager:items" :data="items" v-loading="loading" height="100%"><el-table-column type="index" label="序号" width="68" :index="i => (page - 1) * 20 + i + 1" /><el-table-column prop="version" label="版本" width="100" /><el-table-column prop="title" label="标题" min-width="230" /><el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'published' ? 'success' : 'info'">{{ status(row.status) }}</el-tag></template></el-table-column><el-table-column prop="published_at" label="发布时间" width="170" /><el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" @click="detail(row.id)">编辑 / 详情</el-button></template></el-table-column></el-table>
     <footer><span>共 {{ total }} 个版本</span><ListPagination layout="prev, pager, next" :current-page="page" :page-size="20" :total="total" @current-change="load" /></footer>
@@ -40,6 +47,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { RefreshCw, Download, Copy } from '@lucide/vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { request } from '../api/client';
+import { schoolDemo } from '../../../shared/schoolDemo';
 import OperationDialog from './OperationDialog.vue';
 import TextTabs from './TextTabs.vue';
 import RichTextEditor from '../../../shared/components/RichTextEditor.vue';
@@ -109,6 +117,17 @@ async function confirmAction(action) {
 async function copySql(sql) { try { await navigator.clipboard.writeText(sql.sql_content); ElMessage.success('SQL 已复制'); } catch { ElMessage.error('浏览器不允许复制，请选择 SQL 内容复制'); } }
 async function markSql(sql) { if (!alive || busy.value || !selected.value) return; const target = selected.value; try { const result = await ElMessageBox.prompt('请先在数据库工具中完成执行，再登记执行说明。此操作不会执行 SQL。', '登记 SQL', { inputPlaceholder: '执行备注', inputValidator: v => Boolean(v?.trim()) || '请填写执行备注' }); if (!alive || busy.value || target !== selected.value) return; await mutate('mark-sql', { sql_id: sql.id, execution_note: result.value }); } catch { /* 取消登记。 */ } }
 async function github() { if (!alive || busy.value) return; busy.value = true; githubError.value = ''; try { const data = await request('/release/github', { timeoutMs: 60000 }); if (!alive) return; githubItems.value = data.items; githubVisible.value = true; } catch (e) { if (alive) ElMessage.error(e.message); } finally { busy.value = false; } }
+async function importSystem() {
+  if (!alive || busy.value || schoolDemo.selection) return;
+  busy.value = true;
+  try {
+    const { processed, unchanged } = await request('/release/import-system', { method: 'POST', timeoutMs: 90000 });
+    if (!alive) return;
+    ElMessage.success(`当前学校已处理 ${processed} 份系统版本清单，${unchanged} 份无变化`);
+    if (product.value === 'system') await load(1);
+  } catch (e) { if (alive) ElMessage.error(e.message); }
+  finally { if (alive) busy.value = false; }
+}
 async function importVersion() { if (!alive || busy.value) return; busy.value = true; githubError.value = ''; try { const data = await request('/release/import', { method: 'POST', timeoutMs: 90000, body: JSON.stringify({ id: githubId.value }) }); if (!alive) return; selected.value = data; baseline = JSON.stringify(payload()); deferredPlatforms.value = []; githubVisible.value = false; tab.value = 'assets'; await load(1); } catch (e) { if (alive) githubError.value = e.message; } finally { busy.value = false; } }
 load();
 onBeforeUnmount(() => { alive = false; listRevision++; stopAssetRefresh(); });

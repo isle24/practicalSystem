@@ -1,12 +1,19 @@
 <template>
-  <section class="release-notes"><header><strong>更新说明</strong><button v-if="desktop" :disabled="checking" @click="check"><Download :size="17" />{{ checking ? '正在检查' : '检查客户端更新' }}</button></header><p v-if="error" role="alert">{{ error }}</p><article v-for="item in items" :key="item.id"><div><span>{{ item.product === 'desktop' ? '客户端' : '系统' }} {{ item.version }}</span><time>{{ item.published_at }}</time></div><h3>{{ item.title }}</h3><div class="release-body" v-html="safe(item.notes_html)" /><button v-if="item.product === 'desktop'" @click="packages(item.id)">下载安装包</button><ClientPackages v-if="downloads[item.id]" class="release-packages" :items="downloads[item.id]" empty-text="该版本暂无可下载的安装包，请查看学校最新发布的版本。" /></article><p v-if="!items.length && !loading">暂无已发布的更新说明</p><footer><button :disabled="page <= 1 || loading" @click="load(page - 1)"><ChevronLeft :size="18" />上一页</button><span class="release-page-summary"><span>共 {{ total }} 条</span><span>{{ pageSize }} 条/页</span></span><button :disabled="page * pageSize >= total || loading" @click="load(page + 1)">下一页<ChevronRight :size="18" /></button></footer></section>
+  <section class="release-notes">
+    <component :is="pageHeading || 'header'" :title="pageHeading ? '更新说明' : undefined">
+      <strong v-if="!pageHeading">更新说明</strong>
+      <component :is="pageHeading ? 'el-button' : 'button'" v-if="desktop" :disabled="checking" @click="check">
+        <Download :size="17" />{{ checking ? '正在检查' : '检查客户端更新' }}
+      </component>
+    </component>
+    <p v-if="error" role="alert">{{ error }}</p><article v-for="item in items" :key="item.id"><div><span>{{ item.product === 'desktop' ? '客户端' : '系统' }} {{ item.version }}</span><time>{{ item.published_at }}</time></div><h3>{{ item.title }}</h3><div class="release-body" v-html="safe(item.notes_html)" /><button v-if="item.product === 'desktop'" @click="packages(item.id)">下载安装包</button><ClientPackages v-if="downloads[item.id]" class="release-packages" :items="downloads[item.id]" empty-text="该版本暂无可下载的安装包，请查看学校最新发布的版本。" /></article><p v-if="!items.length && !loading">暂无已发布的更新说明</p><footer><button :disabled="page <= 1 || loading" @click="load(page - 1)"><ChevronLeft :size="18" />上一页</button><span class="release-page-summary"><span>共 {{ total }} 条</span><span>{{ pageSize }} 条/页</span></span><button :disabled="page * pageSize >= total || loading" @click="load(page + 1)">下一页<ChevronRight :size="18" /></button></footer></section>
 </template>
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { Download, ChevronLeft, ChevronRight } from '@lucide/vue';
 import { sanitizeRichHtml } from '../richHtml';
 import ClientPackages from './ClientPackages.vue';
-const props = defineProps({ request: { type: Function, required: true } });
+const props = defineProps({ pageHeading: String, request: { type: Function, required: true } });
 const items = ref([]), page = ref(1), total = ref(0), error = ref(''), loading = ref(false), checking = ref(false);
 const downloads = ref({});
 const pageSize = ref(10);

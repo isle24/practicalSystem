@@ -4,7 +4,7 @@ import { ArrowUp, ChevronLeft, ChevronRight, MessageSquare, Plus, Settings, X } 
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 
-const props = defineProps({ request: { type: Function, required: true } });
+const props = defineProps({ pageHeading: String, request: { type: Function, required: true } });
 const threadPageSize = 20;
 const state = reactive({ enabled: false, personalEnabled: false, name: '问答助手', can_manage: false, mode: 'school', threads: [], total: 0, page: 1, turns: [], threadId: 0, loading: false, sending: false, error: '', question: '', older: false });
 const emptySettings = () => ({ name: '问答助手', enabled: false, endpoint: '', model: '', api_key: '', has_key: false, clear_key: false });
@@ -121,12 +121,13 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
 
 <template>
   <section class="assistant-panel">
-    <header>
+    <component :is="pageHeading || 'header'" :title="pageHeading ? (state.mode === 'personal' ? '个人问答助手' : state.name) : undefined"
+      :description="pageHeading ? '选择问答服务，打开已有会话或新建会话。' : undefined" :view-key="pageHeading ? 'assistant-' + state.mode : undefined">
       <button type="button" title="会话记录" aria-label="会话记录" @click="historyVisible = !historyVisible"><MessageSquare :size="18" /></button>
-      <strong>{{ state.mode === 'personal' ? '个人问答助手' : state.name }}</strong><span class="assistant-status">{{ enabled ? '已启用' : '未启用' }}</span>
+      <strong v-if="!pageHeading">{{ state.mode === 'personal' ? '个人问答助手' : state.name }}</strong><span class="assistant-status">{{ enabled ? '已启用' : '未启用' }}</span>
       <button type="button" title="新建会话" aria-label="新建会话" :disabled="state.sending" @click="selectThread(0)"><Plus :size="18" /></button>
       <button type="button" title="助手配置" aria-label="助手配置" :disabled="saving" @click="configVisible ? closeSettings() : openSettings()"><Settings :size="18" /></button>
-    </header>
+    </component>
     <div v-if="!configVisible" class="assistant-provider" role="group" aria-label="问答服务">
       <div class="assistant-segments">
         <button v-for="mode in ['school', 'personal']" :key="mode" type="button" :aria-pressed="state.mode === mode" :disabled="state.sending" @click="changeMode(mode)">{{ modeName(mode) }}</button>

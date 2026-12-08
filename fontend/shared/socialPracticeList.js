@@ -17,3 +17,11 @@ export async function loadSocialPracticeListData(request, params, state, current
   }
   return data;
 }
+
+export const participantCourseFilters = [
+  { key: 'practice_mode', label: '实践模式', type: 'select', placeholder: '全部模式', options: [
+    { value: 'centralized', label: '集中项目' }, { value: 'distributed', label: '分散项目' }, { value: 'historical_grade', label: '历史成绩' },
+  ] },
+  { key: 'course_code', label: '课程代码', type: 'input', placeholder: '输入课程代码' },
+  { key: 'course_name', label: '课程名称', type: 'input', placeholder: '输入课程名称' },
+];

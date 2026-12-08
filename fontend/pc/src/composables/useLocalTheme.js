@@ -47,10 +47,9 @@ function accentVariables(accent, surface) {
   };
 }
 
-function surfaceVariables(windowColor, dark) {
-  const surface = windowColor || (dark ? '#18212f' : '#ffffff');
+function surfaceVariables(surface, defaultSurface) {
   const variables = { '--surface': surface };
-  if (surface !== (dark ? '#18212f' : '#ffffff')) {
+  if (surface !== defaultSurface) {
     const target = foreground(surface) === '#ffffff' ? '#ffffff' : '#000000';
     variables['--surface-2'] = mixColor(surface, target, 0.06);
     variables['--line'] = mixColor(surface, target, 0.18);
@@ -101,20 +100,19 @@ export function useLocalTheme(scope, accountId, refreshSchool) {
   const current = computed(() => state.preview || state.saved);
   const dark = computed(() => current.value.mode === 'dark' || (current.value.mode === 'system' && state.systemDark));
   const skin = computed(() => uiStyles.find(item => item.key === look.effective.value));
+  const campusOs = computed(() => look.effective.value === 'campus_os');
+  const skinAccent = computed(() => skin.value[dark.value ? 'darkAccent' : 'accent']);
   const useSkinColors = computed(() => skin.value.key !== 'classic' && current.value.id === 'system');
   const accent = computed(() => useSkinColors.value && current.value.accent === themePresets[0].accent
-    ? skin.value[dark.value ? 'darkAccent' : 'accent'] : current.value.accent);
-  const windowColor = computed(() => current.value.window || ({
-    obsidian_pro: dark.value ? '#18181b' : '#ffffff',
-    ivory_editorial: dark.value ? '#2b2621' : '#faf8f3',
-  })[skin.value.key] || '');
+    ? skinAccent.value : current.value.accent);
+  const windowColor = computed(() => campusOs.value && current.value.window === themePresets.find(preset => preset.id === current.value.id)?.window
+    ? '' : current.value.window);
   const labelColor = computed(() => useSkinColors.value && !dark.value && !current.value.wallpaper_id && current.value.text === '#ffffff'
     ? '#20354d' : current.value.text);
   const styles = computed(() => ({
     '--desktop-label-color': labelColor.value, '--primary': accent.value, '--el-color-primary': accent.value,
     '--theme-window-opacity': current.value.opacity,
     '--desktop-tile-padding-top': current.value.density === 'compact' ? '5px' : current.value.density === 'comfortable' ? '18px' : '10px',
-    ...surfaceVariables(windowColor.value, dark.value),
     ...(state.wallpaperUrl ? { backgroundImage: `url("${state.wallpaperUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}),
   }));
   const updateSystem = event => { state.systemDark = event.matches; };
@@ -126,12 +124,38 @@ export function useLocalTheme(scope, accountId, refreshSchool) {
     html.style.setProperty('--primary', accent.value);
     html.style.setProperty('--el-color-primary', accent.value);
     html.style.setProperty('--desktop-label-color', labelColor.value);
-    for (const key of ['--surface', '--surface-2', '--line', '--line-strong', '--text', '--muted', '--el-bg-color', '--el-bg-color-overlay']) html.style.removeProperty(key);
-    const surface = surfaceVariables(windowColor.value, dark.value);
-    Object.entries(surface).forEach(([key, value]) => html.style.setProperty(key, value));
-    const value = surface['--surface'];
-    Object.entries(accentVariables(accent.value, value)).forEach(([key, value]) => html.style.setProperty(key, value));
-    html.style.setProperty('--theme-window-background', `rgba(${rgb(value).join(',')},${current.value.opacity})`);
+    html.toggleAttribute('data-custom-window', Boolean(windowColor.value));
+    for (const key of ['--surface', '--surface-2', '--line', '--line-strong', '--text', '--muted']) html.style.removeProperty(key);
+    const baseSurface = dark.value ? '#18212f' : '#ffffff';
+    const defaultSurface = campusOs.value
+      ? getComputedStyle(html).getPropertyValue('--ui-surface').trim()
+      : skin.value[dark.value ? 'darkWindow' : 'window'] || baseSurface;
+    const surface = windowColor.value || defaultSurface;
+    if (windowColor.value) {
+      Object.entries(surfaceVariables(surface, campusOs.value ? defaultSurface : baseSurface))
+        .forEach(([key, value]) => html.style.setProperty(key, value));
+    }
+    const colors = accentVariables(accent.value, surface);
+    const customAccent = campusOs.value && accent.value !== skinAccent.value;
+    if (campusOs.value && !customAccent) {
+      colors['--primary-ink'] = 'var(--ui-primary-ink)';
+      colors['--primary-contrast'] = 'var(--ui-primary-contrast)';
+      colors['--primary-hover-contrast'] = 'var(--ui-primary-contrast)';
+    }
+    const campusColors = {
+      '--ui-primary': accent.value,
+      '--ui-primary-hover': colors['--el-color-primary-light-3'],
+      '--ui-primary-soft': colors['--el-color-primary-light-9'],
+      '--ui-primary-border': colors['--el-color-primary-light-7'],
+      '--ui-primary-ink': colors['--primary-ink'],
+      '--ui-primary-contrast': colors['--primary-contrast'],
+    };
+    for (const [key, value] of Object.entries(campusColors)) {
+      if (customAccent) html.style.setProperty(key, value);
+      else html.style.removeProperty(key);
+    }
+    Object.entries(colors).forEach(([key, value]) => html.style.setProperty(key, value));
+    html.style.setProperty('--theme-window-background', `rgba(${rgb(surface).join(',')},${current.value.opacity})`);
     if (window.__PRACTICAL_DESKTOP__?.windowLabel === 'school') {
       try { localStorage.setItem(desktopUiKey, JSON.stringify({ account_id: accountId.value, style: look.effective.value, theme: html.dataset.theme })); } catch {}
     }

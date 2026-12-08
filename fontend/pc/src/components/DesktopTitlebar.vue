@@ -4,7 +4,10 @@
     <div class="native-title-drag" @mousedown="drag" @dblclick="act('maximize')">
       <DesktopDiagnostics v-if="bridge?.diagnostics" :request="bridge.diagnostics" :disabled="locked"><span>实践系统</span></DesktopDiagnostics>
       <span v-else>实践系统</span>
+      <span v-if="active && $slots['window-name']" class="os-menu-window"><slot name="window-name" /></span>
     </div>
+    <div v-if="active && $slots.demo" class="native-title-demo os-menu-demo"><slot name="demo" /></div>
+    <slot v-if="active" name="tools" />
     <button v-if="active && bridge?.agent" type="button" class="native-title-agent" title="打开 Agent 独立模块" @click="openAgent"><Bot :size="16" /><span>Agent</span></button>
     <div v-if="active" class="native-title-user"><slot /></div>
     <div class="native-title-controls">
@@ -39,6 +42,33 @@ onBeforeUnmount(() => { document.documentElement.style.removeProperty('--desktop
 }
 .native-title-drag span, .native-title-user :deep(.taskbar-clock) { text-shadow: 0 1px 2px var(--surface, #fff); }
 .native-title-controls svg { filter: drop-shadow(0 1px 1px var(--surface, #fff)); }
+:root[data-ui-style="campus_os"] .desktop-native-titlebar {
+  background: color-mix(in srgb, var(--ui-chrome) 86%, transparent);
+  border-bottom: 1px solid var(--ui-border);
+  backdrop-filter: blur(20px) saturate(150%);
+  transition: transform var(--ui-duration-base) var(--ui-ease);
+}
+:root[data-ui-style="campus_os"] .native-title-drag { gap: 10px; min-width: 0; }
+:root[data-ui-style="campus_os"] .native-title-drag span,
+:root[data-ui-style="campus_os"] .native-title-user :deep(.taskbar-clock) { text-shadow: none; }
+:root[data-ui-style="campus_os"] .native-title-controls svg { filter: none; }
+:root[data-ui-style="campus_os"] .native-title-agent,
+:root[data-ui-style="campus_os"] .native-title-drag :deep(.diagnostics-caption) {
+  min-height: var(--ui-control-h-sm);
+  align-self: center;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+:root[data-ui-style="campus_os"] .native-title-agent:hover,
+:root[data-ui-style="campus_os"] .native-title-drag :deep(.diagnostics-caption:hover) { background: var(--surface-2); }
+.native-title-demo { flex: 0 1 auto; min-width: 0; margin-right: 8px; }
+@media (max-width: 760px) {
+  :root[data-ui-style="campus_os"] .native-title-agent span { display: none; }
+  :root[data-ui-style="campus_os"] .native-title-user :deep(.taskbar-operator-name) { display: none; }
+}
 .desktop-native-titlebar.revealed,.desktop-native-titlebar:focus-within{transform:translateY(0)}.native-title-edge{position:fixed;inset:0 0 auto;height:10px;z-index:20001;border:0;padding:0;background:transparent;cursor:default}.native-title-edge:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}.native-title-drag{display:flex;align-items:center;align-self:stretch;flex:1;min-width:70px;padding:0 16px;font-size:12px;cursor:default}.native-title-user{display:flex;align-items:center;min-width:0;padding:0 10px}.native-title-controls{display:flex;height:100%;flex:none}.native-title-controls button{border:0;background:transparent;color:inherit;width:46px;display:grid;place-items:center;cursor:pointer}.native-title-controls button:hover{background:var(--surface-2)}.native-title-controls .native-title-close:hover{background:#d92d36;color:#fff}.native-title-user :deep(.taskbar-status){gap:10px}.native-title-user :deep(.taskbar-online){font-size:11px}.native-title-user :deep(.taskbar-switch-account){position:relative}.native-title-user :deep(.switch-account-menu){top:calc(100% + 8px);bottom:auto;right:0;z-index:10010}@media(max-width:1000px){.native-title-user :deep(.taskbar-operator-name),.native-title-user :deep(.taskbar-version),.native-title-user :deep(.taskbar-online){display:none}}@media(max-width:700px){.native-title-drag{min-width:0;padding:0 8px}.native-title-drag span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.native-title-user{padding:0 4px}.native-title-controls button{width:34px}}
 @media(prefers-reduced-motion:reduce){.desktop-native-titlebar{transition:none}}
 </style>

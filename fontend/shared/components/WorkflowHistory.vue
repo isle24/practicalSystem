@@ -1,9 +1,11 @@
 <script setup>
+import SocialImplementationFields from './SocialImplementationFields.vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { workflowEntityLabels, workflowEventOutcome, workflowPlanFields, workflowSnapshot } from '../workflowPresentation';
 
 const props = defineProps({
+  collapseSnapshots: Boolean,
   reviewAllowed: { type: Boolean, default: true },
   entityType: { type: String, required: true },
   entityId: { type: [Number, String], required: true },
@@ -147,6 +149,17 @@ defineExpose({ reload });
     <p v-if="current" class="workflow-muted">当前状态：{{ statusNames[current.status] || current.status }}。{{ current.status === 'wait' ? (canReview ? '请选择审批结果；节点要求签名时，确认使用本人签名后提交。' : '等待当前节点审批人处理，可刷新查看进度。') : current.status === 'modify' || current.status === 'cancelled' ? '请返回原业务表单按意见修改，再重新提交审核。' : '本轮审批已完成；需调整内容时先在原业务中发起通过后修改。' }}</p>
     <article v-for="instance in items" :key="instance.id" class="workflow-round">
       <div class="workflow-round-title"><strong>第 {{ instance.round }} 轮</strong><span>{{ statusNames[instance.status] || instance.status }}</span><time>{{ instance.created_at }}</time></div>
+      <details v-if="entityType === 'social_practice_implementation'" :open="!collapseSnapshots && instance.id === current?.id">
+        <summary>查看本轮提交的实施申请</summary>
+        <dl class="workflow-snapshot">
+          <dt>审批实例编号</dt><dd>{{ instance.id }}</dd>
+          <dt>申请名称</dt><dd>{{ workflowSnapshot(instance).title }}</dd>
+          <dt>所属计划</dt><dd>{{ workflowSnapshot(instance).plan_title }}</dd>
+          <dt>所属项目</dt><dd>{{ workflowSnapshot(instance).project_title }}</dd>
+          <dt>申请人</dt><dd>{{ workflowSnapshot(instance).applicant_name }}</dd>
+        </dl>
+        <SocialImplementationFields :form="workflowSnapshot(instance)" :backend-url="backendUrl" :request="request" readonly />
+      </details>
       <ol class="workflow-nodes">
         <li v-for="(node, index) in instance.nodes_json" :key="index" :class="{ active: instance.status === 'wait' && Number(instance.active_position) === index + 1 }">
           <strong>{{ node.name }}</strong><span>{{ node.kind === 'cc' ? '抄送' : node.mode === 'all' ? '会签' : '或签' }}</span>

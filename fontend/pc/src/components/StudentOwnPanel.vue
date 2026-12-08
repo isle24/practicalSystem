@@ -1,13 +1,11 @@
 <template>
-  <section class="student-own-panel">
-    <header class="student-own-head">
-      <div>
-        <strong>{{ title }}</strong>
-        <small>{{ description }}</small>
-      </div>
-      <el-button :icon="RefreshCw" :loading="loading" @click="emit('refresh')">
-        刷新
-      </el-button>
+  <section class="student-own-panel" :class="{ 'student-own-embedded': embedded }">
+    <PageHeading :title="embedded ? undefined : title" :description="embedded ? undefined : description" :view-key="embedded ? undefined : title">
+      <el-button :icon="RefreshCw" :loading="loading" @click="emit('refresh')">刷新</el-button>
+    </PageHeading>
+    <header v-if="embedded" class="student-own-head">
+      <strong>{{ title }}</strong>
+      <small>{{ description }}</small>
     </header>
 
     <div v-if="rows.length" class="student-own-grid">
@@ -56,6 +54,7 @@
 import { ClipboardList, RefreshCw } from '@lucide/vue';
 
 const props = defineProps({
+  embedded: Boolean,
   description: {
     type: String,
     default: '',
@@ -134,3 +133,9 @@ function fieldText(field, row) {
   return value === null || value === undefined || value === '' ? '-' : value;
 }
 </script>
+
+<style scoped>
+.student-own-panel { grid-template-rows: minmax(0, 1fr) auto; }
+.student-own-embedded { grid-template-rows: auto minmax(0, 1fr) auto; }
+.student-own-head { min-height: 0; justify-content: flex-start; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+</style>

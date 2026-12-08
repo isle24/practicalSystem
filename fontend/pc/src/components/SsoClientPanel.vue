@@ -1,6 +1,7 @@
 <template>
   <section class="sso-clients">
-    <header><el-input v-model="keyword" clearable placeholder="搜索应用名称" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button><el-button type="primary" @click="edit()">注册应用</el-button></header>
+    <PageHeading><el-button type="primary" @click="edit()">注册应用</el-button></PageHeading>
+    <header><el-input v-model="keyword" clearable placeholder="搜索应用名称" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button></header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table :data="items" v-loading="loading" height="100%">
       <el-table-column prop="client_name" label="应用名称" min-width="180" />

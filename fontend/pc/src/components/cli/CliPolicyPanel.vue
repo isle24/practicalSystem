@@ -137,7 +137,10 @@ watch(() => props.sessionKey, key => {
 
 <template>
   <section class="cli-policy">
-    <header class="cli-heading"><div><h2>CLI 授权</h2><p>{{ policy?.school?.name || '当前学校' }} · 仅管理本校 CLI 功能和会话</p></div><div class="cli-actions"><el-button :icon="RefreshCw" :loading="loading" :disabled="saving || !sessionKey" @click="load">重新读取</el-button><el-button type="primary" :icon="Save" :loading="saving" :disabled="!writable || loading || !dirty" @click="save">保存配置</el-button></div></header>
+    <PageHeading title="CLI 授权" :description="`${policy?.school?.name || '当前学校'} · 仅管理本校 CLI 功能和会话`">
+      <el-button :icon="RefreshCw" :loading="loading" :disabled="saving || !sessionKey" @click="load">重新读取</el-button>
+      <el-button type="primary" :icon="Save" :loading="saving" :disabled="!writable || loading || !dirty" @click="save">保存配置</el-button>
+    </PageHeading>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="message" :title="message" type="success" :closable="false" show-icon />
     <div v-loading="loading" class="cli-policy-content">
@@ -161,11 +164,10 @@ watch(() => props.sessionKey, key => {
 
 <style scoped>
 .cli-policy { height: 100%; overflow: auto; padding: 22px; display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
-.cli-heading, .cli-actions, .cli-enable { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cli-enable { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cli-policy-content { display: flex; flex-direction: column; gap: 16px; min-height: 90px; }
 .cli-policy > * { flex-shrink: 0; }
-h2, h3 { margin: 0; font-size: 18px; }
-h3 { font-size: 16px; }
+h3 { margin: 0; font-size: 16px; }
 h4 { margin: 16px 0 10px; font-size: 14px; }
 p { color: var(--muted); font-size: 13px; line-height: 1.7; margin: 8px 0; }
 small { color: var(--muted); font-size: 12px; }

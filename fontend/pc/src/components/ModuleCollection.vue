@@ -1,12 +1,6 @@
 <template>
-  <section class="module-collection">
-    <header>
-      <div>
-        <h1>{{ title }}</h1>
-        <p>{{ description }}</p>
-      </div>
-      <span>{{ items.length }} 个应用</span>
-    </header>
+  <BusinessPage class="module-collection" :guide="guide" :page-key="guide.key || title" :title="title" :description="description">
+    <template #actions><small>{{ items.length }} 个应用</small></template>
     <div class="module-collection-grid">
       <ShortcutTile
         v-for="item in items"
@@ -25,13 +19,15 @@
         @drag-module="emit('drag-module', $event)"
       />
     </div>
-  </section>
+  </BusinessPage>
 </template>
 
 <script setup>
+import BusinessPage from './BusinessPage.vue';
 import ShortcutTile from './ShortcutTile.vue';
 
 defineProps({
+  guide: { type: Object, required: true },
   title: { type: String, required: true },
   description: { type: String, default: '' },
   items: { type: Array, default: () => [] },

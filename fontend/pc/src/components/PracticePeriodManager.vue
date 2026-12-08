@@ -1,9 +1,9 @@
 <template>
   <section class="practice-period-manager">
-    <div class="admin-toolbar">
+    <PageHeading>
       <el-button v-if="canManage" type="primary" :icon="Plus" @click="openDialog()">新增课节</el-button>
       <el-button :icon="RefreshCw" :loading="state.loading" @click="loadPeriods">刷新</el-button>
-    </div>
+    </PageHeading>
     <el-alert v-if="state.message && !state.visible" type="warning" :closable="false" show-icon :title="state.message" />
     <el-table width-storage-key="practice-period-manager:state-rows" :data="state.rows" delete-resource="practice.period" @records-deleted="loadPeriods()" height="100%" stripe v-loading="state.loading">
       <el-table-column type="index" label="序号" width="66" align="center" />
@@ -130,3 +130,8 @@ function timeText(value) {
   return value ? String(value).slice(0, 5) : '';
 }
 </script>
+
+<style scoped>
+.practice-period-manager { display: flex; flex-direction: column; }
+.practice-period-manager > :is(.el-table, .business-record-table) { flex: 1; }
+</style>

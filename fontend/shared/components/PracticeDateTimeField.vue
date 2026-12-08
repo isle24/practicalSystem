@@ -2,7 +2,7 @@
 import { computed, ref, watchEffect } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 
-const props = defineProps({ field: { type: Object, required: true }, native: Boolean, chineseDate: Boolean });
+const props = defineProps({ field: { type: Object, required: true }, native: Boolean, chineseDate: Boolean, rangeLabel: String });
 const model = defineModel({ type: String, default: '' });
 const dateInput = ref(null);
 const date = computed(() => model.value.slice(0, 10));
@@ -52,9 +52,10 @@ function changeTime(day, selectedHour, selectedMinute) {
 </script>
 
 <template>
-  <fieldset class="plan-date-field" :aria-invalid="chineseDate && field.error ? 'true' : undefined">
-    <legend><FormFieldLabel :required="field.defaultTime ? true : undefined" :submit-required="!field.defaultTime" :help="field.help" :error="field.error">{{ field.label }}</FormFieldLabel></legend>
-    <div class="plan-date-controls" :class="{ 'plan-date-controls--chinese': chineseDate }">
+  <fieldset class="plan-date-field" :aria-label="rangeLabel ? field.label : undefined" :aria-invalid="chineseDate && field.error ? 'true' : undefined">
+    <legend v-if="!rangeLabel"><FormFieldLabel :required="field.defaultTime ? true : undefined" :submit-required="!field.defaultTime" :help="field.help" :error="field.error">{{ field.label }}</FormFieldLabel></legend>
+    <div class="plan-date-controls" :class="{ 'plan-date-controls--chinese': chineseDate, 'plan-date-controls--range': rangeLabel }">
+      <span v-if="rangeLabel" class="plan-date-range-label" aria-hidden="true">{{ rangeLabel }}</span>
       <component
         :is="'ElDatePicker'"
         v-if="chineseDate"
@@ -87,6 +88,7 @@ function changeTime(day, selectedHour, selectedMinute) {
         <component :is="'ElOption'" v-for="value in minutes" :key="value" :value="value" :label="value" :disabled="outsideWindow(`${hour}:${value}`)" />
       </component>
     </div>
+    <small v-if="rangeLabel && field.error" class="plan-date-range-error" role="alert">{{ field.error }}</small>
   </fieldset>
 </template>
 
@@ -105,5 +107,14 @@ function changeTime(day, selectedHour, selectedMinute) {
 @container (max-width: 260px) {
   .plan-date-controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .plan-date-controls input[type="date"] { grid-column: 1 / -1; }
+}
+.plan-date-controls--range { grid-template-columns: auto minmax(0, 1fr) 54px auto 54px; }
+.plan-date-controls--range input[type="date"] { grid-column: auto; }
+.plan-date-range-label { padding-right: 2px; color: var(--project-muted); font-size: 12px; }
+.plan-date-range-error { display: block; margin-top: 4px; color: var(--danger, var(--app-danger)); font-size: 12px; line-height: 1.5; }
+@container (max-width: 260px) {
+  .plan-date-controls--range { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
+  .plan-date-controls--range input[type="date"] { grid-column: 2 / -1; }
+  .plan-date-controls--range input + * { grid-column: 2; }
 }
 </style>

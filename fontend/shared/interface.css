@@ -93,10 +93,26 @@
   --skin-overlay: #130e0980;
 }
 
+:root[data-ui-style="campus_os"] {
+  --skin-canvas: var(--ui-canvas);
+  --skin-solid: var(--ui-surface);
+  --skin-edge: var(--line, var(--ui-border));
+  --skin-shadow: var(--ui-shadow-lg);
+  --skin-overlay: var(--ui-overlay);
+  --skin-window-radius: var(--ui-radius-lg);
+  --skin-card-radius: var(--ui-radius-md);
+  --skin-primary-radius: var(--ui-radius-sm);
+  --control-radius: var(--ui-radius-sm);
+}
+
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) {
   --skin-pane: var(--surface, var(--skin-solid));
   --skin-chrome: var(--surface-2, var(--skin-solid));
   --skin-card: var(--surface, var(--skin-solid));
+}
+
+:root[data-ui-style="campus_os"] {
+  --skin-chrome: var(--ui-chrome);
 }
 
 @supports (((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) and (background: color-mix(in srgb, white, transparent))) {
@@ -227,6 +243,20 @@
 :root[data-ui-style="obsidian_pro"] .login-mode-tabs::before { border: 1px solid var(--skin-edge); }
 :root[data-ui-style="ivory_editorial"] .login-mode-tabs { padding: 0; border: 0; border-bottom: 1px solid var(--skin-edge); border-radius: 0; background: transparent; }
 :root[data-ui-style="ivory_editorial"] .login-mode-tabs::before { inset: auto 50% -1px 0; height: 2px; border-radius: 0; background: var(--skin-ink); }
+
+:root[data-ui-style="campus_os"] .login-mode-tabs::before {
+  border: 1px solid var(--skin-edge);
+  box-shadow: var(--ui-shadow-sm);
+}
+:root[data-ui-style="campus_os"] :where(.app-dialog, .app-sheet) {
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border-radius: var(--ui-radius-lg);
+}
+:root[data-ui-style="campus_os"] :focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
 
 :root[data-ui-style]:where(:not([data-ui-style="classic"])) .scan-code-card {
   position: relative;

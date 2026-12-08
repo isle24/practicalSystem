@@ -1,12 +1,11 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue';
-import { ElCheckbox, ElMessageBox } from 'element-plus';
-import { Check, Download, RefreshCw, Upload } from '@lucide/vue';
+import { ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox } from 'element-plus';
+import { Check, ChevronDown, Download, RefreshCw, Upload } from '@lucide/vue';
 import EduFieldChanges from './EduFieldChanges.vue';
 import OperationDialog from './OperationDialog.vue';
 import AccountImportDialog from './AccountImportDialog.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
-import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { request } from '../api/client';
 import {
   cancelEduBatch,
@@ -30,6 +29,7 @@ const props = defineProps({
   canIssue: { type: Boolean, default: false },
   canManageAccounts: { type: Boolean, default: false },
   sessionKey: { type: String, default: '' },
+  offeringRequest: { type: Number, default: 0 },
 });
 const emit = defineEmits(['open-target']);
 
@@ -473,6 +473,12 @@ onBeforeUnmount(() => {
   inputElement?.removeEventListener('change', handleFileChange);
 });
 
+watch(() => props.offeringRequest, request => {
+  if (!request) return;
+  state.tab = 'course_offering';
+  handleTabChange(state.tab);
+}, { immediate: true });
+
 watch(() => props.sessionKey, () => {
   state.accountImportVisible = false;
   state.sourceReview = null;
@@ -482,52 +488,53 @@ watch(() => props.sessionKey, () => {
 
 <template>
   <section class="admin-panel edu-data-panel">
-    <header class="admin-toolbar edu-data-toolbar">
-      <div class="edu-data-toolbar-title">
-        <strong>教务数据</strong>
-        <small>按标准模板导入，发布前保留差异和问题记录</small>
-      </div>
-      <label class="edu-period-field">
-        <span>学年</span>
-        <el-select v-model="state.academic_year" aria-label="筛选学年" placeholder="全部学年" :disabled="!canFilterPeriod" @change="handlePeriodChange">
-          <el-option label="全部学年" value="" />
-          <el-option v-for="year in academicYearOptions" :key="year" :label="year" :value="year" />
-        </el-select>
-      </label>
-      <label class="edu-period-field">
-        <span>学期</span>
-        <el-select v-model="state.semester" aria-label="筛选学期" placeholder="全部学期" :disabled="!canFilterPeriod" @change="handlePeriodChange">
-          <el-option label="全部学期" value="" />
-          <el-option v-for="semester in semesterOptions" :key="semester" :label="semesterLabel(semester)" :value="semester" />
-        </el-select>
-      </label>
+    <PageHeading title="教务数据" description="按标准模板导入，发布前保留差异和问题记录。" :view-key="state.tab">
+      <el-dropdown trigger="click" placement="bottom-end">
+        <el-button :icon="Download">下载模板<ChevronDown :size="14" aria-hidden="true" /></el-button>
+        <template #dropdown><el-dropdown-menu>
+          <el-dropdown-item v-for="item in templateDefinitions" :key="item.type" @click="downloadTemplate(item.type)">{{ item.label }}</el-dropdown-item>
+        </el-dropdown-menu></template>
+      </el-dropdown>
+      <el-dropdown v-if="props.canImport" trigger="click" placement="bottom-end" :disabled="state.uploadLoading">
+        <el-button type="primary" :icon="Upload" :loading="state.uploadLoading">{{ state.uploadLoading ? `正在上传${typeLabel(state.uploadType)}` : '导入数据' }}<ChevronDown :size="14" aria-hidden="true" /></el-button>
+        <template #dropdown><el-dropdown-menu>
+          <el-dropdown-item v-for="item in templateDefinitions" :key="item.type" @click="chooseUpload(item.type)">{{ item.type === 'student' ? '导入学生档案' : item.label.replace('模板', '') }}</el-dropdown-item>
+        </el-dropdown-menu></template>
+      </el-dropdown>
+      <el-button v-if="state.tab === 'student' && props.canManageAccounts" type="primary" @click="state.accountImportVisible = true">一键导入用户</el-button>
+      <el-button v-if="state.tab === 'candidates' && state.candidateStatus === 'pending'" type="primary" :icon="Check" :loading="state.candidateSubmitting" :disabled="!props.canConfirm || !candidateSelectionReady" @click="confirmSelectedCandidates">生成业务草稿</el-button>
       <el-button :icon="RefreshCw" :loading="state.loading || state.sourceLoading || state.candidateLoading" @click="refreshCurrentTab">刷新</el-button>
-    </header>
+    </PageHeading>
 
-    <section class="edu-template-actions">
-      <div v-for="item in templateDefinitions" :key="item.type" class="edu-template-item">
-        <span>{{ item.label }}</span>
-        <RowActionMenu :aria-label="`${item.label}的操作`">
-          <el-button link type="primary" :icon="Download" @click="downloadTemplate(item.type)">下载模板</el-button>
-          <el-button v-if="props.canImport" link type="success" :icon="Upload" :loading="state.uploadLoading && state.uploadType === item.type" @click="chooseUpload(item.type)">{{ item.type === 'student' ? '导入学生档案' : '上传' }}</el-button>
-        </RowActionMenu>
+    <div class="edu-data-navigation">
+      <el-tabs class="edu-data-tabs" v-model="state.tab" @tab-change="handleTabChange">
+        <el-tab-pane label="导入批次" name="batches" />
+        <el-tab-pane v-for="item in sourceDefinitions" :key="item.type" :label="item.label" :name="item.type" />
+        <el-tab-pane label="业务候选" name="candidates" />
+        <el-tab-pane label="导入问题" name="issues" />
+      </el-tabs>
+      <div class="edu-period-filters">
+        <label class="edu-period-field">
+          <span>学年</span>
+          <el-select v-model="state.academic_year" aria-label="筛选学年" placeholder="全部学年" :disabled="!canFilterPeriod" @change="handlePeriodChange">
+            <el-option label="全部学年" value="" />
+            <el-option v-for="year in academicYearOptions" :key="year" :label="year" :value="year" />
+          </el-select>
+        </label>
+        <label class="edu-period-field">
+          <span>学期</span>
+          <el-select v-model="state.semester" aria-label="筛选学期" placeholder="全部学期" :disabled="!canFilterPeriod" @change="handlePeriodChange">
+            <el-option label="全部学期" value="" />
+            <el-option v-for="semester in semesterOptions" :key="semester" :label="semesterLabel(semester)" :value="semester" />
+          </el-select>
+        </label>
       </div>
-    </section>
-
-    <el-tabs v-model="state.tab" @tab-change="handleTabChange">
-      <el-tab-pane label="导入批次" name="batches" />
-      <el-tab-pane v-for="item in sourceDefinitions" :key="item.type" :label="item.label" :name="item.type" />
-      <el-tab-pane label="业务候选" name="candidates" />
-      <el-tab-pane label="导入问题" name="issues" />
-    </el-tabs>
-
-    <el-alert v-if="state.message" :title="state.message" type="warning" :closable="false" show-icon />
-    <div v-if="state.tab === 'student'" class="edu-candidate-toolbar">
-      <p class="edu-source-hint">学生名单为已发布的全校档案，不按学年、学期筛选。</p>
-      <el-button v-if="props.canManageAccounts" type="primary" @click="state.accountImportVisible = true">一键导入用户</el-button>
     </div>
 
-    <el-table width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" delete-resource="edu.batch" @records-deleted="loadBatches(1)" stripe size="small" v-loading="state.loading" class="edu-data-table">
+    <el-alert v-if="state.message" :title="state.message" type="warning" :closable="false" show-icon />
+    <p v-if="state.tab === 'student'" class="edu-source-hint">学生名单为已发布的全校档案，不按学年、学期筛选。</p>
+
+    <el-table width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" delete-resource="edu.batch" @records-deleted="loadBatches(1)" stripe size="small" v-loading="state.loading" height="100%" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column prop="import_type" label="类型" width="120">
         <template #default="{ row }">{{ typeLabel(row.import_type) }}</template>
@@ -552,7 +559,7 @@ watch(() => props.sessionKey, () => {
       </el-table-column>
     </el-table>
 
-    <el-table :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" :delete-resource="({student: 'edu.student', teaching_plan: 'edu.teachingPlan', course_offering: 'edu.courseOffering'})[state.tab]" @records-deleted="loadSource(1)" stripe size="small" v-loading="state.sourceLoading" class="edu-data-table">
+    <el-table :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" :delete-resource="({student: 'edu.student', teaching_plan: 'edu.teachingPlan', course_offering: 'edu.courseOffering'})[state.tab]" @records-deleted="loadSource(1)" stripe size="small" v-loading="state.sourceLoading" height="100%" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column v-if="state.tab === 'student'" prop="student_num" label="学号" width="120" />
       <el-table-column v-if="state.tab === 'student'" prop="student_name" label="学生" width="110" />
@@ -573,9 +580,8 @@ watch(() => props.sessionKey, () => {
         <el-select v-model="state.candidateStatus" aria-label="候选状态" style="width: 150px" @change="state.selectedCandidateIds = []; loadCandidates(1)">
           <el-option label="待生成" value="pending" /><el-option label="来源待变更" value="change_pending" /><el-option label="已生成" value="generated" /><el-option label="已忽略" value="ignored" />
         </el-select>
-        <el-button v-if="state.candidateStatus === 'pending'" type="primary" :icon="Check" :loading="state.candidateSubmitting" :disabled="!props.canConfirm || !candidateSelectionReady" @click="confirmSelectedCandidates">生成业务草稿</el-button>
       </div>
-      <el-table width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" delete-resource="edu.candidate" @records-deleted="loadCandidates(1)" stripe size="small" v-loading="state.candidateLoading" class="edu-data-table">
+      <el-table width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" delete-resource="edu.candidate" @records-deleted="loadCandidates(1)" stripe size="small" v-loading="state.candidateLoading" height="100%" class="edu-data-table">
         <el-table-column v-if="state.candidateStatus === 'pending'" label="选择" width="60">
           <template #default="{ row }"><el-checkbox :aria-label="`选择${row.name || '课程'}`" :disabled="!props.canConfirm || state.candidateSubmitting" :model-value="state.selectedCandidateIds.includes(Number(row.id))" @change="value => toggleCandidate(row, value)" /></template>
         </el-table-column>
@@ -604,7 +610,7 @@ watch(() => props.sessionKey, () => {
       </el-table>
     </section>
 
-    <el-table width-storage-key="edu-data-panel:state-issues" v-else :data="state.issues" stripe size="small" class="edu-data-table">
+    <el-table width-storage-key="edu-data-panel:state-issues" v-else :data="state.issues" stripe size="small" height="100%" class="edu-data-table">
       <el-table-column prop="batch_id" label="批次" width="80" />
       <el-table-column prop="row_number" label="行号" width="80" />
       <el-table-column prop="field_name" label="字段" width="140" />
@@ -690,97 +696,29 @@ watch(() => props.sessionKey, () => {
 .edu-data-panel.admin-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  min-width: 0;
   min-height: 0;
+  gap: 12px;
+  padding: 12px;
   overflow: auto;
 }
 .edu-data-panel > * { flex-shrink: 0; }
 .edu-batch-detail-body { padding: 20px 24px; min-height: 0; overflow: auto; }
 .edu-change-detail summary { color: var(--el-color-primary); cursor: pointer; padding: 6px 0; }
 :global(.edu-batch-detail-dialog) { width: min(1100px, 94vw); }
-
-.edu-data-toolbar {
-  display: flex;
-  align-items: end;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.edu-data-toolbar-title {
-  flex-basis: 100%;
-  display: grid;
-  gap: 3px;
-  margin: 0 0 4px;
-}
-
-.edu-data-toolbar-title small,
-.edu-template-item span,
-.edu-detail-title {
-  color: var(--text-secondary, #667085);
-}
-
-.edu-period-field {
-  display: grid;
-  gap: 4px;
-}
-
-.edu-period-field span {
-  font-size: 12px;
-  color: var(--text-secondary, #667085);
-}
-
-.edu-period-field {
-  width: 150px;
-}
-
-.edu-period-field .el-select { width: 100%; }
-.edu-source-hint { margin: 0; color: var(--text-secondary, #667085); font-size: 13px; }
-
-.edu-template-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 12px;
-}
-
-.edu-template-item {
-  display: flex;
-  align-items: center;
-  min-height: 54px;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color, #d9e0ea);
-  border-radius: 8px;
-  background: var(--panel-background, #fff);
-}
-
-.edu-template-item span {
-  margin-right: auto;
-}
-
-.edu-data-panel .edu-data-table {
-  flex: 1 0 260px;
-  min-height: 260px;
-}
-
-.edu-candidate-section {
-  display: grid;
-  gap: 12px;
-}
-
-.edu-candidate-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.edu-detail-title {
-  margin: 0 0 12px;
-}
-
-@media (max-width: 980px) {
-  .edu-template-actions {
-    grid-template-columns: 1fr;
-  }
-}
+.edu-data-navigation, .edu-period-filters, .edu-period-field { display: flex; align-items: center; }
+.edu-data-navigation { min-width: 0; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.edu-data-tabs { min-width: 0; max-width: 100%; }
+.edu-data-tabs :deep(.el-tabs__header) { margin: 0; }
+.edu-data-tabs :deep(.el-tabs__item) { height: 34px; }
+.edu-data-tabs :deep(.el-tabs__content) { display: none; }
+.edu-period-filters { flex-wrap: wrap; gap: 6px 12px; }
+.edu-period-field { gap: 6px; }
+.edu-period-field span, .edu-source-hint { color: var(--muted, #667085); font-size: 12px; }
+.edu-period-field .el-select { width: 128px; }
+.edu-source-hint { margin: 0; }
+.edu-detail-title { margin: 0 0 12px; color: var(--muted, #667085); }
+.edu-data-panel .edu-data-table { min-width: 0; min-height: 102px; flex: 1 0 102px; }
+.edu-candidate-section { display: flex; flex: 1 0 146px; flex-direction: column; min-height: 0; gap: 12px; }
+.edu-candidate-toolbar { flex: none; }
 </style>

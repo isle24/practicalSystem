@@ -1,0 +1,431 @@
+:root[data-ui-style="campus_os"] {
+  --bg: var(--ui-canvas);
+  --surface: var(--ui-surface);
+  --surface-2: var(--ui-surface-subtle);
+  --line: var(--ui-border);
+  --line-strong: var(--ui-border-strong);
+  --text: var(--ui-text);
+  --muted: var(--ui-text-secondary);
+  --primary: var(--ui-primary);
+  --primary-soft: var(--ui-primary-soft);
+  --primary-border: var(--ui-primary-border);
+  --primary-ink: var(--ui-primary-ink);
+  --primary-contrast: var(--ui-primary-contrast);
+  --green: var(--ui-success);
+  --green-soft: var(--ui-success-soft);
+  --amber: var(--ui-warning);
+  --amber-soft: var(--ui-warning-soft);
+  --danger: var(--ui-danger);
+  --danger-soft: var(--ui-danger-soft);
+  --shadow: var(--ui-shadow-lg);
+  --shadow-active: var(--ui-shadow-lg);
+  --control-height: var(--ui-control-h-md);
+  --toolbar-control-height: var(--ui-control-h-md);
+  --el-color-primary: var(--primary);
+  --el-border-radius-base: var(--ui-radius-sm);
+  --el-fill-color: var(--surface-2);
+  --el-fill-color-dark: var(--ui-surface-active);
+  --el-bg-color: var(--surface);
+  --el-bg-color-page: var(--bg);
+  --el-bg-color-overlay: var(--surface);
+  --el-border-color: var(--line);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text);
+  --el-text-color-secondary: var(--muted);
+  --el-text-color-placeholder: var(--ui-text-muted);
+  --el-component-size: var(--ui-control-h-md);
+  --el-component-size-small: var(--ui-control-h-sm);
+  --os-wallpaper: url("../../shared/assets/liquid-glass-light.jpg");
+  --os-wallpaper-tint: rgb(234 242 253 / .26);
+}
+
+:root[data-ui-style="campus_os"][data-theme="dark"] {
+  --os-wallpaper: url("../../shared/assets/liquid-glass-dark.jpg");
+  --os-wallpaper-tint: rgb(9 16 32 / .14);
+}
+
+:root[data-ui-style="campus_os"] .el-button--primary:not(.is-plain, .is-text, .is-link, .is-dashed) {
+  --el-button-hover-bg-color: var(--ui-primary-hover);
+  --el-button-hover-border-color: var(--ui-primary-hover);
+}
+
+:root[data-ui-style="campus_os"] :is(.desktop-shell-campus-os, .login-shell) {
+  background: linear-gradient(var(--os-wallpaper-tint), var(--os-wallpaper-tint)) center / cover,
+    var(--os-wallpaper) center / cover no-repeat, var(--ui-canvas);
+}
+
+.desktop-shell.desktop-shell-campus-os {
+  --os-strip-bottom: 58px;
+  --os-workspace-bottom: 46px;
+  grid-template-rows: 32px minmax(0, 1fr);
+  color: var(--text);
+}
+
+.desktop-shell-campus-os.desktop-shell-native {
+  height: 100dvh;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.desktop-shell-campus-os.desktop-shell-mac {
+  --os-strip-bottom: 76px;
+  --os-workspace-bottom: 68px;
+}
+
+.desktop-shell-campus-os.desktop-shell-dock-auto-hide { --os-workspace-bottom: 0px; }
+
+.desktop-shell-campus-os:has(> .desktop-task-strip:not([style*="display: none"])) {
+  --os-workspace-bottom: calc(var(--os-strip-bottom) + 48px);
+}
+
+.desktop-shell-campus-os > .workspace {
+  isolation: isolate;
+  margin-bottom: var(--os-workspace-bottom);
+}
+
+.os-menubar {
+  position: relative;
+  z-index: 3000;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--ui-chrome) 86%, transparent);
+  backdrop-filter: blur(20px) saturate(150%);
+}
+
+.os-menu-brand, .os-menu-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.os-menu-brand { gap: 9px; }
+.os-menu-brand strong { font-weight: 650; }
+.os-menu-brand img { flex: none; width: 19px; height: 19px; object-fit: contain; }
+.os-menu-brand > svg { flex: none; color: var(--ui-primary-ink); }
+.os-menu-window {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline-start: 9px;
+  border-inline-start: 1px solid var(--ui-border);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.os-menu-demo:empty { display: none; }
+.os-menubar .os-menu-brand { grid-column: 1; }
+.os-menubar .os-menu-demo { grid-column: 2; }
+.os-menubar .os-menu-actions { grid-column: 3; justify-self: end; }
+.os-menu-demo .school-demo { max-width: 100%; }
+.os-menu-demo .school-demo .demo-trigger { height: 25px; padding: 0 8px; }
+.os-menu-demo .school-demo .demo-popover { left: 50%; right: auto; transform: translateX(-50%); }
+
+.os-menu-button, .os-menu-actions .client-download-entry.compact, .os-menu-actions .profile-menu-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+}
+.os-menu-actions :is(.os-menu-button, .client-download-entry.compact, .profile-menu-trigger):hover {
+  background: var(--ui-surface-active);
+}
+.os-menu-actions .client-download-entry.compact svg { width: 16px; height: 16px; }
+.os-menu-actions .top-avatar { width: 22px; height: 22px; flex: 0 0 22px; }
+.os-menu-button kbd { color: var(--muted); font: inherit; font-size: 11px; }
+.os-menu-actions .taskbar-clock {
+  min-width: 0;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+.os-menu-badge {
+  position: absolute;
+  top: -1px;
+  right: -4px;
+  min-width: 14px;
+  padding: 1px 2px;
+  border: 1px solid var(--ui-chrome);
+  border-radius: 999px;
+  background: var(--ui-danger);
+  color: var(--ui-surface);
+  text-align: center;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 1.1;
+}
+
+.desktop-shell.desktop-shell-campus-os > .taskbar {
+  --os-dock-slot: 40px;
+  --os-dock-icon: 28px;
+  --os-dock-running: 6px;
+  --os-dock-active: 16px;
+  --os-dock-mark-bottom: 0px;
+  --os-dock-mark-height: 2px;
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  justify-content: center;
+  min-height: 0;
+  height: 46px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-chrome);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.desktop-shell.desktop-shell-campus-os.desktop-shell-mac > .taskbar {
+  --os-dock-slot: 42px;
+  --os-dock-icon: 38px;
+  --os-dock-running: 4px;
+  --os-dock-active: 10px;
+  --os-dock-mark-bottom: -3px;
+  --os-dock-mark-height: 4px;
+  inset: auto auto 10px 50%;
+  height: 56px;
+  margin: 0;
+  padding: 6px 10px;
+  gap: 6px;
+  transform: translateX(-50%);
+  border: 1px solid var(--os-tile-border);
+  border-radius: 20px;
+  background: var(--os-dock-bg);
+  backdrop-filter: blur(26px) saturate(160%);
+  box-shadow: 0 5px 24px rgb(15 23 42 / .14), inset 0 1px 0 var(--os-rim);
+}
+
+.desktop-shell.desktop-shell-campus-os.desktop-shell-mac.desktop-shell-dock-auto-hide > .taskbar:not(.taskbar-revealed, :focus-within) {
+  transform: translate(-50%, calc(100% + 10px));
+}
+
+.desktop-shell-campus-os .taskbar-center { width: auto; flex: 0 1 auto; gap: 6px; }
+.desktop-shell-campus-os .taskbar-apps {
+  max-width: 100%;
+  gap: 6px;
+  margin: -8px 0 -4px;
+  padding: 8px 2px 4px;
+}
+.desktop-shell-campus-os .taskbar-center::after {
+  content: "";
+  order: 0;
+  flex: 0 0 1px;
+  height: 22px;
+  background: var(--ui-border-strong);
+}
+.desktop-shell-campus-os .taskbar-apps { order: 1; }
+.desktop-shell-campus-os .taskbar :is(.taskbar-launcher-button, .taskbar-apps > :is(button, a)) {
+  flex: 0 0 var(--os-dock-slot);
+  width: var(--os-dock-slot);
+  height: var(--os-dock-slot);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+}
+.desktop-shell-campus-os .taskbar .taskbar-glyph {
+  width: var(--os-dock-icon);
+  height: var(--os-dock-icon);
+  border-radius: 10px;
+}
+.desktop-shell-campus-os .taskbar .taskbar-apps > :is(button, a)::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: var(--os-dock-mark-bottom);
+  width: var(--os-dock-running);
+  height: var(--os-dock-mark-height);
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: transparent;
+}
+.desktop-shell-campus-os .taskbar .taskbar-apps > .running::after { background: var(--muted); }
+.desktop-shell-campus-os .taskbar .taskbar-apps > .active::after { width: var(--os-dock-active); background: var(--primary); }
+.desktop-shell-campus-os:not(.desktop-shell-mac) .taskbar .taskbar-apps > .active { background: var(--ui-surface-active); }
+
+@media (hover: hover) {
+  .desktop-shell-campus-os.desktop-shell-mac .taskbar :is(.taskbar-launcher-button, .taskbar-apps > :is(button, a)):hover {
+    transform: translateY(-4px) scale(1.08);
+  }
+}
+
+.desktop-shell-campus-os .shortcut-tile-desktop {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  outline: 0;
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--ui-canvas) 72%, transparent);
+  transition: background-color var(--ui-duration-fast) var(--ui-ease), border-color var(--ui-duration-fast) var(--ui-ease);
+}
+.desktop-shell-campus-os .shortcut-tile-desktop .app-glyph { box-shadow: none; }
+.desktop-shell-campus-os .shortcut-tile-desktop:is(:hover, :focus-within, .active) {
+  border-color: var(--os-tile-border);
+  background: var(--os-tile-hover);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-ui-style="campus_os"] .desktop-window {
+  grid-template-rows: 40px minmax(0, 1fr);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 10px;
+  background: var(--theme-window-background, var(--surface));
+  box-shadow: 0 6px 20px rgb(15 23 42 / .14), var(--ui-shadow-sm);
+}
+:root[data-ui-style="campus_os"] .desktop-window.desktop-window-mac { border-radius: 14px; }
+:root[data-ui-style="campus_os"] .desktop-window.active { border-color: var(--ui-primary-border); box-shadow: var(--ui-shadow-lg); }
+:root[data-ui-style="campus_os"] .desktop-window.maximized { border: 0; border-radius: 0; box-shadow: none; }
+.desktop-shell-campus-os .desktop-window .window-title {
+  background: var(--ui-chrome);
+  border-color: var(--ui-border);
+}
+.desktop-shell-campus-os .desktop-window:not(.active) .window-name { color: var(--ui-text-secondary); }
+.desktop-shell-campus-os .desktop-window :is(.app-body, .profile-layout, .module-content-panel) { background: transparent; }
+.desktop-shell-campus-os .desktop-window .content { padding: 0; gap: 0; }
+.desktop-shell-campus-os .module-content-panel > :is(.social-practice-panel, .iam-settings) { padding: 10px 12px; }
+
+.desktop-shell-campus-os .module-sidebar { width: 184px; padding: 5px 7px; background: var(--ui-chrome); }
+.desktop-shell-campus-os .module-sidebar.is-collapsed { width: 52px; }
+.desktop-shell-campus-os .module-sidebar-head { margin-bottom: 4px; }
+.desktop-shell-campus-os .side-item { margin-bottom: 2px; border-radius: 999px; }
+
+:root[data-ui-style="campus_os"] :is(.side-item.active, .profile-navigation button.active) {
+  border-radius: 999px;
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary-ink);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.desktop-shell-campus-os .data-list-panel { gap: 6px; padding: 10px 12px 6px; }
+.desktop-shell-campus-os .data-list-toolbar {
+  grid-template-columns: minmax(420px, 1fr) minmax(0, auto);
+  gap: 6px 10px;
+  padding: 0 0 6px;
+}
+.desktop-shell-campus-os .data-list-query { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.desktop-shell-campus-os .data-list-filters { flex: 1 1 auto; gap: 6px; }
+.desktop-shell-campus-os .data-list-filters > label { width: clamp(124px, 28%, 144px); }
+.desktop-shell-campus-os .data-list-filters.is-collapsed { max-width: 594px; }
+.desktop-shell-campus-os .data-list-filters.is-collapsed:not(.is-measuring) > .is-overflow-filter { display: none; }
+.desktop-shell-campus-os :is(.data-list-query-actions, .data-list-actions, .data-list-toolbar-actions) { gap: 4px; }
+.desktop-shell-campus-os .data-list-query-actions { flex: none; }
+.desktop-shell-campus-os :is(.data-list-query-actions, .data-list-toolbar-actions, .data-list-column-selector) > .el-button { padding-inline: 8px; }
+.desktop-shell-campus-os .data-list-pagination { min-height: 36px; padding: 0; }
+.desktop-shell-campus-os .data-list-toolbar.is-expanded { grid-template-columns: minmax(0, 1fr); }
+.desktop-shell-campus-os .data-list-toolbar.is-expanded > .data-list-actions { grid-column: 1; }
+
+@container (max-width: 920px) {
+  .desktop-shell-campus-os .data-list-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .desktop-shell-campus-os .data-list-toolbar > .data-list-actions { grid-column: 1; }
+}
+@container (max-width: 460px) {
+  .desktop-shell-campus-os .data-list-query { flex-direction: column; align-items: stretch; }
+}
+
+.desktop-shell-campus-os .desktop-window .el-table {
+  --el-table-border-color: var(--line);
+  --el-table-header-bg-color: var(--ui-surface-subtle);
+  --el-table-header-text-color: var(--muted);
+  --el-table-row-hover-bg-color: var(--primary-soft);
+  --el-table-current-row-bg-color: var(--primary-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.desktop-shell-campus-os .desktop-window .el-table .el-table__cell { padding: 6px 0; }
+.desktop-shell-campus-os .desktop-window .el-table .cell { padding-inline: 10px; }
+.desktop-shell-campus-os .desktop-window .el-table th.el-table__cell { font-size: 12px; font-weight: 600; }
+.desktop-shell-campus-os .el-table__body tr:has(.el-checkbox.is-checked, .business-select-column input:checked) > td.el-table__cell {
+  background: var(--primary-soft);
+}
+.desktop-shell-campus-os .desktop-window .resizable-data-table .business-select-column .cell { padding: 0; }
+
+:root[data-ui-style="campus_os"] .operation-mask { padding: 18px 16px; }
+:root[data-ui-style="campus_os"] .operation-mask-maximized { padding: 0; }
+:root[data-ui-style="campus_os"] .operation-dialog { background: var(--theme-window-background); }
+:root[data-ui-style="campus_os"] .operation-dialog > header { min-height: 48px; }
+:root[data-ui-style="campus_os"] .operation-dialog > footer { min-height: 52px; }
+:root[data-ui-style="campus_os"] .operation-dialog > :is(.operation-form, .guide-content) { padding: 18px 22px; }
+:root[data-ui-style="campus_os"] .operation-form label { gap: 6px; }
+
+.desktop-shell-campus-os > .desktop-task-strip {
+  position: absolute;
+  inset: auto 14px var(--os-strip-bottom) auto;
+  width: min(460px, calc(100vw - 28px));
+  transform: none;
+  box-shadow: var(--ui-shadow-sm);
+}
+.desktop-shell-campus-os > .desktop-task-strip.is-idle { width: max-content; }
+.desktop-shell-campus-os > .desktop-task-strip:not(.is-idle) :is(.strip-time, .strip-entry > span) { display: none; }
+.desktop-shell-campus-os > .notebook-floating-button { bottom: var(--os-strip-bottom); left: 14px; right: auto; }
+
+:root[data-ui-style="campus_os"] .login-panel {
+  --login-secondary: var(--muted);
+  --login-rule: var(--line);
+  --login-button: var(--surface);
+  --login-hover: var(--surface-2);
+  width: min(392px, 100%);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 87%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+:root[data-ui-style="campus_os"] .login-panel :is(input:not([type="radio"], [type="checkbox"]), select) {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+:root[data-ui-style="campus_os"] .login-panel :is(input, select):focus { border-color: var(--primary); }
+:root[data-ui-style="campus_os"] .login-panel .login-submit-button { background: var(--primary); color: var(--primary-contrast); }
+:root[data-ui-style="campus_os"] .login-panel .login-submit-button:hover:not(:disabled) { background: var(--ui-primary-hover); }
+
+.desktop-shell-campus-os .desktop-launcher-mask::before {
+  background: rgba(12, 18, 28, .48);
+  -webkit-backdrop-filter: blur(32px) saturate(140%);
+  backdrop-filter: blur(32px) saturate(140%);
+}
+.desktop-shell-campus-os .desktop-launcher-search {
+  height: 42px;
+  border-color: rgb(255 255 255 / .4);
+  background: rgb(12 18 28 / .46);
+  box-shadow: var(--ui-shadow-sm);
+}
+.desktop-shell-campus-os .desktop-launcher-search input:focus-visible { outline: 0; }
+.desktop-shell-campus-os .shortcut-tile-launcher .shortcut-tile-label strong { text-shadow: 0 1px 3px rgb(12 18 28 / .48); }
+
+@media (max-width: 740px) {
+  .os-menubar { grid-template-columns: minmax(0, 1fr) auto auto; gap: 5px; padding-inline: 6px; }
+  .os-menu-actions { gap: 2px; }
+  .os-menu-button kbd { display: none; }
+  .os-menu-demo .school-demo { max-width: 106px; }
+}
+@media (max-width: 480px) {
+  .os-menu-brand strong, .os-menu-actions .profile-menu-name { display: none; }
+  .os-menu-demo .school-demo .demo-popover { width: min(300px, calc(100vw - 24px)); }
+  .desktop-shell-campus-os:has(> .desktop-task-strip:not([style*="display: none"])) > .notebook-floating-button {
+    bottom: calc(var(--os-strip-bottom) + 48px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-shell-campus-os :is(.taskbar, .taskbar button, .taskbar a, .shortcut-tile-desktop, .desktop-window, .module-sidebar) { transition: none; }
+  .desktop-shell-campus-os.desktop-shell-mac .taskbar :is(.taskbar-launcher-button, .taskbar-apps > :is(button, a)):hover { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .os-menubar,
+  .desktop-shell.desktop-shell-campus-os.desktop-shell-mac > .taskbar { background: var(--ui-chrome); backdrop-filter: none; }
+  :root[data-ui-style="campus_os"] .login-panel { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .desktop-shell-campus-os .desktop-launcher-mask::before { background: #162131; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

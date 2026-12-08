@@ -154,7 +154,9 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
 
 <template>
   <section class="iam-settings" aria-label="统一身份认证配置">
-    <header class="iam-heading"><div><h2>统一身份认证</h2><p>仅超级管理员和学校管理员维护当前学校的认证应用。</p></div><el-button :icon="RefreshCw" :loading="state.loading" :disabled="pending" @click="reload">重新读取</el-button></header>
+    <PageHeading title="统一身份认证" description="仅超级管理员和学校管理员维护当前学校的认证应用。">
+      <el-button :icon="RefreshCw" :loading="state.loading" :disabled="pending" @click="reload">重新读取</el-button>
+    </PageHeading>
     <div class="iam-step" aria-live="polite"><strong>当前步骤：{{ step }}</strong><span>配置应用 → 校方登记回调 → 授权登录</span></div>
     <div class="iam-settings-body" v-loading="state.loading">
       <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" show-icon />
@@ -219,14 +221,13 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
 </template>
 
 <style scoped>
-.iam-settings { display: flex; flex: 1 1 0; flex-direction: column; height: 100%; min-height: 0; min-width: 0; gap: 14px; color: var(--text, #202b3a); }
+.iam-settings { display: flex; flex: 1 1 0; flex-direction: column; height: 100%; min-height: 0; min-width: 0; gap: 12px; container: iam-settings / inline-size; color: var(--text, #202b3a); }
 .iam-heading, .iam-footer, .iam-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-.iam-heading h2 { margin: 0; font-size: 20px; }
-.iam-heading p, .iam-help { margin: 5px 0; color: var(--muted, #627083); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.iam-help { margin: 5px 0; color: var(--muted, #627083); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 .iam-step { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 12px; background: var(--surface-2, #f5f7fa); border-radius: var(--control-radius, 6px); font-size: 13px; }
 .iam-step span { color: var(--muted, #627083); }
-.iam-settings-body { display: grid; flex: 1 1 0; align-content: start; gap: 16px; min-height: 0; overflow: auto; padding-right: 6px; }
-.iam-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.iam-settings-body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 0; align-content: start; gap: 12px; min-height: 0; overflow: auto; padding-right: 6px; }
+.iam-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .iam-form > label, .iam-form > div { display: grid; align-content: start; gap: 8px; min-width: 0; }
 .iam-wide { grid-column: 1 / -1; }
 .iam-callback h3 { margin: 0 0 8px; font-size: 15px; }
@@ -235,5 +236,5 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
 .iam-footer { flex: 0 0 auto; border-top: 1px solid var(--line, #dce2e9); padding-top: 12px; }
 .iam-actions { justify-content: flex-start; }
 .iam-actions :deep(.el-button + .el-button) { margin-left: 0; }
-@media (max-width: 760px) { .iam-form { grid-template-columns: minmax(0, 1fr); } }
+@container iam-settings (max-width: 620px) { .iam-form { grid-template-columns: minmax(0, 1fr); } }
 </style>

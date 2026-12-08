@@ -104,6 +104,7 @@ async function readBytes(maxBytes = limit) {
 }
 
 /** 载入元数据并按格式延迟解析。 */
+let archiveObjectUrl;
 async function load() {
   try {
     let file = props.file;
@@ -111,9 +112,21 @@ async function load() {
     if (id) { const data = await props.adapter.request(`/file/info?file_id=${id}`, { signal: controller.signal }); file = data.file || data; }
     if (disposed) return;
     name.value = file.download_name || file.name || file.file_name || '文件预览';
-    const address = props.adapter.backendUrl(file.url || file.file_url || '');
-    if (!address || !['http:', 'https:'].includes(new URL(address).protocol)) throw new Error('文件地址无效');
-    originalUrl.value = address;
+    let address;
+    if (file.archive_id && file.archive_entry) {
+      if (Number(file.size) > limit) throw new Error('文档超过 30 MB，请通过下载中心导出查看');
+      const params = new URLSearchParams({ archive_id: file.archive_id, entry: file.archive_entry });
+      const blob = await props.adapter.request('/social-practice/archive-preview?' + params, {
+        signal: controller.signal, readAttachment: response => response.blob(),
+      });
+      if (disposed) return;
+      if (!blob || blob.size > limit) throw new Error('归档原件超出预览限制，请通过下载中心导出查看');
+      address = archiveObjectUrl = URL.createObjectURL(blob);
+    } else {
+      address = props.adapter.backendUrl(file.url || file.file_url || '');
+      if (!address || !['http:', 'https:'].includes(new URL(address).protocol)) throw new Error('文件地址无效');
+      originalUrl.value = address;
+    }
     url.value = id && window.__PRACTICAL_DESKTOP__?.previewFileUrl && new URL(address).origin === new URL(props.adapter.backendUrl('/')).origin
       ? new URL(window.__PRACTICAL_DESKTOP__.previewFileUrl(id), window.location.origin).href : address;
     const ext = String(file.blob?.ext || name.value.split('.').pop() || '').toLowerCase();
@@ -223,7 +236,7 @@ function keyboard(event) {
 }
 watch([page, scale], renderPage);
 onMounted(() => { dialog.value.focus(); load(); resizeObserver = new ResizeObserver(() => { if (pdf) renderPage(); }); resizeObserver.observe(body.value); });
-onBeforeUnmount(() => { disposed = true; cancelOffice(); controller.abort(); spreadsheetWorker?.terminate(); clearTimeout(timeout); resizeObserver?.disconnect(); renderTask?.cancel(); pdfTask?.destroy()?.catch(() => {}); });
+onBeforeUnmount(() => { disposed = true; if (archiveObjectUrl) URL.revokeObjectURL(archiveObjectUrl); cancelOffice(); controller.abort(); spreadsheetWorker?.terminate(); clearTimeout(timeout); resizeObserver?.disconnect(); renderTask?.cancel(); pdfTask?.destroy()?.catch(() => {}); });
 </script>
 
 <style scoped>

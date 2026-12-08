@@ -16,6 +16,11 @@ watch(() => [state.detail?.id, state.batch?.id || state.batch?.batch?.id], async
   if (props.mobile) workspace.value?.scrollIntoView({ block: 'start' });
   workspace.value?.focus({ preventScroll: true });
 });
+const heading = {
+  title: '教学计划中心',
+  description: '查看原始教学计划，按专业所属学院分配并补齐业务计划。',
+  hint: '以“专业学院名称”匹配学院全名或简称；只有唯一匹配才能分配。学院管理员仅处理本学院，归属不明或重名需由学校管理员修正基础档案。',
+};
 const stageOptions = ['unassigned', 'needs_completion', 'accepted', 'change_pending'];
 const years = computed(() => {
   const year = new Date().getFullYear();
@@ -103,11 +108,13 @@ const presentation = computed(() => ({
 
 <template>
   <section class="teaching-center" :class="{ 'is-mobile': mobile }" :aria-busy="state.loading || state.busy">
-    <header class="center-header">
-      <div><h1>教学计划中心</h1><p>查看原始教学计划，按专业所属学院分配并补齐业务计划。</p></div>
-      <slot name="header-actions" v-bind="presentation"><button type="button" :disabled="state.loading || state.busy" @click="state.tab === 'batches' ? loadBatches(state.batchPagination.page) : load(state.pagination.page)">刷新</button></slot>
-    </header>
-    <p class="center-note">以“专业学院名称”匹配学院全名或简称；只有唯一匹配才能分配。学院管理员仅处理本学院，归属不明或重名需由学校管理员修正基础档案。</p>
+    <slot name="page-heading" v-bind="presentation" :heading="heading">
+      <header class="center-header">
+        <div><h1>{{ heading.title }}</h1><p>{{ heading.description }}</p></div>
+        <button type="button" :disabled="state.loading || state.busy" @click="state.tab === 'batches' ? loadBatches(state.batchPagination.page) : load(state.pagination.page)">刷新</button>
+      </header>
+      <p class="center-note">{{ heading.hint }}</p>
+    </slot>
     <slot name="navigation" v-bind="presentation" :switch-tab="switchTab"><div class="center-tabs" aria-label="教学计划视图">
       <button type="button" :disabled="state.busy || state.loading" :aria-pressed="state.tab === 'records'" @click="switchTab('records')">原始计划</button>
       <button v-if="canImport" type="button" :disabled="state.busy || state.loading" :aria-pressed="state.tab === 'batches'" @click="switchTab('batches')">上传与批次</button>

@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { ArrowDown, ArrowUp, List, Plus, RefreshCw, Trash2 } from '@lucide/vue';
 import { request } from '../api/client';
+import { workflowEntityLabels as labels } from '../../../shared/workflowPresentation';
 import WorkflowAccountSelect from './RemoteAccountSelect.vue';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 
@@ -14,8 +15,7 @@ const showVersions = ref(true), versionFilter = ref('');
 const options = reactive({ entity_types: [], roles: [], departments: [] });
 const form = reactive({ entity_type: '', dep_id: 0, name: '', nodes: [] });
 const accountCheck = reactive({ pending: false, error: '', validIds: [] });
-const labels = { internship_plan: '实习计划', lab_plan: '实验教学计划', training_plan: '实训教学计划', social_practice_plan: '社会实践计划', base_application: '基地申报', base_expense: '基地建设费用申请' };
-const defaultNames = { internship_plan: '实习计划审批', lab_plan: '实验教学计划审批', training_plan: '实训教学计划审批', base_application: '基地申报审批', base_expense: '基地建设费用审批', social_practice_plan: '社会实践计划审批' };
+const defaultNames = { internship_plan: '实习计划审批', lab_plan: '实验教学计划审批', training_plan: '实训教学计划审批', base_application: '基地申报审批', base_expense: '基地建设费用审批', social_practice_plan: '社会实践计划审批', social_practice_implementation: '社会实践实施审批' };
 const channels = [{ value: 'internal', label: '站内消息' }, { value: 'wechat', label: '企业微信' }, { value: 'sms', label: '短信' }];
 const controllers = new Set();
 let alive = true, epoch = 0, sequence = 0, keySequence = 0, accountRevision = 0;
@@ -57,6 +57,20 @@ async function discardChanges() {
 async function newDefinition() {
   const expected = epoch;
   if (!loading.value && await discardChanges() && current(expected) && !loading.value) resetDefinition();
+}
+async function useImplementationTemplate() {
+  const expected = epoch;
+  if (selectedVersion.value || form.nodes.length !== 1 || form.nodes[0].name !== '人工审批' || form.nodes[0].selector.role_id || form.nodes[0].selector.account_ids.length) {
+    try {
+      await ElMessageBox.confirm('载入后会替换编辑器内的节点。已经保存的版本保留。', '载入实施审批参考流程', { confirmButtonText: '载入', cancelButtonText: '取消' });
+    } catch { return; }
+  }
+  if (!current(expected) || form.entity_type !== 'social_practice_implementation') return;
+  form.nodes = ['学院教务', '学院院长', '教务处审批', '教务处领导', '抄送'].map((name, index) =>
+    makeNode({ name, kind: index === 4 ? 'cc' : 'review', mode: 'any',
+      selector: { type: index < 2 ? 'role' : 'accounts', department: 'entity' } }));
+  selectedKey.value = form.nodes[0]._key;
+  message.value = '已载入四个审批节点和一个抄送节点，请逐项选择本校角色或人员，并按需设置签名后发布。'; messageType.value = 'info';
 }
 function changeEntityType() { if (Object.values(defaultNames).includes(form.name) || !form.name.trim()) form.name = defaultNames[form.entity_type] || ''; }
 async function scopedRequest(path, init = {}, expected = epoch) {
@@ -215,10 +229,11 @@ onBeforeUnmount(() => { alive = false; epoch++; accountRevision++; controllers.f
 
 <template>
   <section class="workflow-settings" :aria-busy="loading">
-    <header class="workflow-settings-toolbar">
-      <div><h1>工作流</h1><p>按顺序配置审批与抄送，保存版本后发布。</p></div>
-      <div class="workflow-toolbar-actions"><el-button :icon="List" :aria-expanded="showVersions" @click="showVersions = !showVersions">流程版本</el-button><el-button :icon="RefreshCw" :loading="loading" @click="refresh">刷新</el-button><el-button :icon="Plus" :disabled="loading || !ready" @click="newDefinition">新建流程</el-button></div>
-    </header>
+    <PageHeading title="工作流" description="按顺序配置审批与抄送，保存版本后发布。">
+      <el-button :icon="List" :aria-expanded="showVersions" @click="showVersions = !showVersions">流程版本</el-button>
+      <el-button :icon="RefreshCw" :loading="loading" @click="refresh">刷新</el-button>
+      <el-button :icon="Plus" :disabled="loading || !ready" @click="newDefinition">新建流程</el-button>
+    </PageHeading>
     <el-alert v-if="message" :title="message" :type="messageType" closable show-icon @close="message = ''" />
     <div class="workflow-settings-layout" :class="{ 'versions-hidden': !showVersions }">
       <aside v-if="showVersions" class="workflow-definition-list" aria-label="流程及版本">
@@ -237,6 +252,10 @@ onBeforeUnmount(() => { alive = false; epoch++; accountRevision++; controllers.f
           <el-form-item><template #label><FormFieldLabel :required="false" help="学校默认流程适用于未单独配置的学院">适用学院</FormFieldLabel></template><el-select v-model="form.dep_id" filterable><el-option :value="0" label="学校默认" /><el-option v-if="form.dep_id && !availableDepartment(form.dep_id)" :value="form.dep_id" label="原学院已不可用，请重新选择" disabled /><el-option v-for="department in options.departments" :key="department.dep_id" :value="Number(department.dep_id)" :label="department.dep_name" /></el-select></el-form-item>
           <el-form-item><template #label><FormFieldLabel :required="true" help="最多 180 字">流程名称</FormFieldLabel></template><el-input v-model="form.name" maxlength="180" /></el-form-item>
         </el-form>
+        <div v-if="form.entity_type === 'social_practice_implementation'" class="workflow-toolbar-actions">
+          <el-button :disabled="loading || !ready" @click="useImplementationTemplate">载入实施审批参考流程</el-button>
+          <small>学院教务、学院院长、教务处审批、教务处领导、抄送。发布前须指定本校办理人。</small>
+        </div>
         <div class="workflow-design-area">
           <WorkflowCanvas :key="sessionKey" :nodes="form.nodes" :selected-key="selectedKey" :roles="options.roles" :issues="nodeIssues" :disabled="loading || !ready" @select="selectedKey = $event" @reorder="reorder" @add="addNode" />
           <aside class="workflow-properties" aria-label="节点属性">
@@ -279,10 +298,7 @@ onBeforeUnmount(() => { alive = false; epoch++; accountRevision++; controllers.f
 </template>
 
 <style scoped>
-.workflow-settings { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; padding: 16px; gap: 12px; overflow: hidden; box-sizing: border-box; color: var(--text); container: workflow-editor / inline-size; }
-.workflow-settings-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; flex-shrink: 0; }
-.workflow-settings-toolbar h1 { margin: 0; font-size: 18px; font-weight: 600; line-height: 26px; }
-.workflow-settings-toolbar p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+.workflow-settings { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; padding: 12px; gap: 12px; overflow: hidden; box-sizing: border-box; color: var(--text); container: workflow-editor / inline-size; }
 .workflow-toolbar-actions,.workflow-footer-actions,.workflow-node-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .workflow-settings .el-button + .el-button { margin-left: 0; }
 .workflow-settings > .el-alert { flex-shrink: 0; }

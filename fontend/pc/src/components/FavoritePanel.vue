@@ -1,8 +1,9 @@
 <template>
   <section class="favorites">
-    <EmbeddedExternalPage v-if="embeddedItem" :item="embeddedItem" @close="embeddedItem = null" />
+    <EmbeddedExternalPage v-if="embeddedItem" page-heading :item="embeddedItem" @close="embeddedItem = null" />
     <template v-else>
-    <header class="favorites-toolbar"><el-input v-model="keyword" clearable placeholder="搜索标题或网址" @keyup.enter="load(1)" /><el-select v-model="scope" placeholder="请选择收藏范围" @change="load(1)"><el-option label="全部收藏" value="" /><el-option label="我的收藏" value="personal" /><el-option label="学校共享" value="school" /><el-option label="学院共享" value="college" /><el-option label="指定人员" value="accounts" /></el-select><el-button :icon="Search" :loading="loading" @click="load(1)">查询</el-button><el-button class="favorites-create" :icon="Plus" type="primary" @click="edit()">新增收藏</el-button></header>
+    <PageHeading><el-button :icon="Plus" type="primary" @click="edit()">新增收藏</el-button></PageHeading>
+    <header class="favorites-toolbar"><el-input v-model="keyword" clearable placeholder="搜索标题或网址" @keyup.enter="load(1)" /><el-select v-model="scope" placeholder="请选择收藏范围" @change="load(1)"><el-option label="全部收藏" value="" /><el-option label="我的收藏" value="personal" /><el-option label="学校共享" value="school" /><el-option label="学院共享" value="college" /><el-option label="指定人员" value="accounts" /></el-select><el-button :icon="Search" :loading="loading" @click="load(1)">查询</el-button></header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="favorites-grid" v-loading="loading">
       <BusinessCardList resource="favorite.item" :rows="items" @deleted="load(1)">
@@ -261,7 +262,6 @@ defineExpose({ editById });
 
 <style scoped>
 .favorites-toolbar > .el-button { margin: 0; }
-.favorites-toolbar > .favorites-create { margin-left: auto; }
 .favorite-open:disabled { cursor: progress; opacity: .65; }
 .favorites-dialog-body{flex:1;min-height:0;overflow:auto}.favorites-dialog-body .favorites-form{overflow:visible;flex:initial}.favorites-dialog-body .favorites-parameters{overflow:visible;max-height:none}
 .favorites-parameters{padding:8px 24px 20px;display:flex;flex-direction:column;gap:16px;overflow:auto;flex-shrink:0;max-height:280px}.favorites-parameters>label{display:flex;align-items:center;gap:16px;font-size:13px}.favorites-parameters small{color:var(--muted);line-height:1.6}

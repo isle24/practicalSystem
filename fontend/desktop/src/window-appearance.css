@@ -105,3 +105,40 @@
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .connection-page { margin-block: 10px; padding-block: 14px; }
   :root[data-ui-style]:where(:not([data-ui-style="classic"])) .connection-page footer { margin-top: 16px; }
 }
+
+:root[data-ui-style="campus_os"],
+:root[data-ui-style="campus_os"][data-theme] {
+  --window-accent: var(--ui-primary);
+  --window-surface: var(--ui-surface);
+  --window-side: var(--ui-chrome);
+  --window-tint: var(--ui-primary-soft);
+  --window-border: var(--ui-border);
+  --line: var(--ui-border);
+  --text: var(--ui-text);
+  --danger: var(--ui-danger);
+  --connection-muted: var(--ui-text-secondary);
+  --primary-ink: var(--ui-primary-ink);
+  --primary-hover: var(--ui-primary-hover);
+  --primary-contrast: var(--ui-primary-contrast);
+  --primary-hover-contrast: var(--ui-primary-contrast);
+  color: var(--ui-text);
+  background: var(--ui-canvas);
+}
+:root[data-ui-style="campus_os"] .connection-page { --primary-ink: var(--ui-primary-ink); }
+:root[data-ui-style="campus_os"] .connection-page .brand-mark { border-radius: var(--ui-radius-md); }
+:root[data-ui-style="campus_os"] :is(.domain-field, .connection-form > input) {
+  min-height: var(--ui-control-h-lg);
+  border-color: var(--ui-border-strong);
+  background: var(--ui-surface-subtle);
+}
+:root[data-ui-style="campus_os"] .domain-field.invalid { border-color: var(--ui-danger); }
+:root[data-ui-style="campus_os"] .domain-field:focus-within,
+:root[data-ui-style="campus_os"] .connection-form > input:focus { border-color: var(--ui-primary); }
+:root[data-ui-style="campus_os"] .connection-page input::placeholder { color: var(--ui-text-secondary); opacity: 1; }
+:root[data-ui-style="campus_os"] :is(.connection-page, .captcha-dialog) { color: var(--ui-text); }
+:root[data-ui-style="campus_os"] :is(.switch-school, .add-school, .school-row:hover:not(:disabled)) { color: var(--ui-primary-ink); }
+:root[data-ui-style="campus_os"] .connection-form label small { color: var(--ui-text-secondary); }
+:root[data-ui-style="campus_os"] .error { color: var(--ui-danger); }
+:root[data-ui-style="campus_os"] .school-row { border-color: var(--ui-border); }
+:root[data-ui-style="campus_os"] .school-label strong { color: var(--ui-text); }
+:root[data-ui-style="campus_os"] .icon-button { color: var(--ui-text-secondary); background: var(--ui-surface-subtle); }

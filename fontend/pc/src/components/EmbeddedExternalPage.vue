@@ -1,6 +1,11 @@
 <template>
   <section class="embedded-external-page">
-    <header><el-button :icon="ArrowLeft" @click="emit('close')">返回</el-button><strong>{{ item.title || item.name || '外部网页' }}</strong><el-button :icon="RefreshCw" @click="reload">重新加载</el-button><el-button :icon="X" @click="emit('close')">关闭</el-button></header>
+    <component :is="pageHeading ? 'PageHeading' : 'header'" :title="pageHeading ? (item.title || item.name || '外部网页') : undefined" :view-key="pageHeading ? 'external' : undefined">
+      <el-button :icon="ArrowLeft" @click="emit('close')">返回</el-button>
+      <strong v-if="!pageHeading">{{ item.title || item.name || '外部网页' }}</strong>
+      <el-button :icon="RefreshCw" @click="reload">重新加载</el-button>
+      <el-button :icon="X" @click="emit('close')">关闭</el-button>
+    </component>
     <div v-if="loading" class="embedded-loading">正在加载外部网页...</div>
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
     <iframe v-if="address" :key="sequence" :src="address" :title="item.title || item.name || '外部网页'" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups" referrerpolicy="no-referrer" @load="loaded" @error="failed" />
@@ -11,7 +16,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ArrowLeft, RefreshCw, X } from '@lucide/vue';
 import { openExternalLink, restrictedHost } from '../utils/externalLinks';
-const props = defineProps({ item: { type: Object, required: true } });
+const props = defineProps({ pageHeading: Boolean, item: { type: Object, required: true } });
 const emit = defineEmits(['close']);
 const desktop = Boolean(window.__PRACTICAL_DESKTOP__);
 const sequence = ref(0), loading = ref(true), error = ref('');

@@ -223,7 +223,7 @@ const props = defineProps({
   canEditAppraisal: { type: Boolean, default: false },
   canApprove: { type: Boolean, default: false },
 });
-const emit = defineEmits(['update:modelValue', 'changed']);
+const emit = defineEmits(['update:modelValue', 'changed', 'open-downloads']);
 
 const loading = ref(false);
 const loadingKey = ref('');
@@ -300,9 +300,11 @@ async function generateMaterial(row) {
   if (loadingKey.value) return;
   loadingKey.value = key;
   try {
-    await generateInternshipArchiveMaterial(targetPayload(row));
-    ElMessage.success('档案文件已生成');
-    await changed();
+    const { task } = await generateInternshipArchiveMaterial(targetPayload(row));
+    if (!props.modelValue || Number(props.planId) !== Number(row.plan_id)) return;
+    ElMessage.success(`档案生成任务 #${task.id} 已提交，完成后可在下载中心领取`);
+    close();
+    emit('open-downloads', { id: task.id, action: 'locate' });
   } catch (error) {
     ElMessage.error(error.message);
   } finally {

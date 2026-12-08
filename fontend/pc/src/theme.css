@@ -106,6 +106,15 @@
   --shadow: 0 22px 60px rgba(0, 0, 0, .4);
   --shadow-active: 0 28px 72px rgba(0, 0, 0, .5);
 }
+:root:not([data-custom-window]):is([data-ui-style="ivory_editorial"], [data-ui-style="obsidian_pro"][data-theme="dark"]) {
+  --theme-surface-tint: #000;
+  --surface: var(--skin-solid);
+  --surface-2: color-mix(in srgb, var(--surface) 94%, var(--theme-surface-tint));
+  --line: color-mix(in srgb, var(--surface) 82%, var(--theme-surface-tint));
+  --line-strong: color-mix(in srgb, var(--surface) 68%, var(--theme-surface-tint));
+  --muted: color-mix(in srgb, var(--surface) 30%, var(--text));
+}
+:root[data-theme="dark"]:not([data-custom-window]):is([data-ui-style="ivory_editorial"], [data-ui-style="obsidian_pro"]) { --theme-surface-tint: #fff; }
 .el-button--primary:not(.is-plain):not(.is-text):not(.is-link):not(.is-dashed) {
   --el-button-text-color: var(--primary-contrast, #fff);
   --el-button-hover-text-color: var(--primary-hover-contrast, #fff);
@@ -191,7 +200,7 @@
 :root[data-theme="dark"] .plugin-card,
 :root[data-theme="dark"] .favorite-tile,
 :root[data-theme="dark"] .wechat-binding-card {
-  background: var(--surface) !important;
+  background: var(--surface);
   color: var(--text);
   border-color: var(--line);
 }
@@ -208,4 +217,4 @@
 :root[data-theme="dark"] select { background-color: var(--surface); color: var(--text); border-color: var(--line); }
 :root[data-theme="dark"] .window-content,
 :root[data-theme="dark"] .operation-dialog-body { background: transparent; color: var(--text); }
-:root[data-theme="dark"]:is([data-ui-style="classic"], :not([data-ui-style])) .wechat-binding-gate { background: rgba(5, 10, 18, .8) !important; }
+:root[data-theme="dark"]:is([data-ui-style="classic"], :not([data-ui-style])) .wechat-binding-gate { background: rgba(5, 10, 18, .8); }

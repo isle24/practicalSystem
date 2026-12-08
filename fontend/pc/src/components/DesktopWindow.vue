@@ -62,6 +62,7 @@ const props = defineProps({
   initialTop: { type: Number, default: 70 },
   initialWidth: { type: Number, default: 1120 },
   initialHeight: { type: Number, default: 680 },
+  initiallyMaximized: Boolean,
   active: { type: Boolean, default: false },
   appearance: { type: String, default: 'windows' },
 });
@@ -269,6 +270,7 @@ function clamp(value, min, max) {
 
 onMounted(() => {
   fitToWorkspace();
+  if (props.initiallyMaximized) toggleMaximize();
   workspaceObserver = new ResizeObserver(fitToWorkspace);
   workspaceObserver.observe(windowRef.value.parentElement);
 });

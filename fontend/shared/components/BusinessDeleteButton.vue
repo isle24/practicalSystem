@@ -1,7 +1,7 @@
 <template>
   <div v-if="enabled" class="business-delete" @click.stop>
     <template v-if="confirming">
-      <span role="status">确认删除选中的 {{ records.length }} 条记录？</span>
+      <span role="status">确认删除选中的 {{ records.length }} 条记录？{{ resource === 'socialPractice.participant' ? '同一参与记录对应的教师行将一起移除。' : '' }}</span>
       <button type="button" class="danger" :disabled="busy" @click="remove">{{ busy ? '删除中…' : '确认删除' }}</button>
       <button type="button" :disabled="busy" @click="confirming = false">取消</button>
     </template>
@@ -17,7 +17,10 @@ const props = defineProps({ resource: String, rows: { type: Array, default: () =
 const emit = defineEmits(['deleted']);
 const { session, enabled } = useBusinessRecords(toRef(props, 'resource'));
 const confirming = ref(false), busy = ref(false), message = ref(''), failed = ref(false);
-const records = computed(() => props.rows.filter(row => businessRecordId(props.resource, row) > 0));
+const records = computed(() => {
+  const rows = props.rows.filter(row => businessRecordId(props.resource, row) > 0);
+  return props.resource === 'socialPractice.participant' ? [...new Map(rows.map(row => [row.id, row])).values()] : rows;
+});
 const ids = computed(() => records.value.map(row => businessRecordId(props.resource, row)));
 watch([() => props.resource, () => unref(session?.key), () => ids.value.join(',')], () => { confirming.value = false; message.value = ''; });
 async function remove() {

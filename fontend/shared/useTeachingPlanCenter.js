@@ -18,7 +18,7 @@ export function teachingPlanProgress(row) {
   return ({ in_review: '审核中', returned: '已退回', accepted_pending_sync: '已通过待同步' })[row.review_status] || teachingPlanStage(row.stage);
 }
 export function teachingPlanFieldLabel(field) {
-  return ({ category_id: '实习类别', graduation_cohort_id: '毕业届次', register_start_at: '报名开始时间', register_end_at: '报名结束时间', practice_start_at: '实践开始时间', practice_end_at: '实践结束时间', result_deadline_at: '成果截止时间', score_deadline_at: '成绩截止时间', requirements: '材料要求', 'score_rules.centralized': '集中项目成绩规则', 'score_rules.distributed': '分散实践成绩规则' })[field] || field;
+  return ({ category_id: '实习类别', graduation_cohort_id: '毕业届次', register_start_at: '报名开始时间', register_end_at: '报名结束时间', practice_start_at: '实践开始时间', practice_end_at: '实践结束时间', result_deadline_at: '成果截止时间', score_deadline_at: '成绩截止时间', requirements: '材料要求', 'score_rules.centralized': '集中项目成绩规则', 'score_rules.distributed': '分散项目成绩规则' })[field] || field;
 }
 export function teachingPlanValue(value) {
   return value === null || value === undefined || value === '' ? '未填写' : typeof value === 'object' ? JSON.stringify(value) : String(value);

@@ -145,7 +145,7 @@
 
 1. `practice.list`（entity=score）/`practice.project-students`/`practice.course-scores`（plan_id）读指定成绩；`practice.review`（C，entity=score）可按用户结论审核已有 wait 后回查。成绩录入/比例配置/提交未开放。
 2. `practice.period.save`（C）：完整 name/start_time/end_time/sort/status，结束晚于开始；修改需核实旧 ID，预览原值/关联课表。无独立课节列表/详情，不能猜 ID；缺资料转原界面，成功仅报告真实回执。
-3. `practice.archive.check`（plan_id）→ `practice.archive.list` → `practice.archive.detail` / `practice.archive.download`（版本 id）：读条件及缺项，选唯一已有版本读详情/下载信息；归档生成未开放，ready 不等于本次已归档。
+3. `practice.archive.check` 按 plan_id 核对缺项。`practice.archive.list`、`practice.archive.detail` 定位版本，`practice.archive.export` 提交领取任务，凭 task.id 到下载中心领取。旧 `practice.archive.download` 只读。CLI 不生成新版本。
 
 项目/课表发布、签到写入、项目师生调整、通过后修改及其他未登记写入均转原界面处理。
 
@@ -157,13 +157,13 @@
 
 ### 计划草稿、提交、审核与发布
 
-计划详情必须包含 workflow 字段（未配置流程时为 null）。若没有此字段，说明学校后端尚未适配，暂停计划提交、审核和发布并提示升级；不能按新版单次审核规则操作旧服务器。
+先读计划详情的 workflow。缺少此字段说明版本不兼容，暂停提交、审核、发布并提示升级。字段为 null 时沿用单次人工审核，草稿流程须先发布。
 
-1. `social-practice.detail`（resource=plan）：取 draft/modify 的完整字段、日期、数组与 workflow。新建核实有效年级和学院；缺基础 ID 请用户原界面选择。审批使用系统已发布的“社会实践计划”流程；未配置时一次人工审核，已有草稿流程须发布后使用。
-2. `social-practice.save`（B）：显式 resource=plan，填 title/grade_id 及完整字段、scopes/requirements/score_rules。approval_flow_id 仅为旧版兼容字段，不要求新建时填写。服务强制 draft，不传 status/submit/published_at/uuid；返回 id/status 后 detail 回查。数组全量替换，禁止只传改动项。
-3. `social-practice.submit`（C）：resource=plan/id 仅提交已有 draft/modify；先保存或核实内容，预览计划/流程后执行。request_id 由预览生成并固定，重复请求须复用；detail/timeline 回查 wait/节点。缺资料不自动补业务配置，不自动通过或追加备案。
-4. `social-practice.review`（C）：detail/timeline 确认 wait、workflow.can_review 和当前节点，由用户明确决定 accept/modify，不能默认通过。有 workflow 时必须带其 instance_id 与 revision；要求签名时须使用本人明确授权的 signature_id，无法取得合法签名则回原界面办理，不能跳过或猜测。modify 立即退回修改；accept 可能继续下一节点或会签等待，最终流程 accept 才是全部通过。执行后回查结果和下一步。
-5. `social-practice.publish`（C）：用户要求发布才做；detail 确认 accept 且 plan_publish_notifies=false，预览 phase/发布时间/必修名单同步，执行后 detail/timeline 核对 phase=enrolling、published_at 和回执。缺少通知策略字段时先提示升级服务端，不能按“不通知”规则调用旧服务器。此阶段暂不发送发布通知，重复发布复用已有状态和时间。审核通过不自动发布；创建集中项目前确认计划 can_create_project=true，不符合条件时先按原因完成前一步。
+1. 用 `social-practice.plan-courses` 按代码或名称找可用教务课程，保留来源 key。新建缺映射时回业务页面核对。
+2. 用 `social-practice.save`（B）保存草稿，resource=plan。新建传 education_course_key、code、title、organizer_dep_id、course_fields（course_category、total_credit），年级专业由来源带出。旧计划先读 detail，保留原表单及完整数组。禁止伪造来源或传 uuid、status、submit、published_at。
+3. 用 `social-practice.submit`（C）提交已有 draft/modify。核对预览和用户授权，重试复用 request_id，回查 detail/timeline。缺资料请用户补齐。
+4. 用 `social-practice.review`（C）前核对 wait、can_review、节点及用户选定的 accept/modify。有流程时传 instance_id、revision；需签名时用本人授权的 signature_id。单节点通过不代表终审。
+5. 用 `social-practice.publish`（C）前取得用户发布授权，确认 accept、plan_publish_notifies=false，预览必修名单和发布时间；执行后回查 phase。未确认通知策略时转原界面。
 
 ### 材料草稿与提交
 
@@ -175,9 +175,10 @@
 
 ### 实施、申报、补签与成绩
 
-1. `social-practice.list/detail/timeline`：resource=implementation/declaration/patch_sign/score，取唯一现有对象/状态；无草稿即停，其新增/保存未开放，先原界面处理。
-2. `social-practice.submit`（C）：指定 draft/modify 的 resource/id，原服务校验资料/关系/权限；预览后执行，detail/timeline 回查，不默认提交全部。
-3. `social-practice.review`（C）：确认 wait/节点，用户给 accept/modify/意见；申报须教师已 accepted，成绩需独立权限。预览通过申报可能创建分散项目/师生关系、补签生成或关联签到、成绩确认学分的影响；执行后详情/流程回查，不编造结论。
+1. 用 `social-practice.list`、`social-practice.detail`、`social-practice.timeline` 定位已有的 implementation、declaration、patch_sign 或 score 记录。需要新增或修改草稿时使用原业务界面。
+2. 用 `social-practice.submit`（C）提交指定 draft 或 modify 记录。实施方案至少 200 字，非零经费在提交时预扣课程预算。集中项目无需预分配师生，个人分散项目由申请学生本人提交。预览会固定 request_id、已发布流程版本和审批节点，用户确认后执行。
+3. 用 `social-practice.review`（C）按用户决定提交 accept 或 modify 及意见。实施详情有 workflow 时，使用该轮 instance_id 和 revision，节点要求签名时提供本人的 signature_id。原人工流程仍按原节点办理。集中实施终审后开放符合条件的报名，个人分散实施终审后登记该生参加实践。
+4. 历史分散申报通过前须有教师确认，审批后可生成原申报的项目与配对。补签通过后生成或关联签到，成绩审核需要独立权限。执行后回查详情及流程记录。
 
 项目维护、报名/教师选择确认、签到保存、安全承诺及归档写入等未登记动作均在原界面处理。列表中有对象不表示已有对应写入能力。
 

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { leaveSchoolDemo, schoolDemo, selectSchoolDemo } from '../schoolDemo';
 
-const props = defineProps({ request: { type: Function, required: true }, platform: { type: String, required: true }, actor: { type: Object, required: true } });
+const props = defineProps({ request: { type: Function, required: true }, platform: { type: String, required: true }, actor: { type: Object, required: true }, inline: { type: Boolean, default: false } });
 const open = ref(false);
 const keyword = ref('');
 const rows = ref([]);
@@ -43,7 +43,7 @@ async function choose(id, roleId) {
 </script>
 
 <template>
-  <aside v-if="schoolDemo.available && (schoolDemo.enabled || schoolDemo.selection)" class="school-demo" :class="{ mobile: platform === 'h5' }" @click.stop @contextmenu.stop>
+  <aside v-if="schoolDemo.available && (schoolDemo.enabled || schoolDemo.selection)" class="school-demo" :class="{ mobile: platform === 'h5', inline }" @click.stop @contextmenu.stop>
     <button class="demo-trigger" type="button" :aria-expanded="open" @click="open = !open">
       {{ schoolDemo.selection ? (schoolDemo.error ? '代办已暂停' : '代办中 · ' + schoolDemo.subject.name) : '业务演示' }}
     </button>
@@ -77,6 +77,9 @@ async function choose(id, roleId) {
 .demo-trigger { font-size: 13px !important; }
 .demo-popover { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(350px, 88vw); max-height: 70vh; overflow: auto; box-sizing: border-box; padding: 14px; display: grid; gap: 9px; box-shadow: 0 8px 26px #17273c29; background: var(--surface, #fff); border: 1px solid var(--line, #c4d1df); border-radius: 12px; font-size: 14px; }
 .mobile .demo-popover { left: auto; right: 0; transform: none; }
+.school-demo.inline { position: relative; inset: auto; max-width: 150px; transform: none; }
+.inline .demo-trigger { display: block; max-width: 100%; height: var(--ui-control-h-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline .demo-popover { left: auto; right: 0; transform: none; }
 .demo-popover header,.demo-choices button { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .demo-popover p { margin: 0; line-height: 1.5; }
 .demo-popover label,.demo-choices { display: grid; gap: 5px; }

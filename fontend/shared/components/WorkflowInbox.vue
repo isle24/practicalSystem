@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import WorkflowHistory from './WorkflowHistory.vue';
 import { workflowEntityLabels, workflowSnapshot } from '../workflowPresentation';
 const props = defineProps({
+  pageHeading: String,
   request: { type: Function, required: true },
   backendUrl: { type: Function, default: value => value },
   accountId: { type: [Number, String], required: true },
@@ -26,7 +27,7 @@ const title = item => {
   const snapshot = workflowSnapshot(item);
   return snapshot.title || snapshot.course_name || snapshot.name || label(item.entity_type);
 };
-async function load() {
+async function load(updateSelection = true) {
   const version = ++generation;
   const current = () => !disposed && version === generation;
   busy.value = true;
@@ -40,9 +41,11 @@ async function load() {
     pageSize.value = Number(data.pagination?.page_size || pageSize.value);
     total.value = Number(data.pagination?.total || 0);
     const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value));
-    if (page.value > lastPage) { page.value = lastPage; await load(); return; }
-    const updated = items.value.find(item => item.task_id === selected.value?.task_id);
-    if (updated && updated.instance_id === selected.value.instance_id) selected.value = updated;
+    if (page.value > lastPage) { page.value = lastPage; await load(updateSelection); return; }
+    if (updateSelection && selected.value) {
+      const updated = items.value.find(item => item.task_id === selected.value.task_id && item.instance_id === selected.value.instance_id);
+      if (updated) selected.value = updated;
+    }
   } catch (error) { if (current()) { items.value = []; message.value = error.message; } }
   finally { if (current()) busy.value = false; }
 }
@@ -51,17 +54,26 @@ function open(item) {
   selected.value = item;
 }
 function changeKind(value) { kind.value = value; page.value = 1; selected.value = null; items.value = []; load(); }
+function refreshInbox() { if (!selected.value) load(false); }
 watch(() => [props.accountId, props.entityType], () => { page.value = 1; selected.value = null; items.value = []; total.value = 0; load(); }, { immediate: true });
-onBeforeUnmount(() => { disposed = true; generation++; });
+onMounted(() => window.addEventListener('practical:workflow-inbox-changed', refreshInbox));
+onBeforeUnmount(() => {
+  window.removeEventListener('practical:workflow-inbox-changed', refreshInbox);
+  disposed = true;
+  generation++;
+});
 defineExpose({ load });
 </script>
 
 <template>
   <section class="workflow-inbox">
-    <header><strong>我的审批</strong><button :disabled="busy" @click="changeKind('review')" :class="{ active: kind === 'review' }">待我审批</button><button :disabled="busy" @click="changeKind('cc')" :class="{ active: kind === 'cc' }">抄送给我</button><button :disabled="busy" @click="load">刷新</button></header>
+    <component :is="pageHeading || 'header'" :title="pageHeading ? '我的审批' : undefined" :view-key="pageHeading ? 'inbox-' + kind : undefined"
+      :description="pageHeading ? '查看待办审批与抄送记录。' : undefined" :hint="pageHeading ? '选择待我审批或抄送给我，打开记录核对办理进度。' : undefined">
+      <strong v-if="!pageHeading">我的审批</strong><button :disabled="busy" @click="changeKind('review')" :class="{ active: kind === 'review' }">待我审批</button><button :disabled="busy" @click="changeKind('cc')" :class="{ active: kind === 'cc' }">抄送给我</button><button :disabled="busy" @click="load()">刷新</button>
+    </component>
     <p v-if="message" role="status">{{ message }}</p>
     <template v-if="selected">
-      <button @click="selected = null">返回列表</button>
+      <button @click="selected = null; load()">返回列表</button>
       <article class="workflow-inbox-detail">
         <h3>{{ title(selected) }}</h3>
         <p>{{ label(selected.entity_type) }} · {{ selected.kind === 'cc' ? '抄送' : '待办' }} · 第 {{ selected.round }} 轮</p>
@@ -77,7 +89,7 @@ defineExpose({ load });
           :account-id="accountId"
           :request="request"
           :backend-url="backendUrl"
-          @updated="load"
+          @updated="load()"
         />
       </article>
     </template>

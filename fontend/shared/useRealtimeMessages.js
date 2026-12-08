@@ -1,5 +1,10 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 
+const refreshEvents = new Map([
+  ['workflow_inbox', 'practical:workflow-inbox-changed'],
+  ['export_tasks', 'practical:export-task-changed'],
+]);
+
 /** 单个登录会话的实时通知、重连和离线补取。 */
 export function useRealtimeMessages({ sessionKey, request, backendOrigin, invalidate }) {
   const status = ref('offline');
@@ -11,8 +16,16 @@ export function useRealtimeMessages({ sessionKey, request, backendOrigin, invali
     refreshTimer = setTimeout(() => {
       const pending = [...topics];
       topics.clear();
-      for (const item of pending) Promise.resolve().then(() => invalidate(item)).catch(() => {});
+      for (const item of pending) {
+        const event = refreshEvents.get(item);
+        if (event) window.dispatchEvent(new Event(event));
+        else Promise.resolve().then(() => invalidate(item)).catch(() => {});
+      }
     }, 180);
+  };
+  const refreshViews = () => {
+    refresh();
+    for (const topic of refreshEvents.keys()) refresh(topic);
   };
   function stop() {
     generation++;
@@ -43,7 +56,7 @@ export function useRealtimeMessages({ sessionKey, request, backendOrigin, invali
         let data;
         try { data = JSON.parse(event.data); } catch { return; }
         if (data.type === 'ready') {
-          status.value = 'connected'; attempt = 0; lastPong = Date.now(); refresh();
+          status.value = 'connected'; attempt = 0; lastPong = Date.now(); refreshViews();
           clearInterval(heartbeat);
           heartbeat = setInterval(() => {
             if (Date.now() - lastPong > 60000) { connection.close(); return; }
@@ -63,13 +76,13 @@ export function useRealtimeMessages({ sessionKey, request, backendOrigin, invali
     clearTimeout(retryTimer);
     retryTimer = setTimeout(() => connect(version), Math.min(30000, 1000 * 2 ** Math.min(attempt++, 5)) + Math.random() * 750);
   }
-  const visible = () => { if (!document.hidden && sessionKey()) refresh(); };
+  const visible = () => { if (!document.hidden && sessionKey()) refreshViews(); };
   document.addEventListener('visibilitychange', visible);
   watch(sessionKey, value => {
     stop(); attempt = 0;
     if (!value) return;
     connect(generation);
-    fallback = setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+    fallback = setInterval(() => { if (!document.hidden) refreshViews(); }, 60000);
   }, { immediate: true });
   onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', visible); });
   return { status };

@@ -1,19 +1,27 @@
 <script setup>
+import { Plus, RefreshCw } from '@lucide/vue';
+import ExpenseWorkspace from '../../../shared/components/ExpenseWorkspace.vue';
+import PracticeBudgetPanel from '../../../shared/components/PracticeBudgetPanel.vue';
+import SearchableChoice from '../../../shared/components/SearchableChoice.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 import WorkflowHistory from '../../../shared/components/WorkflowHistory.vue';
 import WorkflowInbox from '../../../shared/components/WorkflowInbox.vue';
 import { workflowSnapshot } from '../../../shared/workflowPresentation';
 import ListPagination from './ListPagination.vue';
 import { uploadFile } from '../api/system';
 
-const props = defineProps({ request: { type: Function, required: true }, backendUrl: { type: Function, default: value => value }, accountId: { type: [Number, String], required: true }, openInboxItem: { type: Object, default: null }, canView: { type: Boolean, default: false }, canCreate: { type: Boolean, default: false }, canExport: { type: Boolean, default: false } });
+const props = defineProps({ request: { type: Function, required: true }, backendUrl: { type: Function, default: value => value }, accountId: { type: [Number, String], required: true }, openInboxItem: { type: Object, default: null }, canBudget: Boolean, canView: { type: Boolean, default: false }, canCreate: { type: Boolean, default: false }, canExport: { type: Boolean, default: false } });
 const emit = defineEmits(['close-inbox-item']);
 const rows = ref([]);
 const pagination = reactive({ page: 1, page_size: 20, total: 0 });
-const view = ref(props.canView ? 'applications' : 'approvals');
+const view = ref(props.canBudget ? 'budget' : props.canView ? 'applications' : 'approvals');
+const budget = ref(null);
+const tabs = computed(() => [...(props.canBudget ? [['budget','实践经费预算']] : []), ...(props.canView ? [['applications','申请列表']] : []), ['approvals','审批与抄送']]);
+const description = computed(() => view.value === 'budget' ? '学院预算分配与课程经费 · 实习与社会实践共用额度，提交实施申请时预扣' : view.value === 'applications' ? '基地建设费用申请与办理进度' : '查看待办审批与抄送记录');
 const options = reactive({ units: [], semesters: [], categories: [] });
 const baseOptions = reactive({ keyword: '', items: [], selected: null, page: 1, page_size: 20, total: 0, loading: false, message: '' });
+const baseFieldId = useId();
 const selected = ref(null);
 const selectedWorkflow = ref(null);
 const inbox = ref(null);
@@ -32,11 +40,9 @@ function emptyForm() { return { id: 0, name: '', title: '', base_id: 0, dep_id: 
 const total = computed(() => (form.items.reduce((sum, item) => sum + amountCents(item.amount), 0) / 100).toFixed(2));
 const amountUpper = computed(() => chineseAmount(form.items.reduce((sum, item) => sum + amountCents(item.amount), 0)));
 const selectedBase = computed(() => Number(baseOptions.selected?.id) === Number(form.base_id) ? baseOptions.selected : null);
-const baseChoices = computed(() => {
-  const base = selectedBase.value;
-  return base && !baseOptions.items.some(item => Number(item.id) === Number(base.id))
-    ? [base, ...baseOptions.items] : baseOptions.items;
-});
+const baseChoices = computed(() => baseOptions.items.map(base => ({
+  value: Number(base.id), label: base.name, detail: [base.dep_name, base.base_type, '#' + base.id].filter(Boolean).join(' · '),
+})));
 function amountCents(value) { const match = String(value || '').match(/^(?:0|[1-9]\d*)(?:\.(\d{1,2}))?$/); if (!match) return 0; const [whole, fraction = ''] = String(value).split('.'); return Number(whole) * 100 + Number((fraction + '00').slice(0, 2)); }
 function chineseAmount(cents) {
   const digits = ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'];
@@ -121,8 +127,7 @@ async function loadBases(page = 1) {
     if (!current()) return;
     const { bases, base_pagination, selected_base, units, semesters, categories } = data;
     Object.assign(options, { units, semesters, categories });
-    Object.assign(baseOptions, base_pagination, { items: bases || [], selected: selected_base });
-    if (form.base_id && !selected_base) baseOptions.message = '当前基地不可用，请重新选择。';
+    Object.assign(baseOptions, base_pagination, { items: page === 1 ? bases : [...baseOptions.items, ...bases], selected: selected_base });
   } catch (error) {
     if (current()) baseOptions.message = error.message;
   } finally {
@@ -130,7 +135,9 @@ async function loadBases(page = 1) {
   }
 }
 
-function searchBases() {
+function searchBases(keyword) {
+  if (keyword === baseOptions.keyword && !baseOptions.message && (baseOptions.loading || baseOptions.items.length)) return;
+  baseOptions.keyword = keyword;
   clearTimeout(baseTimer);
   baseRevision++;
   Object.assign(baseOptions, { page: 1, total: 0, items: [], loading: true, message: '' });
@@ -166,9 +173,13 @@ async function openEdit(row) {
   finally { if (alive) busy.value = false; }
 }
 async function editAndSubmit(row) { if (await openEdit(row)) await save(true); }
-function selectBase() {
-  const base = baseChoices.value.find(item => Number(item.id) === Number(form.base_id)) || baseOptions.selected;
-  baseOptions.selected = form.base_id ? base : null;
+function selectBase(id) {
+  const base = baseOptions.items.find(item => Number(item.id) === id);
+  if (id && !base) return;
+  clearTimeout(baseTimer); baseRevision++;
+  form.base_id = id || 0;
+  baseOptions.selected = base || null;
+  baseOptions.loading = false;
   baseOptions.message = '';
   if (!options.units.some(unit => Number(unit.dep_id) === Number(form.dep_id))) {
     form.dep_id = options.units.some(unit => Number(unit.dep_id) === Number(base?.dep_id)) ? Number(base.dep_id) : 0;
@@ -233,21 +244,24 @@ function changeView(value) {
   if (value === 'applications') load();
 }
 defineExpose({ load });
-watch(() => props.accountId, () => load(1), { immediate: true });
+watch(() => props.accountId, () => { if(view.value==='applications') load(1); }, { immediate: true });
 watch(() => props.openInboxItem, row => { if (row) openWorkflowExpense(row); }, { immediate: true });
 onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer); });
 </script>
 
 <template>
   <section class="expense-panel" :aria-busy="busy">
-    <header class="expense-panel-toolbar"><div><h2>经费管理</h2><p>基地建设费用申请</p></div><div v-if="view === 'applications'"><button :disabled="busy" @click="load()">刷新</button><button v-if="canCreate" class="primary" :disabled="busy" @click="openCreate">新建申请</button></div></header>
-    <nav v-if="canView" class="expense-tabs" aria-label="经费办理">
-      <button type="button" :aria-pressed="view === 'applications'" @click="changeView('applications')">申请列表</button>
-      <button type="button" :aria-pressed="view === 'approvals'" @click="changeView('approvals')">审批与抄送</button>
-    </nav>
+    <ExpenseWorkspace :description="description" :tabs="tabs" :active="view" @select="changeView">
+      <template #page-heading>
+        <PageHeading title="经费管理" :description="description" :view-key="view">
+          <el-button v-if="view !== 'approvals'" :icon="RefreshCw" :disabled="view === 'budget' ? !budget?.canRefresh : busy" @click="view === 'budget' ? budget?.refresh() : load()">刷新</el-button>
+          <el-button v-if="view === 'applications' && canCreate" type="primary" :icon="Plus" :disabled="busy" @click="openCreate">新建申请</el-button>
+        </PageHeading>
+      </template>
     <p v-if="message" class="expense-message" role="status">{{ message }}</p>
-    <template v-if="view === 'applications'">
-    <el-table v-if="rows.length" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" class="expense-table" width-storage-key="expense-list">
+    <PracticeBudgetPanel ref="budget" v-if="view === 'budget' && canBudget" :request="request" />
+    <template v-else-if="view === 'applications'">
+    <el-table v-if="rows.length" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" height="100%" class="expense-table expense-list" width-storage-key="expense-list">
       <el-table-column prop="code" column-key="code" label="审批编号" min-width="140"><template #default="{ row }">{{ row.code || row.id }}</template></el-table-column>
       <el-table-column prop="title" column-key="title" label="基地" min-width="180"><template #default="{ row }">{{ row.title || row.name || '—' }}</template></el-table-column>
       <el-table-column prop="name" column-key="name" label="单位" min-width="180"><template #default="{ row }">{{ row.name || '—' }}</template></el-table-column>
@@ -255,28 +269,25 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
       <el-table-column prop="workflow_status" column-key="workflow_status" label="状态" min-width="100"><template #default="{ row }">{{ statusText(row.workflow_status) }}</template></el-table-column>
       <el-table-column row-actions column-key="actions" label="操作"><template #default="{ row }"><button v-if="canEdit(row)" @click="openEdit(row)">编辑</button><button v-if="canEdit(row)" class="primary" @click="editAndSubmit(row)">提交</button><button @click="openExpense(row.id)">查看详情</button><button v-if="canExport" @click="exportItem(row, 'docx')">Word</button><button v-if="canExport" @click="exportItem(row, 'pdf')">PDF</button></template></el-table-column>
     </el-table>
-    <p v-else-if="!busy && !message" class="expense-empty">暂无费用申请。</p>
+    <p v-else-if="!busy && !message" class="expense-empty"><strong>暂无基地建设费用申请</strong><span v-if="canCreate">可从「新建申请」填写基地和费用明细</span></p>
     <ListPagination v-if="pagination.total" layout="total, prev, pager, next" :disabled="busy" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" />
     </template>
     <WorkflowInbox v-else ref="inbox" entity-type="base_expense" :account-id="accountId" :request="request" :backend-url="backendUrl" @open-expense="openWorkflowExpense" />
+    </ExpenseWorkspace>
     <Teleport to="body">
     <div v-if="editorVisible" class="expense-editor"><div class="expense-editor-card"><header><h3>{{ form.id ? '编辑费用申请' : '新建费用申请' }}</h3><button :disabled="busy" @click="closeEditor">关闭</button></header>
       <p v-if="message" class="expense-message" role="status">{{ message }}</p>
       <fieldset :disabled="busy" class="expense-editor-fields">
       <label><FormFieldLabel :required="true">申请单位</FormFieldLabel><select v-model.number="form.dep_id"><option :value="0">请选择单位</option><option v-for="unit in options.units" :key="unit.dep_id" :value="Number(unit.dep_id)">{{ unit.dep_name }}</option></select></label>
       <div class="expense-base-picker">
-        <label>搜索基地<input v-model="baseOptions.keyword" type="search" placeholder="基地名称、编号或学院" @input="searchBases"></label>
-        <label><FormFieldLabel :required="true">基地</FormFieldLabel>
-          <select v-model.number="form.base_id" :disabled="baseOptions.loading" @change="selectBase">
-            <option :value="0">请选择基地</option>
-            <option v-if="form.base_id && !selectedBase" :value="Number(form.base_id)" disabled>{{ form.title || `基地 ${form.base_id}` }}（不可用）</option>
-            <option v-for="base in baseChoices" :key="base.id" :value="Number(base.id)">{{ base.name }}</option>
-          </select>
-        </label>
-        <small v-if="baseOptions.loading" role="status">正在读取基地</small>
-        <small v-else-if="baseOptions.message" role="status">{{ baseOptions.message }}</small>
-        <small v-else-if="!baseOptions.items.length" role="status">未找到符合条件的基地</small>
-        <ListPagination v-if="baseOptions.total" layout="total, prev, pager, next" :disabled="baseOptions.loading" :current-page="baseOptions.page" :page-size="baseOptions.page_size" :total="baseOptions.total" @current-change="loadBases" />
+        <label :for="baseFieldId"><FormFieldLabel required>基地</FormFieldLabel></label>
+        <SearchableChoice :id="baseFieldId" label="基地" required :model-value="form.base_id || ''" :options="baseChoices"
+          :selected-label="selectedBase?.name || (form.base_id ? form.title || '原申请基地' : '')" placeholder="输入基地名称、编号或学院选择"
+          :disabled="busy" :loading="baseOptions.loading" :error="baseOptions.message" :has-more="baseOptions.page * baseOptions.page_size < baseOptions.total"
+          empty-text="未找到符合条件的基地" more-text="加载更多基地" @search="searchBases" @more="loadBases(baseOptions.page + 1)"
+          @retry="loadBases(baseOptions.items.length ? baseOptions.page + 1 : 1)" @update:model-value="selectBase" />
+        <small v-if="form.base_id && !selectedBase && !baseOptions.loading && !baseOptions.message" role="status">当前基地不可用，请重新选择。</small>
+        <small v-if="baseOptions.message" role="status">{{ baseOptions.message }}</small>
       </div>
       <label><FormFieldLabel :required="false">学年学期</FormFieldLabel><select v-model="form.semester"><option value="">未选择</option><option v-for="term in options.semesters" :key="term" :value="term">{{ term }}</option></select></label><p>基地类型：{{ form.base_type || '—' }}；基地类别：{{ form.base_category || '—' }}</p><label><FormFieldLabel :required="false">备注</FormFieldLabel><textarea v-model.trim="form.remark" rows="3"></textarea></label>
       <div class="expense-lines"><div class="expense-line-head"><strong>费用明细</strong><button @click="addItem">新增明细</button></div><div v-for="(item, index) in form.items" :key="index" class="expense-line"><label><FormFieldLabel :required="true">建设项目</FormFieldLabel><input v-model.trim="item.project" list="expense-projects" placeholder="建设项目"></label><label><FormFieldLabel :required="true">项目金额</FormFieldLabel><input v-model.trim="item.amount" inputmode="decimal" placeholder="项目金额"></label><button @click="copyItem(index)">复制</button><button :disabled="form.items.length <= 1" @click="removeItem(index)">删除</button></div><datalist id="expense-projects"><option v-for="project in options.categories" :key="project" :value="project"></option></datalist><strong class="expense-total">合计：{{ total }}（{{ amountUpper }}）</strong></div>
@@ -313,11 +324,20 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
 
 <style scoped>
 .expense-line > label { min-width: 0; margin: 0; }
-.expense-panel { height: 100%; overflow: auto; padding: 20px; box-sizing: border-box; color: var(--text); }
-.expense-panel-toolbar,.expense-editor-card > header,.expense-detail > header,.expense-line-head { display: flex; align-items: center; gap: 12px; }
-.expense-panel-toolbar > div:first-child,.expense-editor-card > header h3,.expense-detail > header h3 { margin-right: auto; }
+.expense-panel { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--text); }
+.expense-panel :deep(.expense-workspace) { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 12px; border: 0; border-radius: 0; }
+.expense-panel :deep(.expense-workspace-head) { display: block; flex: none; padding: 0; border: 0; }
+.expense-panel :deep(.practice-budget) { flex: 1 1 0; min-height: 0; overflow: auto; }
+.expense-panel .expense-list { flex: 1 0 102px; min-height: 102px; margin: 0; }
+.expense-panel .expense-empty { flex: 1 0 auto; }
+.expense-panel .list-pagination, .expense-panel .expense-message { flex: none; }
+.expense-empty { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 140px; border-block: 1px solid var(--line); }
+.expense-empty strong { color: var(--text); font-size: 14px; }
+.expense-panel :deep(.workflow-inbox) { flex: 1 1 0; height: auto; min-height: 0; padding: 0; }
+.expense-editor-card > header,.expense-detail > header,.expense-line-head { display: flex; align-items: center; gap: 12px; }
+.expense-editor-card > header h3,.expense-detail > header h3 { margin-right: auto; }
 h2,h3,p { margin: 0; }
-.expense-panel-toolbar p,.expense-message,.expense-empty { color: var(--muted); font-size: 13px; margin-top: 5px; }
+.expense-message,.expense-empty { color: var(--muted); font-size: 13px; margin-top: 5px; }
 button { border: 1px solid var(--line); border-radius: 5px; padding: 7px 12px; background: var(--surface); color: var(--text); cursor: pointer; }
 button.primary { color: var(--primary-contrast); border-color: var(--primary); background: var(--primary); }
 button:disabled { opacity: .5; cursor: default; }
@@ -336,13 +356,17 @@ button:disabled { opacity: .5; cursor: default; }
 .expense-preview li span { margin-left: 8px; color: var(--muted); font-size: 12px; }
 .expense-preview li p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .expense-preview .primary { color: var(--primary-contrast); border-color: var(--primary); background: var(--primary); }
-.expense-editor-card { display: grid; gap: 14px; }
+.expense-editor-card { display: grid; gap: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.expense-editor-card > header { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.expense-editor-card > footer { border-top: 1px solid var(--line); padding-top: 12px; }
+.expense-editor-fields > p { align-self: end; color: var(--muted); font-size: 12px; }
+.expense-editor-card :is(select,input:not([type=file]),button) { min-height: 36px; }
+.expense-editor-card :is(input,select,textarea):focus-visible { outline: 2px solid #165dff; outline-offset: 1px; }
 label { display: grid; gap: 5px; font-size: 13px; }
 input,select,textarea { min-width: 0; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 8px; font: inherit; box-sizing: border-box; }
 .expense-editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 14px; }
-.expense-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.expense-tabs [aria-pressed="true"] { color: var(--primary-ink); background: var(--primary-soft); }
-.expense-base-picker { display: grid; gap: 8px; min-width: 0; }
+.expense-base-picker { display: grid; align-content: start; gap: 5px; min-width: 0; }
+@media (min-width: 651px) { .expense-editor-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } .expense-editor-fields > :nth-child(n+5) { grid-column: 1/-1; } }
 .expense-base-picker small { color: var(--muted); }
 .expense-lines { display: grid; gap: 9px; }
 .expense-line { display: grid; grid-template-columns: minmax(0,1fr) 150px auto auto; gap: 8px; }
@@ -355,5 +379,5 @@ footer { display: flex; justify-content: flex-end; gap: 10px; }
 .expense-detail-remark { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .expense-muted { color: var(--muted); font-size: 13px; }
 .expense-detail-history { border-top: 1px solid var(--line); padding-top: 14px; }
-@media (max-width: 650px) { .expense-line { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } .expense-panel-toolbar { align-items: flex-start; flex-wrap: wrap; } .expense-detail-fields { grid-template-columns: 90px minmax(0,1fr); } }
+@media (max-width: 650px) { .expense-line { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } .expense-detail-fields { grid-template-columns: 90px minmax(0,1fr); } }
 </style>

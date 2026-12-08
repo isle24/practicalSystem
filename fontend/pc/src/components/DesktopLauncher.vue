@@ -4,12 +4,12 @@
     ref="maskRef"
     class="desktop-launcher-mask"
     role="dialog"
+    :aria-modal="keyboardNavigation || undefined"
     aria-label="全部应用"
     tabindex="-1"
     @click.self="emit('close')"
     @keyup.esc="emit('close')"
-    @keydown.left.prevent="changePage(-1)"
-    @keydown.right.prevent="changePage(1)"
+    @keydown="handleKeys"
     @wheel="handleWheel"
   >
     <section class="desktop-launcher-panel" @click="handlePanelClick">
@@ -101,6 +101,7 @@ import { useShortcutDrag } from '../composables/useShortcutDrag';
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
+  keyboardNavigation: { type: Boolean, default: false },
   modules: { type: Array, default: () => [] },
   keyword: { type: String, default: '' },
   loading: { type: Boolean, default: false },
@@ -156,12 +157,12 @@ const launcherPages = computed(() => paginateGroups(groupedModules.value, pageSi
 const activePage = computed(() => launcherPages.value[currentPage.value] || null);
 useShortcutDrag(maskRef, () => props.modules, ids => emit('reorder', ids), () => activePage.value);
 
-watch(() => [props.visible, props.keyword, props.modules.length, pageSize.value], () => {
+watch(() => [props.visible, props.keyword, props.modules.length, pageSize.value], (_, previous) => {
   currentPage.value = Math.min(currentPage.value, Math.max(0, launcherPages.value.length - 1));
   if (props.keyword.trim()) {
     currentPage.value = 0;
   }
-  if (props.visible) {
+  if (props.visible && (!props.keyboardNavigation || !previous?.[0])) {
     nextTick(() => {
       maskRef.value?.focus();
       searchRef.value?.focus();
@@ -210,6 +211,39 @@ function changePage(offset) {
     launcherPages.value.length - 1,
     Math.max(0, currentPage.value + offset),
   );
+}
+
+function handleKeys(event) {
+  const horizontal = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+  if (!props.keyboardNavigation) {
+    if (horizontal) { event.preventDefault(); changePage(horizontal); }
+    return;
+  }
+  if (event.isComposing) return;
+  if (event.key === 'Tab') {
+    const controls = [...maskRef.value.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href]')]
+      .filter(control => control.getClientRects().length);
+    const edge = event.shiftKey ? controls[0] : controls.at(-1);
+    if (event.target === edge || event.target === maskRef.value) {
+      event.preventDefault();
+      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+    }
+    return;
+  }
+  const searching = event.target === searchRef.value;
+  const cards = [...maskRef.value.querySelectorAll('.shortcut-tile-main')];
+  if (searching && event.key === 'Enter' && cards.length) {
+    event.preventDefault();
+    cards[0].click();
+    return;
+  }
+  const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : searching ? 0 : horizontal;
+  const index = cards.indexOf(event.target);
+  if (!offset || !cards.length || (!searching && index < 0)) return;
+  event.preventDefault();
+  if (searching) cards[offset > 0 ? 0 : cards.length - 1].focus();
+  else if (index + offset < 0) searchRef.value.focus();
+  else cards[Math.min(cards.length - 1, index + offset)].focus();
 }
 
 function handleWheel(event) {

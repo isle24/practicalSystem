@@ -1,12 +1,12 @@
 <template>
   <section class="plugin-panel">
-    <EmbeddedExternalPage v-if="embeddedItem" :item="embeddedItem" @close="embeddedItem = null" />
+    <EmbeddedExternalPage v-if="embeddedItem" page-heading :item="embeddedItem" @close="embeddedItem = null" />
     <template v-else>
+    <PageHeading v-if="canManage"><el-button type="primary" :icon="Plus" @click="edit()">新增</el-button></PageHeading>
     <header class="plugin-toolbar">
       <div class="plugin-search">
         <el-input v-model="keyword" clearable placeholder="搜索插件" @keyup.enter="search" @clear="search" />
         <el-button :icon="Search" :loading="loading" @click="search">查询</el-button>
-        <el-button v-if="canManage" type="primary" :icon="Plus" @click="edit()">新增</el-button>
       </div>
     </header>
     <el-alert v-if="error" type="warning" :closable="false" show-icon :title="error" />
@@ -143,8 +143,6 @@ onMounted(load);
 <style scoped>
 .plugin-panel{display:flex;flex-direction:column;gap:18px;padding:22px;min-height:0;height:100%;overflow:auto}
 .plugin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:18px}
-.plugin-toolbar h2{margin:0;font-size:20px}
-.plugin-toolbar p{margin:5px 0 0;color:var(--muted);font-size:13px}
 .plugin-search{display:flex;gap:8px;min-width:300px}
 .plugin-grid {
   display: grid;

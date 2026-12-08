@@ -72,11 +72,11 @@ function executeConfirmation(view) {
 
 <template>
   <TeachingPlanCenterView class="teaching-center-pc" :request="request" :can-import="canImport" :can-assign="canAssign" :can-change="canChange" :session-key="sessionKey" :workspace-component="OperationDialog" @open-target="emit('open-target', $event)">
-    <template #header-actions="view">
-      <div class="pc-center-actions">
+    <template #page-heading="view">
+      <PageHeading v-bind="view.heading" :view-key="view.state.tab">
         <el-button :icon="RefreshCw" :disabled="view.state.busy" :loading="view.state.loading" @click="view.state.tab === 'batches' ? view.loadBatches(view.state.batchPagination.page) : view.load(view.state.pagination.page)">刷新</el-button>
         <el-button v-if="canImport" type="primary" :icon="Upload" :disabled="view.state.busy" @click="showImport(view)">导入 Excel</el-button>
-      </div>
+      </PageHeading>
     </template>
     <template #navigation="view">
       <el-tabs :model-value="view.state.tab" class="pc-center-tabs" @tab-change="view.switchTab">
@@ -165,18 +165,19 @@ function executeConfirmation(view) {
 </template>
 
 <style scoped>
-.teaching-center-pc { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; height: 100%; overflow: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 0; container: teaching-center / size; }
+.teaching-center-pc { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; height: 100%; overflow: auto; overscroll-behavior: contain; box-sizing: border-box; padding: 12px; }
 .pc-center-actions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pc-center-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .pc-center-tabs { flex: 0 0 auto; }
 .pc-center-tabs :deep(.el-tabs__header) { margin-bottom: 10px; }
 .pc-center-tabs :deep(.el-tabs__content) { display: none; }
-.pc-center-list { display: flex; flex: 1 1 0; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
-.pc-center-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); align-items: end; gap: 10px; flex: 0 0 auto; }
-.pc-center-filters label, .pc-center-import-fields label { display: grid; gap: 6px; min-width: 0; }
-.pc-center-filters .keyword { min-width: 0; }
+.pc-center-list { display: flex; flex: 1 1 0; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+.pc-center-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(176px, 100%), 1fr)); align-items: center; gap: 6px 12px; flex: 0 0 auto; }
+.pc-center-filters label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; min-width: 0; }
+.pc-center-filters :deep(.form-field-label-heading) { gap: 3px; flex-wrap: nowrap; white-space: nowrap; font-size: 12px; }
+.pc-center-import-fields label { display: grid; gap: 6px; min-width: 0; }
 .pc-center-filters > .el-button { justify-self: start; }
-.pc-center-table { flex: 1 1 0; min-height: 100px; min-width: 0; overflow: hidden; }
+.pc-center-table { flex: 1 0 102px; min-height: 102px; min-width: 0; overflow: hidden; }
 .pc-center-list > .list-pagination { flex: 0 0 auto; padding-bottom: 2px; }
 .pc-center-help { margin: 0; color: var(--muted, #627083); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .pc-center-import-body { min-height: 0; overflow: auto; display: grid; align-content: start; gap: 16px; padding: 20px; }
@@ -187,10 +188,5 @@ function executeConfirmation(view) {
 .pc-center-confirm { max-height: 110px; overflow: auto; margin: 0 0 12px; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
 :global(.operation-dialog.teaching-center-processing-dialog) { width: min(1080px, calc(100vw - 48px)); height: min(820px, calc(100dvh - var(--desktop-top-inset, 0px) - 122px)); grid-template-rows: auto minmax(0, 1fr) auto; }
 :global(.operation-dialog.teaching-center-import-dialog) { width: min(700px, calc(100vw - 48px)); grid-template-rows: auto minmax(0, 1fr) auto; }
-@media (max-width: 760px) { .pc-center-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pc-center-filters .keyword { min-width: 0; } .pc-center-import-fields { grid-template-columns: minmax(0, 1fr); } }
-@container teaching-center (max-height: 620px) {
-  .pc-center-list { flex: 0 0 auto; overflow: visible; }
-  .pc-center-table { flex: 0 0 220px; height: 220px; min-height: 220px; }
-  .pc-center-list > .list-pagination { padding-bottom: 10px; }
-}
+@media (max-width: 760px) { .pc-center-import-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

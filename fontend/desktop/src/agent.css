@@ -916,3 +916,32 @@ h3 {
   .chat-panel .message-list { padding-block: 10px; }
   .chat-panel .composer #agent-prompt { min-height: 52px; max-height: 108px; }
 }
+:root[data-ui-style="campus_os"] .agent-shell,
+:root[data-ui-style="campus_os"][data-theme="dark"] .agent-shell {
+  --surface: var(--ui-surface);
+  --sidebar: var(--ui-chrome);
+  --soft: var(--ui-surface-active);
+  --border: var(--ui-border);
+  --input: var(--ui-surface-subtle);
+  --muted: var(--ui-text-secondary);
+  --primary: var(--ui-primary);
+  --primary-hover: var(--ui-primary-hover);
+  --focus: var(--ui-primary);
+  --caution: var(--ui-warning);
+  --error: var(--ui-danger);
+  --error-bg: var(--ui-danger-soft);
+  color: var(--ui-text);
+}
+:root[data-ui-style="campus_os"] .agent-shell button.primary { color: var(--ui-primary-contrast); }
+:root[data-ui-style="campus_os"] .agent-shell .agent-markdown a[href] { color: var(--ui-primary-ink); }
+:root[data-ui-style="campus_os"] .agent-shell .message.user {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+}
+:root[data-ui-style="campus_os"] .agent-shell .composer {
+  --composer-radius: var(--ui-radius-lg);
+  background: var(--input);
+  box-shadow: var(--ui-shadow-sm);
+}
+:root[data-ui-style="campus_os"] .agent-shell .composer:focus-within { border-color: var(--focus); }

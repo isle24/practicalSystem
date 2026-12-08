@@ -1,5 +1,8 @@
 <template>
   <section class="student-change-panel">
+    <PageHeading :view-key="activeView">
+      <el-button v-if="activeView === 'changes' && isStudent && taskProfiles.length" :icon="Plus" @click="openChange(taskProfiles[0])">新增变更</el-button>
+    </PageHeading>
     <div class="student-change-tabs">
       <button type="button" :class="{ active: activeView === 'profiles' }" @click="switchView('profiles')">当前资料</button>
       <button type="button" :class="{ active: activeView === 'changes' }" @click="switchView('changes')">变更记录</button>
@@ -41,9 +44,6 @@
       @reset="resetFilters"
       @search="loadChanges(1)"
     >
-      <template #toolbar>
-        <el-button v-if="isStudent && taskProfiles.length" :icon="Plus" @click="openChange(taskProfiles[0])">新增变更</el-button>
-      </template>
       <template #actions="{ row }">
         <el-button size="small" type="primary" plain @click="openDetail(row)">查看</el-button>
         <el-button v-if="isStudent && ['draft', 'modify'].includes(row.status)" link type="primary" @click="openChange(null, row)">编辑</el-button>
@@ -691,9 +691,14 @@ function mentorLabel(item) {
 .student-change-panel {
   min-height: 0;
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.student-change-panel > .data-list-panel {
+  flex: 1;
+  min-height: 0;
 }
 
 .student-change-tabs {

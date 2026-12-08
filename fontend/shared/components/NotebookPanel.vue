@@ -1,7 +1,12 @@
 <template>
   <section ref="notebook" class="notebook" :class="{ 'note-mobile-detail': mobileDetail }">
     <aside class="note-list">
-      <header><strong>记事本</strong><button title="新建笔记" :disabled="busy || trash" @click="createNote"><Plus :size="20" /></button></header>
+      <component :is="pageHeading || 'header'" :title="pageHeading ? '记事本' : undefined">
+        <strong v-if="!pageHeading">记事本</strong>
+        <component :is="pageHeading ? 'el-button' : 'button'" :type="pageHeading ? 'primary' : undefined" title="新建笔记" :disabled="busy || trash" @click="createNote">
+          <Plus :size="pageHeading ? 16 : 20" /><span v-if="pageHeading">新建笔记</span>
+        </component>
+      </component>
       <div v-if="recovery" class="note-recovery"><span>有未保存的本机草稿</span><div><button @click="restoreDraft">恢复编辑</button><button @click="recovery = null">暂不恢复</button></div></div>
       <form class="note-search" @submit.prevent="load(1)"><Search :size="17" /><input v-model="keyword" placeholder="搜索笔记" /><button title="搜索"><ArrowRight :size="17" /></button></form>
       <div v-if="error && !mobileDetail" class="note-error" role="alert">{{ error }}<button title="关闭提示" @click="error = ''"><X :size="16" /></button></div>
@@ -52,7 +57,7 @@ import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { Plus, Search, ArrowRight, ChevronLeft, ChevronRight, Save, Trash2, RotateCcw, RefreshCw, X, Heading2, ListChecks, NotebookPen } from '@lucide/vue';
 
-const props = defineProps({ request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
+const props = defineProps({ pageHeading: String, request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
 const items = ref([]), keyword = ref(''), trash = ref(false), loading = ref(false), busy = ref(false), error = ref('');
 const current = ref(null), baseline = ref(''), mobileDetail = ref(false), mode = ref('edit'), editor = ref(null), notebook = ref(null);
 const pagination = ref({ page: 1, page_size: 20, total: 0 });

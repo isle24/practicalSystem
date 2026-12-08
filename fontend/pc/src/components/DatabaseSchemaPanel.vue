@@ -1,20 +1,19 @@
 <template>
   <section class="admin-panel database-schema-panel">
-    <div class="admin-toolbar">
-      <strong class="admin-toolbar-title">数据库结构</strong>
+    <PageHeading title="数据库结构">
+      <el-button :icon="RefreshCw" :loading="state.loading" :disabled="state.checking" @click="loadOptions">重新加载</el-button>
+      <el-button type="primary" :icon="Search" :loading="state.checking" :disabled="!canCheck" @click="checkStructure">检查结构</el-button>
+      <el-button :icon="FileText" :disabled="!hasSql" @click="state.preview = true">预览升级 SQL</el-button>
+      <el-button :icon="Download" :disabled="!hasSql" @click="downloadSql">下载升级 SQL</el-button>
+    </PageHeading>
+
+    <div class="database-schema-meta">
       <label class="database-schema-target">
         <span>检查范围</span>
         <el-select v-model="state.target" :disabled="state.loading || !state.targets.length" aria-label="检查范围" placeholder="请选择数据库">
           <el-option v-for="target in state.targets" :key="target.value" :label="target.label" :value="target.value" />
         </el-select>
       </label>
-      <el-button :icon="RefreshCw" :loading="state.loading" :disabled="state.checking" @click="loadOptions">重新加载</el-button>
-      <el-button type="primary" :icon="Search" :loading="state.checking" :disabled="!canCheck" @click="checkStructure">检查结构</el-button>
-      <el-button :icon="FileText" :disabled="!hasSql" @click="state.preview = true">预览升级 SQL</el-button>
-      <el-button :icon="Download" :disabled="!hasSql" @click="downloadSql">下载升级 SQL</el-button>
-    </div>
-
-    <div class="database-schema-meta">
       <span>结构基准：{{ state.result?.baseline_version || state.baselineVersion || '未加载' }}</span>
       <template v-if="state.result">
         <span>数据库：{{ state.result.database }}</span>
@@ -239,6 +238,8 @@ onBeforeUnmount(() => {
 .database-schema-meta {
   overflow-wrap: anywhere;
 }
+
+.database-schema-target :deep(.el-select) { width: 180px; }
 
 .database-schema-panel > :not(.database-schema-table):not(.database-schema-empty) {
   flex-shrink: 0;

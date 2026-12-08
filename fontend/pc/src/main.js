@@ -39,13 +39,17 @@ import {
 import 'element-plus/dist/index.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
 import App from './App.vue';
+import PageHeading from './components/PageHeading.vue';
 import ListPagination from './components/ListPagination.vue';
 import LocalWidthTable from './components/LocalWidthTable';
+import '../../shared/tokens.css';
 import './styles.css';
 import './desktop-appearance.css';
 import './theme.css';
 import '../../shared/interface.css';
 import './interface.css';
+import './campus-os.css';
+import './business-page.css';
 import { configureFilePreview } from '../../shared/filePreview';
 import { request, backendUrl } from './api/client';
 configureFilePreview({ request, backendUrl });
@@ -57,6 +61,7 @@ if (import.meta.env.MODE === 'desktop' && window.__PRACTICAL_DESKTOP__?.platform
     return listen('wxwork-auth-callback', event => handler(event.payload), { target: { kind: 'WebviewWindow', label: 'school' } });
   });
 }
+app.component('PageHeading', PageHeading);
 app.component('ListPagination', ListPagination);
 app.component('ElTable', LocalWidthTable);
 

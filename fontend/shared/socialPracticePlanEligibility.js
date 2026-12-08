@@ -1,5 +1,6 @@
 export function socialPracticeProjectPlanEligibility(plan) {
   if (!plan) return { canCreate: false, reason: '计划不存在或不在当前可见范围，请重新选择' };
+  if (plan.source_type === 'historical_grade' || plan.phase === 'archived') return { canCreate: false, reason: plan.project_unavailable_reason || '计划已归档' };
   if (typeof plan.can_create_project !== 'boolean' && !Object.prototype.hasOwnProperty.call(plan, 'published_at')) return { canCreate: false, reason: '服务器未提供计划发布状态，请更新服务端后重新读取' };
   const canCreate = typeof plan.can_create_project === 'boolean'
     ? plan.can_create_project
@@ -19,8 +20,7 @@ export function socialPracticeProjectPlanEligibility(plan) {
 }
 
 export function socialPracticeProjectPlanOptions(plans) {
-  return plans.map(plan => {
-    const eligibility = socialPracticeProjectPlanEligibility(plan);
-    return { ...plan, label: eligibility.canCreate ? plan.title : `${plan.title}（${eligibility.reason}）`, value: plan.id, disabled: !eligibility.canCreate };
-  });
+  return plans.filter(plan => socialPracticeProjectPlanEligibility(plan).canCreate).map(plan => ({
+    value: plan.id, label: plan.display_name || [plan.title, plan.organizer_dep_name, plan.grade_name].filter(Boolean).join(' · '),
+  }));
 }

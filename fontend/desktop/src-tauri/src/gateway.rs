@@ -618,7 +618,10 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
             ) {
                 (
                     Some(id),
-                    Some(style @ ("liquid_glass" | "obsidian_pro" | "ivory_editorial" | "classic")),
+                    Some(
+                        style @ ("liquid_glass" | "obsidian_pro" | "ivory_editorial" | "classic"
+                        | "campus_os"),
+                    ),
                     Some(theme @ ("light" | "dark")),
                 ) if id > 0 => {
                     let value = serde_json::json!({"account_id":id, "style":style, "theme":theme});

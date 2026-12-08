@@ -64,17 +64,6 @@ export function fetchDataScope(params = {}) {
   return request(`/permission/filter${query ? `?${query}` : ''}`);
 }
 
-export function fetchWechatProxy() {
-  return request('/wechat/proxy');
-}
-
-export function saveWechatProxy(payload) {
-  return request('/wechat/save-proxy', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
 export function fetchWechatConfig() {
   return request('/wechat/config');
 }
@@ -351,13 +340,6 @@ export function fetchExportTask(id, options = {}) {
   return request(`/export/detail?id=${encodeURIComponent(id)}`, options);
 }
 
-export function createExportTask(payload) {
-  return request('/export/create', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
 export function retryExportTask(id) {
   return request('/export/retry', {
     method: 'POST',
@@ -400,13 +382,6 @@ export function changeAdminAccountStatus(payload) {
 
 export function resetAdminAccountPassword(payload) {
   return request('/admin/reset-account-password', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function clearTestData(payload) {
-  return request('/admin/clear-test-data', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -473,15 +448,6 @@ export function fetchLoginPageSettings() {
   return request('/config/login-page');
 }
 
-export function uploadLoginBackground(file) {
-  const body = new FormData();
-  body.append('file', file);
-  return request('/config/upload-login-background', {
-    method: 'POST',
-    body,
-  });
-}
-
 export function saveProfileSettings(payload) {
   return request('/profile/save-settings', {
     method: 'POST',
@@ -521,29 +487,6 @@ export function saveDesktopShortcuts(payload, options = {}) {
 export function fetchFavorites(params = {}, options = {}) {
   const query = new URLSearchParams(params).toString();
   return request(`/favorite/list${query ? `?${query}` : ''}`, options);
-}
-
-export function saveFavorite(payload) {
-  return request('/favorite/save', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function deleteFavorite(id) {
-  return request('/favorite/delete', {
-    method: 'POST',
-    body: JSON.stringify({ id }),
-  });
-}
-
-export function uploadFavoriteIcon(file) {
-  const body = new FormData();
-  body.append('file', file);
-  return request('/favorite/upload-icon', {
-    method: 'POST',
-    body,
-  });
 }
 
 export function uploadFile(file, options = {}) {
@@ -659,9 +602,9 @@ export function pullEducationPlans(payload = {}) {
   });
 }
 
-export function fetchEducationPlanSyncInbox(params = {}) {
+export function fetchEducationPlanSyncInbox(params = {}, signal) {
   const query = new URLSearchParams(params).toString();
-  return request(`/education-plan-sync/inbox${query ? `?${query}` : ''}`);
+  return request(`/education-plan-sync/inbox${query ? `?${query}` : ''}`, { signal });
 }
 
 export function fetchEducationPlanSyncDetail(id) {
@@ -720,24 +663,6 @@ export function pullTeacherSync(payload = {}) {
   });
 }
 
-export function fetchTeacherSyncConfig() {
-  return request('/teacher-sync/config');
-}
-
-export function saveTeacherSyncConfig(payload) {
-  return request('/teacher-sync/save-config', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
-export function saveTeacherSyncApplication(payload) {
-  return request('/teacher-sync/save-application', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
 export function saveInternshipBase(payload) {
   return internshipPost('save-base', payload);
 }
@@ -786,10 +711,6 @@ export function reviewInternshipBaseFlow(payload) {
 
 export function fetchInternshipMentors(params = {}) {
   return internshipList('mentors', params);
-}
-
-export function saveInternshipMentor(payload) {
-  return internshipPost('save-mentor', payload);
 }
 
 export function fetchInternshipPlanImportTemplate() {
@@ -855,14 +776,6 @@ export function fetchInternshipApplications(params = {}) {
   return internshipList('applications', params);
 }
 
-export function saveInternshipApplication(payload) {
-  return internshipPost('save-application', payload);
-}
-
-export function submitInternshipApplication(payload) {
-  return internshipPost('submit-application', payload);
-}
-
 export function reviewInternshipApplication(payload) {
   return internshipPost('review-application', payload);
 }
@@ -899,16 +812,8 @@ export function fetchInternshipSignIns(params = {}) {
   return internshipList('sign-ins', params);
 }
 
-export function saveInternshipSignIn(payload) {
-  return internshipPost('save-sign-in', payload);
-}
-
 export function fetchInternshipJournals(params = {}) {
   return internshipList('journals', params);
-}
-
-export function saveInternshipJournal(payload) {
-  return internshipPost('save-journal', payload);
 }
 
 export function reviewInternshipJournal(payload) {
@@ -917,10 +822,6 @@ export function reviewInternshipJournal(payload) {
 
 export function fetchInternshipReports(params = {}) {
   return internshipList('reports', params);
-}
-
-export function saveInternshipReport(payload) {
-  return internshipPost('save-report', payload);
 }
 
 export function reviewInternshipReport(payload) {
@@ -933,10 +834,6 @@ export function reviewInternshipDocument(payload) {
 
 export function fetchInternshipDelays(params = {}) {
   return internshipList('delays', params);
-}
-
-export function saveInternshipDelay(payload) {
-  return internshipPost('save-delay', payload);
 }
 
 export function reviewInternshipDelay(payload) {
@@ -1111,16 +1008,8 @@ export function fetchInternshipTeacherWorkReports(params = {}) {
   return internshipList('teacher-work-reports', params);
 }
 
-export function saveInternshipTeacherWorkReport(payload) {
-  return internshipPost('save-teacher-work-report', payload);
-}
-
 export function fetchInternshipInspections(params = {}) {
   return internshipList('inspections', params);
-}
-
-export function saveInternshipInspection(payload) {
-  return internshipPost('save-inspection', payload);
 }
 
 function practiceList(moduleType, params = {}) {
@@ -1243,9 +1132,8 @@ export function fetchPracticeArchiveDetail(moduleType, id) {
   return request(`/practice/archive-detail?${query}`);
 }
 
-export function fetchPracticeArchiveDownload(moduleType, id) {
-  const query = new URLSearchParams({ module_type: moduleType, id }).toString();
-  return request(`/practice/archive-download?${query}`);
+export function exportPracticeArchive(moduleType, id) {
+  return practicePost(moduleType, 'export-archive', { id });
 }
 
 export function fetchPracticeCourseScores(moduleType, params = {}) {
@@ -1307,6 +1195,10 @@ export function previewSocialPracticePlanImport(file) {
 
 export function confirmSocialPracticePlanImport(payload) {
   return socialPracticePost('confirm-plan-import', payload);
+}
+
+export function fetchSocialPracticePlanCourses(params = {}) {
+  return socialPracticeQuery('plan-courses', params);
 }
 
 export function fetchSocialPracticeOptions(params = {}) {

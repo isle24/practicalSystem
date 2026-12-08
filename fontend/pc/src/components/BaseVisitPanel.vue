@@ -1,9 +1,9 @@
 <template>
   <section class="base-visit-panel">
-    <header class="base-visit-heading">
-      <strong>基地巡查</strong>
-      <span>{{ state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录' }}</span>
-    </header>
+    <PageHeading title="基地巡查" :description="state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录'">
+      <el-button :loading="state.loading || state.optionsLoading" :disabled="busy" @click="refresh">刷新</el-button>
+      <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate">新增安排</el-button>
+    </PageHeading>
     <el-alert v-if="state.message" :title="state.message" :type="state.error ? 'error' : 'success'" :closable="false" show-icon />
     <DataListPanel
       :columns="columns"
@@ -21,10 +21,6 @@
     >
       <template #filters>
         <label class="base-visit-date-filter"><span>走访日期</span><input v-model="state.filters.visit_date" type="date" aria-label="走访日期" @change="loadList(1)"></label>
-      </template>
-      <template #toolbar>
-        <el-button :loading="state.loading || state.optionsLoading" :disabled="busy" @click="refresh">刷新</el-button>
-        <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate">新增安排</el-button>
       </template>
       <template #cell-conflict_count="{ row }">
         <el-tag v-if="Number(row.conflict_count) > 0" type="warning">{{ row.conflict_count }} 项人员时间冲突</el-tag>
@@ -601,9 +597,7 @@ onBeforeUnmount(invalidateSession);
 
 <style scoped>
 .base-visit-panel { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; box-sizing: border-box; }
-.base-visit-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
-.base-visit-heading > strong { font-size: 16px; }
-.base-visit-heading > span, .base-visit-date-filter, .base-visit-form small, .base-visit-files small { color: var(--muted); font-size: 12px; }
+.base-visit-date-filter, .base-visit-form small, .base-visit-files small { color: var(--muted); font-size: 12px; }
 .base-visit-panel > .data-list-panel { flex: 1; min-height: 0; }
 .base-visit-date-filter { display: flex; flex: 0 0 220px; width: 220px; max-width: 100%; align-items: center; gap: 8px; }
 .base-visit-date-filter > span { flex-shrink: 0; white-space: nowrap; }

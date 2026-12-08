@@ -6,14 +6,20 @@
       class="template-library-tabs"
       @update:model-value="setActiveTab"
     />
-    <div class="template-library-hint">
-      <span v-if="activeTab === 'message'">
-        学生提交、教师审核、通过后修改等流程都会按这里的模板发送待办和消息；默认模板已写入学校业务库，管理员只需要按需编辑。
-      </span>
-      <span v-else>
-        材料文件模板用于上传 Word、PDF 等文件；流程审核待办和消息请切换到“流程审核待办/消息模板”维护。
-      </span>
-    </div>
+    <PageHeading
+      :view-key="activeTab"
+      :description="activeTab === 'message' ? '学生提交、教师审核和通过后修改时使用的待办与消息模板。' : '供各项业务使用的 Word、PDF 等材料文件模板。'"
+      :hint="activeTab === 'message' ? '学校已有默认流程模板，管理员可按需编辑。' : (canViewMessageTemplates ? '流程审核的待办和消息可切换到「流程审核待办/消息模板」维护。' : undefined)"
+    >
+      <template v-if="activeTab === 'file'">
+        <el-button :icon="RefreshCw" :loading="loading" @click="reload">刷新</el-button>
+        <el-button v-if="canManage" :icon="Plus" @click="openCategoryDialog">分类</el-button>
+        <el-button v-if="canManage" type="primary" :icon="Upload" @click="openTemplateDialog()">上传模板</el-button>
+      </template>
+      <el-button v-else-if="canManageMessageTemplates" :icon="RefreshCw" :loading="messageSyncing" @click="syncDefaultMessageTemplates">
+        同步默认流程模板
+      </el-button>
+    </PageHeading>
 
     <div v-if="activeTab === 'file'" class="support-toolbar list-toolbar">
       <FilterToolbar class="list-filter-controls" :values="filters">
@@ -30,13 +36,8 @@
           <el-option v-for="item in scopeOptions" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
         <el-input v-model="filters.keyword" clearable placeholder="搜索模板、说明、分类" @keyup.enter="loadTemplates(1)" />
-        <template #actions><el-button type="primary" :icon="Search" :loading="loading" @click="loadTemplates(1)">查询</el-button>
-        <el-button :icon="RefreshCw" :loading="loading" @click="reload">刷新</el-button>
-      </template></FilterToolbar>
-      <div v-if="canManage" class="list-toolbar-actions">
-        <el-button v-if="canManage" :icon="Plus" @click="openCategoryDialog">分类</el-button>
-        <el-button v-if="canManage" type="primary" :icon="Upload" @click="openTemplateDialog()">上传模板</el-button>
-      </div>
+        <template #actions><el-button type="primary" :icon="Search" :loading="loading" @click="loadTemplates(1)">查询</el-button></template>
+      </FilterToolbar>
     </div>
 
     <div v-if="activeTab === 'file'" class="template-categories">
@@ -148,18 +149,8 @@
             <el-option label="停用" value="disabled" />
           </el-select>
           <el-input v-model="messageFilters.keyword" clearable placeholder="搜索名称、编码、内容" @keyup.enter="loadMessageTemplates(1)" />
-          <template #actions><el-button type="primary" :icon="Search" :loading="messageLoading" @click="loadMessageTemplates(1)">查询</el-button>
-        </template></FilterToolbar>
-        <div v-if="canManageMessageTemplates" class="list-toolbar-actions">
-          <el-button
-            v-if="canManageMessageTemplates"
-            :icon="RefreshCw"
-            :loading="messageSyncing"
-            @click="syncDefaultMessageTemplates"
-          >
-            同步默认流程模板
-          </el-button>
-        </div>
+          <template #actions><el-button type="primary" :icon="Search" :loading="messageLoading" @click="loadMessageTemplates(1)">查询</el-button></template>
+        </FilterToolbar>
       </div>
 
       <el-table width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
@@ -1039,6 +1030,9 @@ function formatFileSize(size) {
 </script>
 
 <style scoped>
+.template-library-panel { display: flex; flex-direction: column; }
+.template-library-panel > .support-table { flex: 1; }
+.message-template-support { grid-template-rows: auto minmax(0, 1fr) auto; }
 .template-categories { display: grid; gap: 4px; min-width: 0; }
 .business-category-option { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .support-toolbar.list-toolbar,
@@ -1060,14 +1054,6 @@ function formatFileSize(size) {
 
 .list-filter-controls :deep(.shared-filter-fields > .el-select) { width: 150px; max-width: 100%; }
 .list-filter-controls :deep(.shared-filter-fields > .el-input) { width: 250px; max-width: 100%; }
-
-.list-toolbar-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
-}
 
 .list-toolbar :deep(.el-button) {
   height: var(--control-height);

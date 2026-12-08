@@ -1,16 +1,9 @@
 <template>
   <section class="enterprise-evaluation-panel">
-    <header class="enterprise-evaluation-head">
-      <div>
-        <strong>毕业实习企业评价</strong>
-        <span>企业导师通过短信验证后独立提交，评价结果自动进入毕业实习鉴定。</span>
-      </div>
-      <div class="enterprise-evaluation-rule-summary">
-        <span>当前总分</span>
-        <strong>{{ rule.total_score || 0 }} 分</strong>
-        <el-button v-if="canConfigure" :icon="Settings" @click="openRuleDialog">评价规则</el-button>
-      </div>
-    </header>
+    <PageHeading title="毕业实习企业评价" description="企业导师通过短信验证后独立提交，评价结果自动进入毕业实习鉴定。">
+      <span class="enterprise-rule-summary">当前总分 {{ rule.total_score || 0 }} 分</span>
+      <el-button v-if="canConfigure" :icon="Settings" @click="openRuleDialog">评价规则</el-button>
+    </PageHeading>
 
     <el-alert v-if="message" :title="message" type="warning" :closable="false" show-icon />
 
@@ -419,43 +412,20 @@ function selectFilter(key, label, items = [], valueKey, labelKey) {
 .enterprise-evaluation-panel {
   min-height: 0;
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 10px;
-}
-
-.enterprise-evaluation-head {
-  min-height: 58px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
+  flex-direction: column;
+  gap: 8px;
 }
 
-.enterprise-evaluation-head > div:first-child {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
+.enterprise-evaluation-panel > .data-list-panel {
+  flex: 1;
+  min-height: 0;
 }
 
-.enterprise-evaluation-head > div:first-child strong {
-  font-size: 16px;
-}
-
-.enterprise-evaluation-head > div:first-child span,
-.enterprise-evaluation-rule-summary span,
+.enterprise-rule-summary,
 .enterprise-missing-mentor {
   color: var(--muted);
   font-size: 12px;
-}
-
-.enterprise-evaluation-rule-summary {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  white-space: nowrap;
 }
 
 .enterprise-evaluation-detail,

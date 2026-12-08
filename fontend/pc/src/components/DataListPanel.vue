@@ -1,6 +1,6 @@
 <template>
   <section class="data-list-panel">
-    <div class="data-list-toolbar">
+    <div class="data-list-toolbar" :class="{ 'is-expanded': compactFilters && filtersExpanded }">
       <div class="data-list-query">
         <div
           ref="filtersRef"
@@ -9,7 +9,7 @@
           :class="{ 'is-collapsed': filterCollapsible && !filtersExpanded }"
         >
           <label
-            v-for="filter in filters"
+            v-for="filter in displayFilters"
             :key="filter.key"
             class="data-list-filter-field"
           >
@@ -36,7 +36,7 @@
           <slot name="filters" />
         </div>
         <div class="data-list-query-actions">
-          <el-button v-if="filters.length || $slots.filters" :aria-expanded="filtersVisible" @click="toggleFilters">{{ filtersVisible ? '隐藏筛选' : '展开筛选' }}<span v-if="enabledFilterCount">（{{ enabledFilterCount }}）</span></el-button>
+          <el-button v-if="filters.length || $slots.filters" :aria-expanded="filtersVisible" @click="toggleFilters">{{ filtersVisible ? '隐藏筛选' : '展开筛选' }}<span v-if="enabledFilterCount && (!compactFilters || !filtersVisible || !filterCollapsible)">（{{ enabledFilterCount }}）</span></el-button>
           <el-button type="primary" :icon="Search" :loading="loading" @click="emit('search')">
             查询
           </el-button>
@@ -49,12 +49,14 @@
             @click="filtersExpanded = !filtersExpanded"
           >
             {{ filtersExpanded ? '收起条件' : '更多条件' }}
+            <span v-if="compactFilters && enabledFilterCount">（{{ enabledFilterCount }}）</span>
           </el-button>
         </div>
       </div>
       <div class="data-list-actions">
         <BusinessDeleteButton v-if="canDelete" :resource="deleteResource" :rows="selectedPageRecords" @deleted="afterDelete" />
-        <div v-if="$slots.toolbar" class="data-list-toolbar-actions">
+        <PageHeading v-if="pageToolbar && $slots.toolbar"><slot name="toolbar" /></PageHeading>
+        <div v-else-if="$slots.toolbar" class="data-list-toolbar-actions">
           <slot name="toolbar" />
         </div>
         <div ref="columnMenuRef" class="data-list-column-selector">
@@ -153,6 +155,7 @@ import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { tableSequence } from '../utils/table';
 
 const props = defineProps({
+  pageToolbar: Boolean,
   deleteResource: { type: String, default: '' },
   actions: {
     type: [Array, Function],
@@ -210,6 +213,7 @@ const selectedPageRecords = computed(() => {
   return props.rows.filter(row => selectedIds.has(businessRecordId(props.deleteResource, row)));
 });
 function rowIdentity(row) {
+  if (props.deleteResource === 'socialPractice.participant' && row.row_key) return row.row_key;
   if (!canDelete.value) return row.id;
   return businessRecordId(props.deleteResource, row) || row.id || (row.pair_id ? 'pair-' + row.pair_id : [row.plan_id, row.student_id].join('-'));
 }
@@ -235,6 +239,16 @@ const enabledFilterCount = computed(() => {
 async function toggleFilters() { filtersVisible.value = !filtersVisible.value; if (filtersVisible.value) { await nextTick(); updateFilterOverflow(); } }
 const filtersExpanded = ref(false);
 const filterCollapsible = ref(false);
+const compactFilters = ref(false);
+const displayFilters = computed(() => {
+  if (!compactFilters.value) return props.filters;
+  const keyword = props.filters.find(filter => filter.key === 'keyword');
+  return keyword ? [keyword, ...props.filters.filter(filter => filter !== keyword)] : props.filters;
+});
+watch(compactFilters, updateFilterOverflow, { flush: 'post' });
+watch(filtersExpanded, expanded => {
+  if (!expanded && compactFilters.value) updateFilterOverflow();
+}, { flush: 'post' });
 const columnMenuOpen = ref(false);
 const columnMenuPosition = reactive({ top: 0, left: 0 });
 const visibleColumnKeys = ref([]);
@@ -282,6 +296,7 @@ watch(
 onMounted(() => {
   updateFilterOverflow();
   document.addEventListener('pointerdown', closeColumnMenuOutside);
+  document.addEventListener('focusin', closeColumnMenuOutside);
   window.addEventListener('resize', positionColumnMenu);
   window.addEventListener('scroll', positionColumnMenu, true);
   if (typeof ResizeObserver !== 'undefined' && filtersRef.value) {
@@ -293,13 +308,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   filterResizeObserver?.disconnect();
   document.removeEventListener('pointerdown', closeColumnMenuOutside);
+  document.removeEventListener('focusin', closeColumnMenuOutside);
   window.removeEventListener('resize', positionColumnMenu);
   window.removeEventListener('scroll', positionColumnMenu, true);
 });
 
 function updateFilterOverflow() {
-  if (!filtersVisible.value) return;
   const element = filtersRef.value;
+  compactFilters.value = Boolean(element?.closest('.desktop-shell-campus-os'));
+  if (!filtersVisible.value || (compactFilters.value && filtersExpanded.value)) return;
   if (!element || element.children.length < 2) {
     filterCollapsible.value = false;
     return;
@@ -307,7 +324,13 @@ function updateFilterOverflow() {
   const wasExpanded = filtersExpanded.value;
   element.classList.add('is-measuring');
   const first = element.firstElementChild;
-  filterCollapsible.value = [...element.children].some(child => child.offsetTop > first.offsetTop + 1);
+  const fields = [...element.children];
+  const overflow = fields.filter(field => field.offsetTop > first.offsetTop + 1);
+  filterCollapsible.value = (compactFilters.value && element.children.length > 4)
+    || overflow.length > 0;
+  if (compactFilters.value) {
+    fields.forEach((field, index) => field.classList.toggle('is-overflow-filter', index >= 4 || overflow.includes(field)));
+  }
   element.classList.remove('is-measuring');
   if (!filterCollapsible.value && wasExpanded) {
     filtersExpanded.value = false;
@@ -316,9 +339,8 @@ function updateFilterOverflow() {
 
 /** 点击列表外部时关闭字段菜单 */
 function closeColumnMenuOutside(event) {
-  if (columnMenuOpen.value
-    && !columnMenuRef.value?.contains(event.target)
-    && !columnMenuPanelRef.value?.contains(event.target)) {
+  if (!columnMenuOpen.value || (event.type === 'focusin' && !columnMenuRef.value?.closest('.desktop-shell-campus-os'))) return;
+  if (!columnMenuRef.value?.contains(event.target) && !columnMenuPanelRef.value?.contains(event.target)) {
     columnMenuOpen.value = false;
   }
 }

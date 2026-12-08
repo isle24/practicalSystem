@@ -13,9 +13,10 @@ export const menuIconStyles = [
 ];
 export const uiStyles = [
   { key: DEFAULT_UI_STYLE, code: 'STYLE_LIQUID_GLASS', name: 'Apple 液态玻璃', accent: '#0071e3', darkAccent: '#70b8ff' },
-  { key: 'obsidian_pro', code: 'STYLE_OBSIDIAN_PRO', name: '精密工程', accent: '#18181b', darkAccent: '#d4d4d8' },
-  { key: 'ivory_editorial', code: 'STYLE_IVORY_EDITORIAL', name: '典藏学术书刊', accent: '#9f2b1f', darkAccent: '#e9a196' },
+  { key: 'obsidian_pro', code: 'STYLE_OBSIDIAN_PRO', name: '精密工程', accent: '#18181b', darkAccent: '#d4d4d8', window: '#ffffff', darkWindow: '#18181b' },
+  { key: 'ivory_editorial', code: 'STYLE_IVORY_EDITORIAL', name: '典藏学术书刊', accent: '#9f2b1f', darkAccent: '#e9a196', window: '#faf8f3', darkWindow: '#2b2621' },
   { key: 'classic', code: 'STYLE_CLASSIC_STD', name: '经典原版', accent: '#2563eb', darkAccent: '#60a5fa' },
+  { key: 'campus_os', code: 'STYLE_CAMPUS_OS', name: '雅致桌面', accent: '#1d5bd6', darkAccent: '#60a5fa' },
 ];
 
 export const schoolUiOrigin = window.__PRACTICAL_DESKTOP__?.serverOrigin || window.location.origin;
@@ -24,11 +25,12 @@ const schoolIconsKey = `practical:school-menu-icons:${schoolUiOrigin}`;
 const schoolAppearanceKey = `practical:school-appearance:${schoolUiOrigin}`;
 export const desktopUiKey = `practical:desktop-ui-style:${schoolUiOrigin}`;
 export const localThemeKey = scope => `practical:local-theme:v1:${scope}`;
-const validStyle = value => uiStyles.some(({ key }) => key === value);
+export const normalizeUiStyleKey = value => value === 'campus_workbench' ? 'campus_os' : value;
+const findUiStyle = value => uiStyles.find(({ key }) => key === normalizeUiStyleKey(value));
 const validMenuIcons = value => menuIconStyles.some(({ key }) => key === value);
 
 export function applyUiStyle(value) {
-  const style = uiStyles.find(({ key }) => key === value) || uiStyles[0];
+  const style = findUiStyle(value) || uiStyles[0];
   document.documentElement.dataset.uiStyle = style.key;
   document.documentElement.dataset.uiStyleCode = style.code;
   return style.key;
@@ -42,7 +44,7 @@ function cachedValue(key, valid, fallback) {
   return fallback;
 }
 
-export const cachedSchoolStyle = () => cachedValue(schoolKey, validStyle, DEFAULT_UI_STYLE);
+export const cachedSchoolStyle = () => normalizeUiStyleKey(cachedValue(schoolKey, findUiStyle, DEFAULT_UI_STYLE));
 const cachedSchoolIcons = () => cachedValue(schoolIconsKey, validMenuIcons, DEFAULT_MENU_ICON_STYLE);
 
 function cachedSchoolAppearance() {
@@ -71,7 +73,7 @@ export function useUiStyle(scope, refreshSchool, policyReady = ref(true)) {
       catch { /* The local theme editor reports unreadable saved settings. */ }
     }
     const fallback = stored?.saved ? 'classic' : FOLLOW_SCHOOL;
-    choice.value = stored?.ui_style === FOLLOW_SCHOOL || validStyle(stored?.ui_style) ? stored.ui_style : fallback;
+    choice.value = stored?.ui_style === FOLLOW_SCHOOL ? FOLLOW_SCHOOL : findUiStyle(stored?.ui_style)?.key || fallback;
     menuIconChoice.value = allowsSelection(stored?.menu_icon_revision) && validMenuIcons(stored?.menu_icon_style) ? stored.menu_icon_style : FOLLOW_SCHOOL;
   }
   watch([scope, personalRevision, personalAllowed], () => restoreLocal(scope.value), { immediate: true, flush: 'sync' });
@@ -92,7 +94,7 @@ export function useUiStyle(scope, refreshSchool, policyReady = ref(true)) {
   }
   function setSchool(settings) {
     if (!setAppearance(settings)) return false;
-    school.value = validStyle(settings.default_ui_style) ? settings.default_ui_style : DEFAULT_UI_STYLE;
+    school.value = findUiStyle(settings.default_ui_style)?.key || DEFAULT_UI_STYLE;
     schoolMenuIcons.value = validMenuIcons(settings.default_menu_icon_style) ? settings.default_menu_icon_style : DEFAULT_MENU_ICON_STYLE;
     try {
       localStorage.setItem(schoolKey, school.value);
@@ -106,9 +108,10 @@ export function useUiStyle(scope, refreshSchool, policyReady = ref(true)) {
     localStorage.setItem(key, JSON.stringify({ ...stored, ...fields }));
   }
   function choose(value) {
-    if (!scope.value || !(value === FOLLOW_SCHOOL || validStyle(value))) return;
-    saveChoice({ ui_style: value });
-    choice.value = value;
+    const key = value === FOLLOW_SCHOOL ? FOLLOW_SCHOOL : findUiStyle(value)?.key;
+    if (!scope.value || !key) return;
+    saveChoice({ ui_style: key });
+    choice.value = key;
   }
   function chooseMenuIcons(value) {
     if (!personalAllowed.value || !scope.value || !(value === FOLLOW_SCHOOL || validMenuIcons(value))) return;

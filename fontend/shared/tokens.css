@@ -1,0 +1,75 @@
+:root,
+:root[data-ui-style="campus_os"] {
+  --ui-canvas: #f4f6f9;
+  --ui-chrome: #f8fafc;
+  --ui-surface: #ffffff;
+  --ui-surface-subtle: #f1f5f9;
+  --ui-surface-active: #e8eef7;
+  --ui-border: #e2e8f0;
+  --ui-border-strong: #cbd5e1;
+  --ui-text: #0f172a;
+  --ui-text-secondary: #475569;
+  --ui-text-muted: #64748b;
+  --ui-primary: #1d5bd6;
+  --ui-primary-hover: #1e40af;
+  --ui-primary-soft: #eff6ff;
+  --ui-primary-border: #bfdbfe;
+  --ui-primary-contrast: #ffffff;
+  --ui-primary-ink: #1e40af;
+  --ui-success: #15803d;
+  --ui-success-soft: #ecfdf5;
+  --ui-warning: #b45309;
+  --ui-warning-soft: #fffbeb;
+  --ui-danger: #be123c;
+  --ui-danger-soft: #fff1f2;
+  --ui-radius-xs: 4px;
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 10px;
+  --ui-radius-lg: 12px;
+  --ui-shadow-sm: 0 1px 2px rgb(15 23 42 / .05);
+  --ui-shadow-lg: 0 18px 44px rgb(15 23 42 / .16), 0 0 0 1px rgb(15 23 42 / .06);
+  --ui-control-h-sm: 30px;
+  --ui-control-h-md: 32px;
+  --ui-control-h-lg: 44px;
+  --ui-duration-fast: 140ms;
+  --ui-duration-base: 180ms;
+  --ui-ease: cubic-bezier(.2, 0, 0, 1);
+  --ui-overlay: rgb(15 23 42 / .42);
+  --os-dock-bg: rgb(248 250 252 / .82);
+  --os-tile-hover: rgb(255 255 255 / .48);
+  --os-tile-border: rgb(255 255 255 / .64);
+  --os-rim: rgb(255 255 255 / .84);
+}
+
+:root[data-theme="dark"],
+:root[data-ui-style="campus_os"][data-theme="dark"] {
+  --ui-canvas: #0f131a;
+  --ui-chrome: #141923;
+  --ui-surface: #181e29;
+  --ui-surface-subtle: #202736;
+  --ui-surface-active: #263246;
+  --ui-border: #2b3547;
+  --ui-border-strong: #3d4b63;
+  --ui-text: #eef2f7;
+  --ui-text-secondary: #a8b3c4;
+  --ui-text-muted: #7d8a9e;
+  --ui-primary: #60a5fa;
+  --ui-primary-hover: #93c5fd;
+  --ui-primary-soft: rgb(96 165 250 / .14);
+  --ui-primary-border: rgb(96 165 250 / .34);
+  --ui-primary-contrast: #0b1220;
+  --ui-primary-ink: #93c5fd;
+  --ui-success: #4ade80;
+  --ui-success-soft: rgb(74 222 128 / .14);
+  --ui-warning: #fbbf24;
+  --ui-warning-soft: rgb(251 191 36 / .14);
+  --ui-danger: #fb7185;
+  --ui-danger-soft: rgb(251 113 133 / .14);
+  --ui-shadow-sm: 0 1px 2px rgb(0 0 0 / .25);
+  --ui-shadow-lg: 0 20px 52px rgb(0 0 0 / .55), 0 0 0 1px rgb(255 255 255 / .08);
+  --ui-overlay: rgb(2 6 23 / .68);
+  --os-dock-bg: rgb(20 25 35 / .83);
+  --os-tile-hover: rgb(158 187 231 / .17);
+  --os-tile-border: rgb(201 219 248 / .24);
+  --os-rim: rgb(218 231 255 / .19);
+}
