@@ -88,12 +88,20 @@ jobs:
         with:
           projectPath: fontend/desktop
           args: ${{ matrix.args }}
-      - name: Bundle Apple Silicon and Intel Mac installers
+      - name: Bundle signed Apple Silicon and Intel Mac updates
         if: matrix.artifact == 'macos'
         working-directory: fontend/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            npm run tauri -- bundle --target "$target" --bundles dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+            npm run tauri -- bundle --target "$target" --bundles app,dmg
+            binaries=(src-tauri/target/"$target"/release/bundle/macos/*.app/Contents/MacOS)
+            arch=${target%%-*}
+            for binary in practical-system-desktop agent-node; do
+              test "$(lipo -archs "${binaries[0]}/$binary")" = "${arch/aarch64/arm64}"
+            done
           done
       - name: Collect installer artifacts
         run: node fontend/desktop/scripts/release-artifacts.mjs collect ${{ matrix.artifact }}

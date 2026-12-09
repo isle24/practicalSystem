@@ -141,12 +141,25 @@ async fn run(
     } else {
         "linux-x86_64"
     };
-    let endpoint = origin
+    let mut endpoint = origin
         .join(&format!(
             "api/release/check?platform={platform}&current={}",
             env!("CARGO_PKG_VERSION")
         ))
         .map_err(|_| "学校地址无效")?;
+    if cfg!(target_os = "macos") {
+        let translated = cfg!(target_arch = "x86_64")
+            && std::process::Command::new("/usr/sbin/sysctl")
+                .args(["-n", "sysctl.proc_translated"])
+                .output()
+                .is_ok_and(|output| output.stdout == b"1\n");
+        let arch = if translated {
+            "aarch64"
+        } else {
+            std::env::consts::ARCH
+        };
+        endpoint.query_pairs_mut().append_pair("arch", arch);
+    }
     let fetch = || async {
         client
             .get(endpoint.clone())

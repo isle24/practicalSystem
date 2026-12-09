@@ -6,10 +6,11 @@ const root = 'fontend/desktop';
 const directory = 'desktop-artifacts';
 const config = JSON.parse(readFileSync(`${root}/src-tauri/tauri.conf.json`));
 const version = config.version;
-const macInstallers = {
-  'aarch64-apple-darwin': `Practical-System_${version}_macOS-ARM64.dmg`,
-  'x86_64-apple-darwin': `Practical-System_${version}_macOS-Intel.dmg`,
-};
+const macBundles = [
+  { arch: 'aarch64', name: `Practical-System_${version}_macOS-ARM64` },
+  { arch: 'x86_64', name: `Practical-System_${version}_macOS-Intel` },
+];
+const macUpdateArch = new Map(macBundles.map(({ arch, name }) => [name + '.app.tar.gz', arch]));
 const sha = path => createHash('sha256').update(readFileSync(path)).digest('hex');
 const scan = path => readdirSync(path).flatMap(name => { const file = join(path, name); return statSync(file).isDirectory() ? scan(file) : [file]; });
 const packageFile = name => /\.(dmg|app\.tar\.gz|exe|AppImage|deb)(\.sig)?$/.test(name);
@@ -28,12 +29,18 @@ function collect(platform) {
     copyFileSync(file, join(directory, name));
   }
   if (platform === 'macos') {
-    for (const [target, name] of Object.entries(macInstallers)) {
-      const bundle = `${root}/src-tauri/target/${target}/release/bundle/dmg`;
-      const dmgs = readdirSync(bundle).filter(file => file.endsWith('.dmg'));
-      if (dmgs.length !== 1) throw Error('Expected one DMG for ' + target);
-      copyFileSync(join(bundle, dmgs[0]), join(directory, name));
-      names.add(name);
+    for (const { arch, name } of macBundles) {
+      const bundle = `${root}/src-tauri/target/${arch}-apple-darwin/release/bundle`;
+      for (const [folder, extension] of [['dmg', '.dmg'], ['macos', '.app.tar.gz']]) {
+        const matches = readdirSync(join(bundle, folder)).filter(file => file.endsWith(extension));
+        if (matches.length !== 1) throw Error(`Expected one ${extension} for ${arch}`);
+        const file = join(bundle, folder, matches[0]);
+        for (const suffix of extension === '.dmg' ? [''] : ['', '.sig']) {
+          const output = name + extension + suffix;
+          copyFileSync(file + suffix, join(directory, output));
+          names.add(output);
+        }
+      }
     }
   }
   console.log(`Collected ${platform}: ${names.size} artifacts`);
@@ -61,13 +68,19 @@ function manifest() {
     const kind = /\.(app\.tar\.gz|exe|AppImage)$/.test(name) ? 'updater' : 'installer';
     const signature = kind === 'updater' ? readFileSync(file + '.sig', 'utf8').trim() : null;
     if (signature && !Buffer.from(signature, 'base64').toString().includes('untrusted comment:')) throw Error('Invalid updater signature: ' + name);
-    return { file_name: name, platform, kind, size: statSync(file).size, sha256: sha(file), signature };
+    const arch = macUpdateArch.get(name);
+    return { file_name: name, platform, ...(arch ? { arch } : {}), kind, size: statSync(file).size, sha256: sha(file), signature };
   });
+  // 旧学校接口按导入顺序取第一个 macOS 更新包。
+  assets.sort((a, b) => Number(!!a.arch) - Number(!!b.arch));
   for (const platform of ['darwin-universal', 'windows-x86_64', 'linux-x86_64']) {
-    if (assets.filter(a => a.platform === platform && a.kind === 'updater' && a.signature).length !== 1) throw Error('Missing or duplicate updater: ' + platform);
+    if (assets.filter(a => a.platform === platform && !a.arch && a.kind === 'updater' && a.signature).length !== 1) throw Error('Missing or duplicate updater: ' + platform);
+  }
+  for (const name of macUpdateArch.keys()) {
+    if (!assets.some(a => a.file_name === name && a.signature)) throw Error('Missing signed Mac updater: ' + name);
   }
   const requiredInstallers = [
-    ...Object.values(macInstallers),
+    ...macBundles.map(({ name }) => name + '.dmg'),
     `Practical-System_${version}_universal.dmg`,
   ];
   if (!requiredInstallers.every(name => assets.some(a => a.file_name === name))
