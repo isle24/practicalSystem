@@ -72,13 +72,26 @@ async fn get(connection: &Connection, target: url::Url) -> Result<reqwest::Respo
     if connection.cancel.is_cancelled() {
         return Err("学校连接已关闭，请重新连接".into());
     }
-    connection
-        .client
-        .get(target)
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
-        .await
-        .map_err(|_| "学校接口连接失败，请检查网络".into())
+    let context = target.path() == "/api/auth/context";
+    let send = || {
+        let request = connection.client.get(target.clone());
+        let request = if context {
+            request.header(reqwest::header::CONNECTION, "close")
+        } else {
+            request
+        };
+        request.timeout(std::time::Duration::from_secs(15)).send()
+    };
+    let mut response = send().await;
+    if context
+        && response
+            .as_ref()
+            .is_err_and(|error| error.is_request() && !error.is_connect() && !error.is_timeout())
+        && !connection.cancel.is_cancelled()
+    {
+        response = send().await;
+    }
+    response.map_err(|_| "学校接口连接失败，请检查网络".into())
 }
 
 /// 通过学校 HTTPS 会话发送凭据库操作。
@@ -94,6 +107,40 @@ pub async fn auth_post(
     path: &str,
     input: &Value,
 ) -> Result<Value, String> {
+    decode(
+        auth_response(connection, path, Some(input), false).await?,
+        16 * 1024 * 1024,
+    )
+    .await
+}
+
+pub async fn lock_request(
+    connection: &Connection,
+    path: &str,
+    input: Option<&Value>,
+    session: Option<(&tokio::sync::RwLockWriteGuard<'_, ()>, &Value)>,
+) -> Result<Value, String> {
+    let send = || auth_response(connection, path, input, true);
+    let mut response = send().await?;
+    if let Some((guard, expected)) =
+        session.filter(|_| response.status() == reqwest::StatusCode::UNAUTHORIZED)
+    {
+        let _ = read_json(response, 1024 * 1024).await;
+        let context = read_context_guarded(connection, guard).await?;
+        if !crate::client_lock::same_session(expected, &context) {
+            return Err("学校登录身份已变更，请退出原会话后重新登录".into());
+        }
+        response = send().await?;
+    }
+    decode(response, 1024 * 1024).await
+}
+
+async fn auth_response(
+    connection: &Connection,
+    path: &str,
+    input: Option<&Value>,
+    locked: bool,
+) -> Result<reqwest::Response, String> {
     if connection.cancel.is_cancelled() {
         return Err("学校连接已关闭，请重新连接".into());
     }
@@ -104,19 +151,31 @@ pub async fn auth_post(
     if target.origin() != connection.origin.origin() {
         return Err("学校接口来源无效".into());
     }
-    let response = connection
-        .client
-        .post(target)
-        .header(
-            reqwest::header::ORIGIN,
-            connection.origin.origin().ascii_serialization(),
-        )
-        .timeout(std::time::Duration::from_secs(45))
-        .json(input)
-        .send()
-        .await
-        .map_err(|_| "学校接口连接失败，请检查网络")?;
-    decode(response, 16 * 1024 * 1024).await
+    let request = match input {
+        Some(body) => connection
+            .client
+            .post(target)
+            .header(
+                reqwest::header::ORIGIN,
+                connection.origin.origin().ascii_serialization(),
+            )
+            .json(body),
+        None => connection.client.get(target),
+    };
+    let request = if locked {
+        request.header(reqwest::header::CONNECTION, "close")
+    } else {
+        request
+    };
+    let seconds = if locked { 15 } else { 45 };
+    tokio::select! {
+        _ = connection.cancel.cancelled() => Err("学校连接已关闭，请重新连接".into()),
+        response = request.header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .timeout(std::time::Duration::from_secs(seconds)).send() =>
+            response.map_err(|error| if error.is_timeout() {
+                "学校接口响应超时，请检查网络后重试".into()
+            } else { "学校接口连接失败，请检查网络后重试".into() })
+    }
 }
 
 /// 授权写入必须携带学校签发的 CSRF 值和单次请求标识。

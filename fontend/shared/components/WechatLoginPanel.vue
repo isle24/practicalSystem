@@ -41,6 +41,7 @@ const props = defineProps({
   size: { type: Number, default: 280 },
   openBrowser: Function,
   compact: Boolean,
+  preferQr: Boolean,
 });
 const frame = ref(null);
 const windowsLogin = props.compact && nativeSchool && window.__PRACTICAL_DESKTOP__.platform === 'windows';
@@ -54,7 +55,7 @@ let fallbackTimer;
 let presenceTimer;
 let presenceRead = 0;
 const failed = ref(false);
-const mobileSelected = ref(false);
+const mobileSelected = ref(props.preferQr);
 const opening = ref(false);
 const feedback = ref('');
 const panelHref = computed(() => {
@@ -150,7 +151,7 @@ watch(panelHref, () => {
   stopChecking();
   wecomRunning.value = null;
   failed.value = false;
-  mobileSelected.value = false;
+  mobileSelected.value = props.preferQr;
   opening.value = false;
   feedback.value = '';
   void refreshPresence();

@@ -1782,7 +1782,7 @@ async fn lock_session(state: &GatewayState, manual: bool) -> Result<serde_json::
     {
         return Err("正在处理学校连接，请稍后锁定".into());
     }
-    let _guard = crate::ConnectingGuard(&app_state.connecting);
+    let connecting = crate::ConnectingGuard(&app_state.connecting);
     if !crate::school_owner_current(&state.app, &state.owner) {
         return Err("学校连接已变更，请重新操作".into());
     }
@@ -1809,29 +1809,12 @@ async fn lock_session(state: &GatewayState, manual: bool) -> Result<serde_json::
         cancel.cancel();
         *cancel = state.cancel.child_token();
     }
-    let session = state.connection.session_lock.write().await;
+    drop(connecting);
+    let _session = state.connection.session_lock.write().await;
     if state.cancel.is_cancelled() {
-        return Err("学校连接已关闭".into());
+        return state.lock.status();
     }
-    let context = crate::school_api::read_context_guarded(&state.connection, &session).await;
-    let context = match context {
-        Ok(context)
-            if context["account_id"].as_u64().unwrap_or(0) > 0
-                && context["device_jti"]
-                    .as_str()
-                    .is_none_or(|jti| jti.is_empty()) =>
-        {
-            crate::school_api::read_context_guarded(&state.connection, &session).await
-        }
-        result => result,
-    };
-    match context {
-        Ok(context) => state.lock.freeze(&state.app, &context)?,
-        Err(message) => {
-            state.lock.freeze(&state.app, &serde_json::json!({})).ok();
-            return Err(format!("{message}；请退出原会话后重新登录"));
-        }
-    }
+    state.lock.freeze(&state.app)?;
     persisted?;
     state.lock.status()
 }
@@ -1910,20 +1893,28 @@ async fn lock_action(
             return Err("正在处理学校连接，请稍后重试".into());
         }
         let _guard = crate::ConnectingGuard(&app_state.connecting);
-        let _session = state.connection.session_lock.write().await;
-        logout_source(&state.connection.client, &state.connection.origin).await?;
-        invalidate_authorization_context(state).await;
-        let mut active = app_state.gateway.lock().map_err(|_| "连接状态不可用")?;
-        if active
-            .as_ref()
-            .is_some_and(|gateway| gateway.owner == state.owner)
-        {
-            active.take();
+        let mut gateway = app_state
+            .gateway
+            .lock()
+            .map_err(|_| "连接状态不可用")?
+            .take_if(|gateway| gateway.owner == state.owner)
+            .ok_or("学校连接已变更，请重新操作")?;
+        state.connection.clear_cookies();
+        gateway.login_cancel = None;
+        drop(gateway);
+        state.lock.clear_context();
+        if let Some(window) = state.app.get_webview_window("school") {
+            let cookie = tauri::webview::Cookie::build((state.cookie.clone(), ""))
+                .domain("127.0.0.1")
+                .path("/")
+                .http_only(true)
+                .build();
+            let _ = window.delete_cookie(cookie);
         }
-        drop(active);
         state.lock.restore_ordinary(&state.app);
+        let login = crate::windows::control(&state.app, "connection");
         crate::windows::close_school(&state.app, &state.owner);
-        crate::windows::show_connection(&state.app);
+        login?;
         return Ok(serde_json::json!({"exited": true}));
     }
     if matches!(
@@ -1935,7 +1926,7 @@ async fn lock_action(
     ) {
         return local_password_action(state, input).await;
     }
-    let _session = state.connection.session_lock.write().await;
+    let session = state.connection.session_lock.write().await;
     if state.cancel.is_cancelled() {
         return Err("学校连接已关闭，请重新连接".into());
     }
@@ -1945,10 +1936,11 @@ async fn lock_action(
     if action == "wechat-cancel" {
         let id = input["session_id"].as_str().ok_or("扫码会话无效")?;
         state.lock.cancel_wechat(id)?;
-        let data = crate::school_api::auth_post(
+        let data = crate::school_api::lock_request(
             &state.connection,
             "api/auth/desktop-lock/wechat/cancel",
-            &serde_json::json!({"session_id": id}),
+            Some(&serde_json::json!({"session_id": id})),
+            None,
         )
         .await?;
         if state.cancel.is_cancelled() {
@@ -1959,22 +1951,31 @@ async fn lock_action(
     if !state.lock.is_locked() {
         return Err("客户端当前未锁定".into());
     }
+    let snapshot = match action {
+        "password-unlock" | "wechat-create" | "wechat-status" | "wechat-consume" => {
+            Some(state.lock.password_context(true)?.0)
+        }
+        _ => None,
+    };
+    let verification = snapshot.as_ref().map(|context| (&session, context));
     let data = match action {
         "password-unlock" => {
-            crate::school_api::auth_post(
+            crate::school_api::lock_request(
                 &state.connection,
                 "api/auth/desktop-lock/password-unlock",
-                &serde_json::json!({"password": input["password"]}),
+                Some(&serde_json::json!({"password": input["password"]})),
+                verification,
             )
             .await?
         }
         "wechat-create" => {
             let revision = state.lock.begin_wechat()?;
             let panel = input["web_panel"].as_bool().unwrap_or(false);
-            let data = crate::school_api::auth_post(
+            let data = crate::school_api::lock_request(
                 &state.connection,
                 "api/auth/desktop-lock/wechat/create",
-                &serde_json::json!({"web_panel": panel}),
+                Some(&serde_json::json!({"web_panel": panel})),
+                verification,
             )
             .await?;
             if state.cancel.is_cancelled() {
@@ -2016,17 +2017,24 @@ async fn lock_action(
                 .join("api/auth/desktop-lock/wechat/status")
                 .map_err(|_| "扫码接口地址无效")?;
             endpoint.query_pairs_mut().append_pair("session_id", id);
-            let result = crate::school_api::read(&state.connection, endpoint.as_str()).await?;
+            let result = crate::school_api::lock_request(
+                &state.connection,
+                endpoint.as_str(),
+                None,
+                verification,
+            )
+            .await?;
             state.finish_wechat_panel(&result);
             result
         }
         "wechat-consume" => {
             let id = input["session_id"].as_str().ok_or("扫码会话无效")?;
             state.lock.validate_wechat(id)?;
-            crate::school_api::auth_post(
+            crate::school_api::lock_request(
                 &state.connection,
                 "api/auth/desktop-lock/wechat/consume",
-                &serde_json::json!({"session_id": id}),
+                Some(&serde_json::json!({"session_id": id})),
+                verification,
             )
             .await?
         }
@@ -2048,7 +2056,13 @@ async fn lock_action(
                         "session_id",
                         payload["session_id"].as_str().ok_or("扫码会话无效")?,
                     );
-                    crate::school_api::read(&state.connection, endpoint.as_str()).await?
+                    crate::school_api::lock_request(
+                        &state.connection,
+                        endpoint.as_str(),
+                        None,
+                        None,
+                    )
+                    .await?
                 }
                 (
                     "/auth/password-recovery/wechat/create"
@@ -2056,8 +2070,13 @@ async fn lock_action(
                     | "/auth/password-recovery/reset",
                     "POST",
                 ) => {
-                    crate::school_api::auth_post(&state.connection, &format!("api{path}"), &payload)
-                        .await?
+                    crate::school_api::lock_request(
+                        &state.connection,
+                        &format!("api{path}"),
+                        Some(&payload),
+                        None,
+                    )
+                    .await?
                 }
                 _ => return Err("不允许的密码找回操作".into()),
             }
@@ -2118,10 +2137,7 @@ async fn local_password_action(
         if !unlocking {
             let context =
                 crate::school_api::read_context_guarded(&state.connection, &session).await?;
-            if ["account_id", "school_id", "device_jti"]
-                .iter()
-                .any(|key| expected[*key] != context[*key])
-            {
+            if !crate::client_lock::same_session(&expected, &context) {
                 return Err("学校账号已变更，请重新登录后设置本机密码".into());
             }
             let (_, current_revision) = state.lock.password_context(false)?;
@@ -2166,11 +2182,7 @@ async fn local_password_action(
                 message
             }
         })?;
-    if revision != current_revision
-        || ["account_id", "school_id", "device_jti"]
-            .iter()
-            .any(|key| expected[*key] != current[*key])
-    {
+    if revision != current_revision || !crate::client_lock::same_session(&expected, &current) {
         return Err(if changing {
             "锁定状态或学校账号已变更；本机密码操作可能已完成，请解锁后刷新状态确认"
         } else {

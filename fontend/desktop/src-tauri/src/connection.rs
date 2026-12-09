@@ -1,4 +1,9 @@
-use reqwest::{cookie::Jar, redirect::Policy, Client};
+use reqwest::{
+    cookie::{CookieStore, Jar},
+    header::HeaderValue,
+    redirect::Policy,
+    Client,
+};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
@@ -57,9 +62,36 @@ pub struct Connection {
     pub school: School,
     pub origin: Url,
     pub client: Client,
+    cookies: Arc<SchoolCookies>,
     pub session_lock: Arc<tokio::sync::RwLock<()>>,
     pub cancel: tokio_util::sync::CancellationToken,
     pub(crate) operation_context: Option<serde_json::Value>,
+}
+
+struct SchoolCookies(std::sync::RwLock<Option<Jar>>);
+
+impl CookieStore for SchoolCookies {
+    fn set_cookies(&self, headers: &mut dyn Iterator<Item = &HeaderValue>, url: &Url) {
+        if let Ok(cookies) = self.0.read() {
+            if let Some(jar) = cookies.as_ref() {
+                jar.set_cookies(headers, url);
+            }
+        }
+    }
+
+    fn cookies(&self, url: &Url) -> Option<HeaderValue> {
+        self.0.read().ok()?.as_ref()?.cookies(url)
+    }
+}
+
+impl Connection {
+    pub fn clear_cookies(&self) {
+        *self
+            .cookies
+            .0
+            .write()
+            .unwrap_or_else(|err| err.into_inner()) = None;
+    }
 }
 
 /// 规范化学校域名，只允许 HTTPS 和本机开发 HTTP。
@@ -227,8 +259,12 @@ pub async fn connect(origin: Url, port: u16) -> Result<Connection, String> {
 }
 
 pub fn school_client() -> Result<Client, String> {
+    client_with_cookies(Arc::new(Jar::default()))
+}
+
+fn client_with_cookies(cookies: Arc<impl CookieStore + 'static>) -> Result<Client, String> {
     Client::builder()
-        .cookie_provider(Arc::new(Jar::default()))
+        .cookie_provider(cookies)
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(300))
@@ -246,7 +282,8 @@ pub async fn connect_with_cancel(
     port: u16,
     cancel: tokio_util::sync::CancellationToken,
 ) -> Result<Connection, String> {
-    let client = school_client()?;
+    let cookies = Arc::new(SchoolCookies(std::sync::RwLock::new(Some(Jar::default()))));
+    let client = client_with_cookies(cookies.clone())?;
     let endpoint = origin
         .join("api/config/login-page")
         .map_err(|_| "学校地址格式不正确")?;
@@ -305,6 +342,7 @@ pub async fn connect_with_cancel(
         },
         origin,
         client,
+        cookies,
         session_lock: Arc::new(tokio::sync::RwLock::new(())),
         cancel,
         operation_context: None,

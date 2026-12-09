@@ -93,7 +93,7 @@ pub fn build(
                     credentialVault:(action,payload={{}})=>bridge('credential-vault',{{action,...payload}}),
                     agent:(action,payload={{}})=>bridge('agent',{{...payload,action}}),
                     windowControls:(action)=>bridge('window',{{action}}),
-                    lock:(action,payload={{}})=>bridge('lock',{{...payload,action}}),
+                    lock:(action,payload={{}},signal)=>bridge('lock',{{...payload,action}},signal),
                     ...(context.windowLabel === 'school' ? {{ diagnostics:(input)=>bridge('diagnostics',input) }} : {{}}),
                     previewCache:(action='status',max_gb)=>bridge('preview-cache',{{action,max_gb}}),
                     previewFileUrl:(id)=>'/_desktop/preview-file?id='+encodeURIComponent(id),

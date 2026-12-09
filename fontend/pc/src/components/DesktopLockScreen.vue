@@ -5,7 +5,7 @@
         <div class="desktop-lock-drag" @mousedown.left="windowAction('drag')"></div>
         <button type="button" aria-label="最小化" @click="windowAction('minimize')"><Minus :size="15" /></button>
         <button type="button" aria-label="最大化或还原" @click="windowAction('maximize')"><Square :size="13" /></button>
-        <button type="button" aria-label="关闭学校窗口" @click="windowAction('close')"><X :size="16" /></button>
+        <button type="button" aria-label="退出并返回登录页" :disabled="exiting" @click="exit"><X :size="16" /></button>
       </header>
 
       <div class="desktop-lock-body">
@@ -21,12 +21,17 @@
           <button v-if="!lock.initialized" class="desktop-lock-retry" type="button" :disabled="lock.busy || refreshing" @click="refreshStatus">{{ refreshing ? '正在读取…' : '重新读取锁定状态' }}</button>
           <template v-else-if="lock.locked">
             <form v-if="mode === 'password'" class="desktop-lock-form" @submit.prevent="unlock">
+              <div class="desktop-lock-password-types" role="group" aria-label="密码解锁方式">
+                <button type="button" :aria-pressed="passwordType === 'account'" :disabled="lock.busy" @click="selectMode('password', 'account')">账号密码解锁</button>
+                <button type="button" :aria-pressed="passwordType === 'local'" :disabled="lock.busy" @click="selectMode('password', 'local')">本机锁屏密码解锁</button>
+              </div>
               <label for="desktop-unlock-password">请输入<span v-if="account">“{{ account }}”的</span>{{ passwordType === 'local' ? '本机锁屏密码' : '账号密码' }}</label>
-              <div class="desktop-lock-field" :class="{ continuous: passwordLength > 4 }">
-                <input id="desktop-unlock-password" ref="passwordInput" v-model="password" type="password" :autocomplete="passwordType === 'local' ? 'off' : 'current-password'" enterkeyhint="go" :disabled="lock.busy" :aria-describedby="message || lock.error ? 'desktop-lock-error' : undefined" required @input="trackCaret" @keyup="trackCaret" @click="trackCaret">
-                <span v-for="slot in 4" :key="slot" class="desktop-lock-slot" :class="{ current: slot === Math.min(activeSlot, passwordLength + 1) }" aria-hidden="true"></span>
+              <div class="desktop-lock-field">
+                <input id="desktop-unlock-password" ref="passwordInput" v-model="password" type="password" :autocomplete="passwordType === 'local' ? 'off' : 'current-password'" enterkeyhint="go" :disabled="lock.busy" :aria-describedby="message || lock.error ? 'desktop-lock-error' : undefined" required @input="trackCaret" @keyup="trackCaret" @click="trackCaret" @select="trackCaret">
+                <span v-for="slot in 4" :key="slot" class="desktop-lock-slot" :class="{ current: slot === Math.min(activeSlot, passwordLength + 1) }" aria-hidden="true">{{ slot <= passwordLength ? '∗' : '' }}</span>
               </div>
               <div class="desktop-lock-submit">
+                <span v-if="passwordLength > 4">已输入 {{ passwordLength }} 个字符</span>
                 <button v-if="password || lock.busy" type="submit" :disabled="lock.busy || !password">{{ lock.busy ? '正在验证…' : '解锁' }}</button>
               </div>
             </form>
@@ -35,10 +40,10 @@
               <button type="button" :disabled="lock.busy" @click="selectMode('password', 'local')">使用本机锁屏密码解锁</button>
               <button type="button" :disabled="lock.busy" @click="selectMode('wechat')">使用企业微信解锁</button>
               <button type="button" :disabled="lock.busy" @click="selectMode('recovery')">找回账号密码</button>
-              <button type="button" :disabled="lock.busy" @click="exit">退出原会话并重新登录</button>
+              <button type="button" :disabled="exiting" @click="exit">退出原会话并重新登录</button>
             </div>
             <div v-else-if="mode === 'wechat'" class="desktop-lock-qr">
-              <WechatLoginPanel v-if="waiting" :key="scan.session_id" :panel-url="scan.panel_url || ''" :scan-url="scan.scan_url" :public-origin="scan.origin" :open-browser="openInBrowser" />
+              <WechatLoginPanel v-if="waiting" :key="scan.session_id" prefer-qr :panel-url="scan.panel_url || ''" :scan-url="scan.scan_url" :public-origin="scan.origin" :open-browser="openInBrowser" />
               <p v-if="waiting" role="status">
                 <template v-if="scan.state === 'scanned'">请在企业微信完成当前账号的验证。<br></template>授权剩余 {{ seconds }} 秒
               </p>
@@ -50,7 +55,7 @@
         </div>
       </div>
       <footer v-if="lock.locked && mode !== 'recovery'" class="desktop-lock-footer">
-        <button v-if="!lock.initialized" type="button" :disabled="lock.busy" @click="exit">退出原会话并重新登录</button>
+        <button v-if="!lock.initialized" type="button" :disabled="exiting" @click="exit">退出原会话并重新登录</button>
         <button v-else-if="mode === 'password'" type="button" :disabled="lock.busy" @click="selectMode('options')">忘记密码</button>
         <button v-else-if="mode === 'wechat'" type="button" :disabled="lock.busy" @click="selectMode('options')">{{ waiting ? '取消授权并返回' : '返回解锁方式' }}</button>
         <button v-else type="button" :disabled="lock.busy" @click="selectMode('password')">返回锁屏</button>
@@ -82,6 +87,7 @@ const title = computed(() => {
 });
 const message = ref('');
 const refreshing = ref(false);
+const exiting = ref(false);
 const scan = ref(null);
 const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
 const now = ref(Date.now());
@@ -111,17 +117,19 @@ async function refreshStatus() {
   refreshing.value = true;
   try { await props.lock.refresh(); } catch {} finally { if (!disposed) refreshing.value = false; }
 }
-async function cancelScan() {
+async function cancelScan(notifySchool = true) {
   generation++; clearTimeout(pollTimer); pollTimer = null;
   const previous = scan.value; scan.value = null;
-  if (previous?.session_id && ['pending', 'scanned', 'ready'].includes(previous.state)) await props.lock.cancelWechat(previous.session_id).catch(() => {});
+  if (notifySchool && previous?.session_id && ['pending', 'scanned', 'ready'].includes(previous.state)) await props.lock.cancelWechat(previous.session_id).catch(() => {});
 }
 async function selectMode(value, type = passwordType.value) {
-  if (disposed || props.lock.busy || !props.lock.initialized || value === mode.value) return;
+  if (disposed || props.lock.busy || !props.lock.initialized || (value === mode.value && type === passwordType.value)) return;
   const cancellation = cancelScan(); const version = generation;
-  password.value = ''; message.value = ''; props.lock.clearError(); passwordType.value = type; mode.value = value;
+  password.value = ''; activeSlot.value = 1; message.value = ''; props.lock.clearError(); passwordType.value = type; mode.value = value;
   await nextTick();
-  if (!disposed && version === generation && value !== 'password') viewTitle.value?.focus();
+  if (disposed || version !== generation) return;
+  if (value === 'password') passwordInput.value?.focus();
+  else viewTitle.value?.focus();
   await cancellation;
   if (disposed || version !== generation) return;
   if (value === 'wechat') await createScan();
@@ -190,11 +198,11 @@ async function poll(version) {
   if (!disposed && version === generation) schedulePoll(version);
 }
 async function exit() {
-  if (disposed || props.lock.busy) return;
-  const cancellation = cancelScan(); const version = generation; password.value = '';
-  await cancellation;
-  if (disposed || version !== generation) return;
+  if (disposed || exiting.value) return;
+  exiting.value = true;
+  cancelScan(false); const version = generation; password.value = '';
   try { await props.lock.exitSession(); } catch (error) { if (!disposed && version === generation) message.value = error.message; }
+  finally { exiting.value = false; }
 }
 async function recovered() { mode.value = 'options'; message.value = '密码已重置，请退出原会话后重新登录。'; await exit(); }
 watch([passwordInput, () => props.lock.busy], ([input, busy]) => { if (!busy) input?.focus(); }, { flush: 'post' });
@@ -253,6 +261,9 @@ button:focus-visible { outline: 2px solid var(--lock-focus); outline-offset: 2px
 .desktop-lock-keyhole { position: absolute; top: 31px; left: calc(50% - 10px); }
 #desktop-lock-heading { margin: 0; outline: none; font-size: 24px; font-weight: 400; line-height: 1.45; }
 .desktop-lock-form { display: grid; justify-items: center; }
+.desktop-lock-password-types { display: inline-flex; gap: 2px; margin: 16px 0 4px; padding: 3px; border-radius: 8px; background: var(--lock-slot); }
+.desktop-lock-password-types button { padding: 6px 12px; font-size: 13px; }
+.desktop-lock-password-types button[aria-pressed="true"] { background: var(--surface, #fff); color: var(--text, #202b3a); font-weight: 600; }
 .desktop-lock-form label { margin-top: 8px; color: var(--muted, #627083); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; cursor: text; }
 .desktop-lock-field {
   --cell: clamp(44px, 11vw, 62px);
@@ -262,33 +273,22 @@ button:focus-visible { outline: 2px solid var(--lock-focus); outline-offset: 2px
   grid-template-columns: repeat(4, var(--cell));
   gap: var(--gap);
   height: clamp(56px, 13vw, 72px);
-  margin-top: 40px;
-  clip-path: inset(0);
-  border-radius: 12px;
+  margin-top: 18px;
 }
-.desktop-lock-field, .desktop-lock-slot { corner-shape: round; }
-.desktop-lock-slot { border-radius: 12px; background: var(--lock-slot); }
+.desktop-lock-slot { display: grid; place-items: center; border-radius: 12px; background: var(--lock-slot); font: 26px/1 system-ui, sans-serif; }
 #desktop-unlock-password {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 0;
   z-index: 1;
   box-sizing: border-box;
-  width: calc(100% + var(--gap) + var(--cell) / 2);
+  width: 100%;
   height: 100%;
-  padding: 0 0 0 calc(var(--cell) / 2 - .5ch);
-  border: 0;
-  outline: none;
-  appearance: none;
-  background: transparent;
-  color: inherit;
-  font: 24px/1 ui-monospace, monospace;
-  letter-spacing: calc(var(--cell) + var(--gap) - 1ch);
+  margin: 0;
+  opacity: 0;
+  cursor: text;
 }
-#desktop-unlock-password:focus-visible ~ .current { box-shadow: inset 0 0 0 1.5px var(--lock-focus); }
-.continuous #desktop-unlock-password { width: 100%; padding: 0 20px; border-radius: inherit; background: var(--lock-slot); letter-spacing: .16em; }
-.continuous #desktop-unlock-password:focus-visible { box-shadow: inset 0 0 0 1.5px var(--lock-focus); }
-.continuous .desktop-lock-slot { visibility: hidden; }
-.desktop-lock-submit { display: grid; place-items: center; min-height: 46px; }
+#desktop-unlock-password:focus ~ .current { outline: 1.5px solid var(--lock-focus); outline-offset: -2px; }
+.desktop-lock-submit { display: flex; align-items: center; gap: 6px; min-height: 46px; color: var(--muted, #627083); font-size: 13px; }
 .desktop-lock-submit button, .desktop-lock-footer button { padding: 6px 14px; color: var(--muted, #627083); font-size: 13px; }
 .desktop-lock-submit button:hover, .desktop-lock-footer button:hover { text-decoration: underline; }
 .desktop-lock-footer { flex: 0 0 32px; display: grid; place-items: center; }

@@ -21,7 +21,7 @@ export function useDesktopLock() {
     if (nextRevision < revision) return result;
     revision = nextRevision;
     appliedVersion++;
-    if (statusError) { state.error = ''; statusError = false; }
+    if (statusError || (result.locked && !state.locked)) { state.error = ''; statusError = false; }
     state.locked = result.locked;
     state.settings.enabled = result.enabled === true;
     state.settings.idle_minutes = Number(result.idle_minutes || 30);
@@ -31,11 +31,11 @@ export function useDesktopLock() {
     return result;
   }
 
-  async function call(action, payload = {}, tracked = true) {
+  async function call(action, payload = {}, tracked = true, signal) {
     if (!supported) throw new Error('该功能仅在客户端中使用');
     if (tracked) { activeOperations++; state.busy = true; state.error = ''; statusError = false; }
     try {
-      return apply(await bridge.lock(action, payload));
+      return apply(await bridge.lock(action, payload, signal));
     } catch (error) {
       if (!disposed && tracked) { state.error = error.message || '客户端锁定操作失败'; statusError = false; }
       throw error;
@@ -69,8 +69,7 @@ export function useDesktopLock() {
     if (options.signal?.aborted) throw new DOMException('请求已取消', 'AbortError');
     const url = new URL(path, 'https://client.invalid');
     const payload = options.body ? JSON.parse(options.body) : Object.fromEntries(url.searchParams);
-    const result = await call('recovery-request', { path: url.pathname, method: (options.method || 'GET').toUpperCase(), payload }, false);
-    return result;
+    return call('recovery-request', { path: url.pathname, method: (options.method || 'GET').toUpperCase(), payload }, false, options.signal);
   }
 
   Object.assign(state, {

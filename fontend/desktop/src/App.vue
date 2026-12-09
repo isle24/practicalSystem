@@ -496,6 +496,12 @@ async function refreshProfiles() {
       restoreProfileOnShow = '';
       if (entry || recent) {
         const school = lastSchool(settings);
+        if (required && entry !== 'schools') {
+          clearPassword();
+          error.value = '';
+          applySchool(school, 'password');
+          return;
+        }
         await selectSchool(school, entry === 'password' || (!entry && !required) ? 'password' : undefined, entry !== 'schools');
         if (entry === 'schools') {
           if (profiles.value.length) switching.value = true;

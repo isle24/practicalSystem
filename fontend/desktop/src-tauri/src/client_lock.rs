@@ -326,19 +326,20 @@ impl ClientLock {
         persisted?;
         Ok(true)
     }
-    pub fn freeze(&self, app: &AppHandle, context: &Value) -> Result<(), String> {
+    pub fn freeze(&self, app: &AppHandle) -> Result<(), String> {
         let mut details = self.details.lock().map_err(|_| "本机锁定状态不可用")?;
         details.pending_lock = false;
         details.revision += 1;
         details.wechat_session = None;
-        let valid = context["account_id"].as_u64().unwrap_or(0) > 0
-            && !context["school_id"].is_null()
-            && context["device_jti"]
-                .as_str()
-                .is_some_and(|jti| !jti.is_empty());
+        let valid = details.context.as_ref().is_some_and(|context| {
+            context["account_id"].as_u64().unwrap_or(0) > 0
+                && context["school_id"].as_u64().is_some()
+                && context["device_jti"]
+                    .as_str()
+                    .is_some_and(|jti| !jti.is_empty())
+        });
         if valid {
-            details.context = Some(context.clone());
-            details.snapshot = Some(context.clone());
+            details.snapshot = details.context.clone();
         } else {
             details.context = None;
             details.snapshot = None;
@@ -371,17 +372,7 @@ impl ClientLock {
             .as_ref()
             .ok_or("锁定会话已失效，请退出原会话后重新登录")?;
         let context = &result["context"];
-        if !self.is_locked()
-            || result["verified"].as_bool() != Some(true)
-            || context["account_id"].as_u64().unwrap_or(0) == 0
-            || context["school_id"].is_null()
-            || context["device_jti"]
-                .as_str()
-                .is_none_or(|jti| jti.is_empty())
-            || ["account_id", "school_id", "device_jti"]
-                .iter()
-                .any(|key| snapshot[*key] != context[*key])
-        {
+        if result["verified"].as_bool() != Some(true) || !same_session(snapshot, context) {
             return Err("解锁身份与锁定账号不一致，请退出原会话后重新登录".into());
         }
         let mut next = details.preferences.clone();
@@ -401,6 +392,12 @@ impl ClientLock {
         crate::windows::notify_lock(app);
         self.status()
     }
+}
+
+pub(crate) fn same_session(expected: &Value, current: &Value) -> bool {
+    ["account_id", "school_id", "device_jti"]
+        .iter()
+        .all(|key| expected[*key] == current[*key])
 }
 
 pub(crate) fn valid_wechat_token(id: &str) -> bool {
