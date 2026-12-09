@@ -13,7 +13,14 @@
       <label><span>窗口颜色</span><input v-model="windowColor" type="color"></label>
       <label><span>窗口透明度</span><el-slider v-model="draft.opacity" :min="0.65" :max="1" :step="0.01" /></label>
       <label><span>图标密度</span><el-select v-model="draft.density"><el-option label="紧凑" value="compact" /><el-option label="标准" value="normal" /><el-option label="宽松" value="comfortable" /></el-select></label>
-      <label v-if="theme.look.personalAllowed.value"><FormFieldLabel :required="false" help="JPG、PNG 或 WebP，不超过 8 MB，仅保存在本机">本地壁纸</FormFieldLabel><input type="file" accept="image/jpeg,image/png,image/webp" @change="chooseWallpaper"><el-button v-if="draft.wallpaper_id" link @click="draft.wallpaper_id = ''">使用服务器壁纸</el-button></label>
+      <div v-if="theme.look.personalAllowed.value" class="theme-file-field">
+        <FormFieldLabel :required="false" help="JPG、PNG 或 WebP，不超过 8 MB，仅保存在本机">本地壁纸</FormFieldLabel>
+        <div class="theme-actions">
+          <el-button :icon="ImagePlus" :disabled="busy" @click="wallpaperInput.click()">选择本地壁纸</el-button>
+          <input ref="wallpaperInput" type="file" accept="image/jpeg,image/png,image/webp" hidden :disabled="busy" @change="chooseWallpaper">
+          <el-button v-if="draft.wallpaper_id" link @click="draft.wallpaper_id = ''">使用服务器壁纸</el-button>
+        </div>
+      </div>
       <label><FormFieldLabel :required="false" help="最多 40 字；留空只应用，不新增主题">另存主题名称</FormFieldLabel><el-input v-model="name" maxlength="40" placeholder="留空只应用，不新增主题" /></label>
     </div>
     <el-alert v-if="error || theme.state.error" :title="error || theme.state.error" type="error" :closable="false" />
@@ -26,8 +33,10 @@ import UiStylePicker from '../../../../shared/components/UiStylePicker.vue';
 import MenuIconPicker from '../../../../shared/components/MenuIconPicker.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
+import { ImagePlus } from '@lucide/vue';
 const props = defineProps({ theme: { type: Object, required: true } });
 const draft = ref({ ...props.theme.state.saved }), name = ref(''), error = ref(''), busy = ref(false);
+const wallpaperInput = ref(null);
 let revision = 0, alive = true;
 const windowColor = computed({ get: () => draft.value.window || (draft.value.mode === 'dark' || (draft.value.mode === 'system' && props.theme.state.systemDark) ? '#18212f' : '#ffffff'), set: value => { draft.value.window = value; } });
 watch(() => props.theme.state.saved, value => { draft.value = { ...value }; name.value = ''; error.value = ''; }, { flush: 'sync' });
@@ -49,4 +58,6 @@ onBeforeUnmount(() => { alive = false; revision++; props.theme.cancelPreview(); 
 </script>
 <style scoped>
 .theme-actions{display:flex;gap:10px;flex-wrap:wrap}.theme-presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:12px}.theme-swatch{display:block;position:relative;height:66px;border-radius:6px;background:linear-gradient(135deg,var(--swatch-accent),#10243c);overflow:hidden;margin-bottom:10px}.theme-swatch i{position:absolute;left:20%;right:12%;top:15%;bottom:15%;border-radius:4px;background:var(--swatch-window);box-shadow:0 4px 8px #0003}.theme-swatch b{position:absolute;left:24%;right:17%;top:24%;height:4px;border-radius:4px;background:var(--swatch-accent)}.theme-presets button{border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface-2);color:var(--text);cursor:pointer}.theme-presets .active{border-color:var(--primary);color: var(--primary-ink, var(--primary))}.theme-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.theme-fields label{display:flex;flex-direction:column;gap:8px;font-size:13px;color:var(--muted)}.theme-fields input[type=color]{height:34px;width:70px;border:1px solid var(--line);background:var(--surface);cursor:pointer}.theme-fields input[type=file]{width:100%;color:var(--text)}@media(max-width:650px){.theme-fields{grid-template-columns:1fr}}
+.theme-file-field { display: flex; flex-direction: column; gap: 8px; }
+.theme-actions :deep(.el-button + .el-button) { margin-left: 0; }
 </style>

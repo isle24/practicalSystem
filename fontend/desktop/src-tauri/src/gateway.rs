@@ -845,7 +845,15 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
         }
         if credentials || cache || vault || controls {
             let result = if controls {
-                crate::windows::control(&state.app, input["action"].as_str().unwrap_or(""))
+                let action = input["action"].as_str().unwrap_or("");
+                if action == "text-scale" {
+                    if !crate::school_owner_current(&state.app, &state.owner) {
+                        return error(StatusCode::GONE, "学校连接已变更，请重新操作");
+                    }
+                    crate::windows::set_text_scale(&state.app, input["scale"].as_f64().unwrap_or_default())
+                } else {
+                    crate::windows::control(&state.app, action)
+                }
             } else if vault {
                 crate::credential_vault::configure(connection, &input).await
             } else if credentials {

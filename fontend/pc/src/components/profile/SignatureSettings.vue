@@ -9,11 +9,11 @@
     <p v-else-if="!loading">尚未设置个人签名</p>
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <button type="button" :disabled="busy || loading" @click="create">{{ signature ? '手机扫码重新签名' : '手机扫码签名' }}</button>
+    <el-button type="primary" :disabled="busy || loading" @click="create">{{ signature ? '手机扫码重新签名' : '手机扫码签名' }}</el-button>
     <div v-if="session" class="signature-session">
       <QRCode :value="session.scan_url" label="手机签名二维码" />
       <p>请在手机登录同一系统用户后签名。二维码 {{ seconds }} 秒后失效。</p>
-      <button type="button" :disabled="busy" @click="cancel">取消本次签名</button>
+      <el-button :disabled="busy" @click="cancel">取消本次签名</el-button>
     </div>
   </section>
 </template>
@@ -83,7 +83,5 @@ p { line-height: 1.6; font-size: 14px; }
 .signature-preview img { object-fit: contain; max-width: 240px; max-height: 100px; padding: 12px; border-radius: 6px; background: #fff; }
 .signature-preview span { font-size: 13px; color: var(--muted); }
 .signature-session { margin-top: 20px; text-align: center; }
-button { border: 1px solid var(--line); padding: 9px 14px; border-radius: 6px; background: var(--surface); color: var(--text); cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
 .error { color: var(--danger); }
 </style>

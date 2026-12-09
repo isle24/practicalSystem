@@ -40,6 +40,7 @@
 </template>
 
 <script setup>
+import { useBusinessRecords } from '../../../shared/businessRecords';
 import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
@@ -58,6 +59,7 @@ import EmbeddedExternalPage from './EmbeddedExternalPage.vue';
 import FavoriteTargetSelect from './FavoriteTargetSelect.vue';
 const embeddedItem = ref(null);
 const credentialItem = ref(null);
+const { enabled: directListDelete } = useBusinessRecords('favorite.item');
 const props = defineProps({ sessionKey: { type: String, required: true }, isDesktop: { type: Function, required: true }, setDesktop: { type: Function, required: true } });
 const emit = defineEmits(['changed']);
 const items = ref([]), keyword = ref(''), scope = ref(''), error = ref('');
@@ -237,8 +239,10 @@ async function action(row, command) {
     return;
   }
   if (command === 'delete') {
-    try { await ElMessageBox.confirm(`确认删除“${row.title}”？${row.scope !== 'personal' ? '共享范围内用户的该快捷方式将同步失效。' : ''}`, '删除收藏'); }
-    catch { return; }
+    if (!directListDelete.value) {
+      try { await ElMessageBox.confirm(`确认删除“${row.title}”？${row.scope !== 'personal' ? '共享范围内用户的该快捷方式将同步失效。' : ''}`, '删除收藏'); }
+      catch { return; }
+    }
     if (!currentContext(context)) return;
     try {
       await contextRequest(context, '/favorite/delete', { method: 'POST', body: JSON.stringify({ id: row.id, revision: row.revision }) });

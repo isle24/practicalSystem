@@ -95,7 +95,7 @@
 1. `internship.plan.save`（B）：仅改 draft/modify；显式 status=draft，填 category_id、对应年级/届次、dep_id/profession_id/course_name；完整保留 source_type（edu_system/manual）、course_code/semester/credit/score_rule/plan_content。返回 id 后 internship.plans 核对；范围不符即停。
 2. `internship.plan.submit`（C）：internship.plans 确认已有 draft/modify，仅传 id，保留原资料提交；预览 wait、流程/通知影响，执行后回查。无草稿先保存，不能把完整字段塞入此能力。
 3. `internship.plan.review`（C）：列表确认 wait、节点/审核记录；用户给 accept/modify 和意见，传 id；有 workflow 遵循本文件配置审批参数，无实例时 approval_level 仅填已核实节点或由服务计算。退回意见 8 至 800 字。预览后执行并回查进度，单节点通过不等于全流程通过。
-4. `internship.plan.delete`（C）：用户明确 include_arrangements；预览关联任务、待取消流程和 revision。有任务而未同意一并删除即停；执行后回查计划/任务列表。版本变化重新核实，不扩大范围。
+4. `internship.plan.delete`（C）按当前角色预览。学校管理员和超级管理员仅软删除所选计划，保留关联任务和资料。其他有权角色须明确 `include_arrangements`，按预览版本确认关联任务和待取消的流程。执行后回查计划与任务列表。
 
 ### 实习方式申请
 
@@ -159,8 +159,8 @@
 
 先读计划详情的 workflow。缺少此字段说明版本不兼容，暂停提交、审核、发布并提示升级。字段为 null 时沿用单次人工审核，草稿流程须先发布。
 
-1. 用 `social-practice.plan-courses` 按代码或名称找可用教务课程，保留来源 key。新建缺映射时回业务页面核对。
-2. 用 `social-practice.save`（B）保存草稿，resource=plan。新建传 education_course_key、code、title、organizer_dep_id、course_fields（course_category、total_credit），年级专业由来源带出。旧计划先读 detail，保留原表单及完整数组。禁止伪造来源或传 uuid、status、submit、published_at。
+1. 选用教务课程时，用 `social-practice.plan-courses` 查可选来源，传 education_course_key、code 和来源类别、学分。手工填写时省略来源 key，在 course_fields 填 grade_ids、all_professions 及指定的 profession_ids。
+2. 用 `social-practice.save`（B）保存草稿，传 resource=plan、title、organizer_dep_id、course_fields。旧计划先读 detail，保留原表单及完整数组。禁止伪造来源或传 uuid、status、submit、published_at。
 3. 用 `social-practice.submit`（C）提交已有 draft/modify。核对预览和用户授权，重试复用 request_id，回查 detail/timeline。缺资料请用户补齐。
 4. 用 `social-practice.review`（C）前核对 wait、can_review、节点及用户选定的 accept/modify。有流程时传 instance_id、revision；需签名时用本人授权的 signature_id。单节点通过不代表终审。
 5. 用 `social-practice.publish`（C）前取得用户发布授权，确认 accept、plan_publish_notifies=false，预览必修名单和发布时间；执行后回查 phase。未确认通知策略时转原界面。

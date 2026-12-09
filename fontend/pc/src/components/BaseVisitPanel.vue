@@ -88,7 +88,7 @@
           <el-empty v-else description="尚未填写走访记录" :image-size="64" />
         </template>
 
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'assign'" class="base-visit-form" @submit.prevent="saveDialog">
+        <form v-else-if="!state.detailLoading && state.dialogMode === 'assign'" class="base-visit-form" @submit.prevent="saveDialog()">
           <label><FormFieldLabel :required="true">实习基地</FormFieldLabel>
             <el-select v-model="state.form.base_id" filterable remote :remote-method="searchBases" :loading="state.baseLoading" placeholder="输入基地名称搜索" @change="selectBase">
               <el-option v-for="base in baseOptions" :key="base.id" :label="base.name" :value="Number(base.id)" />
@@ -125,14 +125,14 @@
           <label class="base-visit-wide"><FormFieldLabel :required="false">备注</FormFieldLabel><el-input v-model="state.form.remark" type="textarea" :rows="3" maxlength="10000" /></label>
         </form>
 
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'schedule'" class="base-visit-form" @submit.prevent="saveDialog">
+        <form v-else-if="!state.detailLoading && state.dialogMode === 'schedule'" class="base-visit-form" @submit.prevent="saveDialog()">
           <label><FormFieldLabel :required="true">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" required></label>
           <label><FormFieldLabel :required="true">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" required></label>
           <label><FormFieldLabel :required="true">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" required></label>
           <small class="base-visit-wide">走访人员在同一时间段已有其他基地安排时，系统会阻止保存。</small>
         </form>
 
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'record'" class="base-visit-form" @submit.prevent="saveDialog">
+        <form v-else-if="!state.detailLoading && state.dialogMode === 'record'" class="base-visit-form" @submit.prevent="saveDialog()">
           <label class="base-visit-wide"><FormFieldLabel :required="true">实际走访时间</FormFieldLabel><input v-model="state.form.actual_at" type="datetime-local" step="1" required></label>
           <label><FormFieldLabel :required="true">参加人员账号</FormFieldLabel><el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索"><el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" /></el-select></label>
           <label><FormFieldLabel :required="false">参加人员补充</FormFieldLabel><el-input v-model="state.form.participants" maxlength="500" /></label>
@@ -149,7 +149,7 @@
           </section>
         </form>
 
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'cancel'" class="base-visit-form" @submit.prevent="saveDialog">
+        <form v-else-if="!state.detailLoading && state.dialogMode === 'cancel'" class="base-visit-form" @submit.prevent="saveDialog()">
           <label class="base-visit-wide"><FormFieldLabel :required="true">取消原因</FormFieldLabel><el-input v-model="state.form.reason" type="textarea" :rows="4" maxlength="1000" placeholder="请输入取消原因" /></label>
         </form>
         <el-alert v-else-if="!state.detailLoading && state.dialogMode === 'delete'" title="确认删除该巡查？" description="删除后不再显示该巡查，也不再占用走访时间。不再安排后续提醒；已发送或正在处理的提醒无法撤回。历史走访记录和附件将保留。" type="warning" :closable="false" show-icon />
@@ -163,13 +163,14 @@
           <el-button v-if="canAct('cancel', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" plain @click="openDialog('cancel', state.detail.item)">取消安排</el-button>
           <el-button v-if="canAct('delete', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" @click="openDialog('delete', state.detail.item)">删除</el-button>
         </template>
-        <el-button v-else-if="state.dialogMode !== 'detail'" :type="['cancel', 'delete'].includes(state.dialogMode) ? 'danger' : 'primary'" :loading="state.saving" :disabled="state.detailLoading || state.uploading" @click="saveDialog">{{ saveButtonText }}</el-button>
+        <el-button v-else-if="state.dialogMode !== 'detail'" :type="['cancel', 'delete'].includes(state.dialogMode) ? 'danger' : 'primary'" :loading="state.saving" :disabled="state.detailLoading || state.uploading" @click="saveDialog()">{{ saveButtonText }}</el-button>
       </template>
     </OperationDialog>
   </section>
 </template>
 
 <script setup>
+import { useBusinessRecords } from '../../../shared/businessRecords';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Plus, Upload } from '@lucide/vue';
@@ -180,6 +181,7 @@ import { backendUrl } from '../api/client';
 import { uploadFile } from '../api/system';
 import { assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, saveBaseVisitRecord, scheduleBaseVisit } from '../api/baseVisits';
 
+const { enabled: directListDelete } = useBusinessRecords('baseVisit.plan');
 const props = defineProps({ sessionKey: { type: String, required: true } });
 const emptyFilters = () => ({ keyword: '', status: '', dep_id: '', visit_date: '' });
 const initialState = () => ({
@@ -432,6 +434,7 @@ function openCreate() {
 
 async function openDialog(mode, item) {
   if (busy.value) return;
+  if (mode === 'delete' && directListDelete.value) return saveDialog(mode, item);
   closeDialog();
   state.dialogMode = 'detail';
   state.detailLoading = true;
@@ -492,11 +495,9 @@ function formError(mode, form) {
   return '';
 }
 
-async function saveDialog() {
-  if (busy.value || state.detailLoading || !['assign', 'schedule', 'record', 'cancel', 'delete'].includes(state.dialogMode)) return;
-  const mode = state.dialogMode;
-  const item = state.detail?.item;
-  if (item ? !canAct(mode, item, state.detail.permissions) : mode !== 'assign' || !state.options.can_assign) return;
+async function saveDialog(mode = state.dialogMode, item = state.detail?.item) {
+  if (busy.value || state.detailLoading || !['assign', 'schedule', 'record', 'cancel', 'delete'].includes(mode)) return;
+  if (item ? !canAct(mode, item, item === state.detail?.item ? state.detail.permissions : item) : mode !== 'assign' || !state.options.can_assign) return;
   state.dialogError = formError(mode, state.form);
   if (state.dialogError) return;
   const version = sessionVersion;
@@ -533,7 +534,10 @@ async function saveDialog() {
     state.error = false;
     await loadList(state.pagination.page);
   } catch (error) {
-    if (version === sessionVersion && currentDialog === dialogVersion) state.dialogError = error.status === 409 && mode !== 'delete' ? `${error.message} 请调整走访人员或时间后重试。` : error.message;
+    if (version === sessionVersion && currentDialog === dialogVersion) {
+      if (state.dialogMode) state.dialogError = error.status === 409 && mode !== 'delete' ? `${error.message} 请调整走访人员或时间后重试。` : error.message;
+      else { state.error = true; state.message = error.message; }
+    }
   } finally {
     if (version === sessionVersion && currentDialog === dialogVersion) state.saving = false;
   }

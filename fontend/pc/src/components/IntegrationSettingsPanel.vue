@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
+import { RefreshCw, Save } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { request } from '../api/client';
 
@@ -112,46 +113,46 @@ onMounted(load);
     <h3>平台集成</h3>
     <p>超级管理员维护，设置对共用此主库的所有学校生效。</p>
     <p v-if="!ready && busy" role="status">正在读取平台设置</p>
-    <template v-if="ready">
-      <details v-for="group in groups" :key="group.name">
-        <summary>{{ group.name }}</summary>
-        <form @submit.prevent="save(group)">
-          <fieldset :disabled="Boolean(busy)">
-            <template v-for="field in group.fields" :key="field.key">
-              <label>
+    <el-collapse v-if="ready">
+      <el-collapse-item v-for="group in groups" :key="group.name" :name="group.name" :title="group.name">
+        <el-form class="integration-form" label-position="top" :disabled="Boolean(busy)" @submit.prevent="save(group)">
+          <template v-for="field in group.fields" :key="field.key">
+            <el-form-item :for="field.key">
+              <template #label>
                 <FormFieldLabel :required="field.required === true" :help="field.help || '最多 2048 字节，不能含空格或控制字符。留空保留当前凭据。'">{{ field.label }}</FormFieldLabel>
-                <textarea v-if="field.type === 'list'" v-model="form[field.key]" rows="3" autocapitalize="off" spellcheck="false" />
-                <el-select v-else-if="field.type === 'domains'" :model-value="selectedDomains" multiple filterable clearable
-                  placeholder="选择学校域名" :disabled="Boolean(busy)" @change="selectDomains">
-                  <el-option v-for="domain in domainOptions" :key="domain.host" :label="domain.label" :value="domain.host" :disabled="Boolean(domain.reason)" />
-                </el-select>
-                <input v-else v-model="form[field.key]" :type="field.type || 'text'" :required="field.required"
-                  :disabled="field.type === 'password' && form['clear_' + field.key]" :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
-                  :maxlength="field.type === 'password' ? 2048 : field.key === 'desktop_repository' ? 160 : 500"
-                  :placeholder="field.type === 'password' ? (form[field.key + '_configured'] ? '已配置' : '尚未配置') : ''">
-              </label>
-              <label v-if="field.type === 'password' && form[field.key + '_configured']" class="clear-credential">
-                <input v-model="form['clear_' + field.key]" type="checkbox">
-                <FormFieldLabel :required="false">清除现有凭据</FormFieldLabel>
-              </label>
-              <template v-if="field.type === 'domains'">
-                <label v-for="host in selectedDomains" :key="host">
-                  <FormFieldLabel required help="可填写自定义 HTTPS 端口，签发地址须与所选学校域名一致。">{{ host }} 签发地址</FormFieldLabel>
-                  <input v-model.trim="issuers[host]" type="url" required :readonly="!domains[host]?.available" autocomplete="off">
-                  <button v-if="!domains[host]?.available" class="secondary-button" type="button" @click="selectDomains(selectedDomains.filter(value => value !== host))">移除失效域名</button>
-                </label>
               </template>
+              <el-input v-if="field.type === 'list'" :id="field.key" v-model="form[field.key]" type="textarea" :rows="3" autocapitalize="off" :spellcheck="false" />
+              <el-select v-else-if="field.type === 'domains'" :id="field.key" :model-value="selectedDomains" multiple filterable clearable
+                placeholder="选择学校域名" @change="selectDomains">
+                <el-option v-for="domain in domainOptions" :key="domain.host" :label="domain.label" :value="domain.host" :disabled="Boolean(domain.reason)" />
+              </el-select>
+              <el-input v-else :id="field.key" v-model="form[field.key]" :type="field.type || 'text'" :required="field.required"
+                :disabled="field.type === 'password' && form['clear_' + field.key]" :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
+                :maxlength="field.type === 'password' ? 2048 : field.key === 'desktop_repository' ? 160 : 500"
+                :placeholder="field.type === 'password' ? (form[field.key + '_configured'] ? '已配置' : '尚未配置') : ''" />
+            </el-form-item>
+            <el-checkbox v-if="field.type === 'password' && form[field.key + '_configured']" v-model="form['clear_' + field.key]">清除现有凭据</el-checkbox>
+            <template v-if="field.type === 'domains'">
+              <el-form-item v-for="host in selectedDomains" :key="host" :for="'issuer-' + host">
+                <template #label>
+                  <FormFieldLabel required help="可填写自定义 HTTPS 端口，签发地址须与所选学校域名一致。">{{ host }} 签发地址</FormFieldLabel>
+                </template>
+                <el-input :id="'issuer-' + host" v-model.trim="issuers[host]" type="url" required :readonly="!domains[host]?.available" autocomplete="off" />
+                <el-button v-if="!domains[host]?.available" type="danger" plain @click="selectDomains(selectedDomains.filter(value => value !== host))">移除失效域名</el-button>
+              </el-form-item>
             </template>
-            <button class="primary-button" type="submit">{{ busy === group.name ? '正在保存' : '保存' + group.name + '设置' }}</button>
-          </fieldset>
-          <p v-if="failure && progress === group.name" role="alert">{{ failure }}</p>
-          <p v-if="saved && progress === group.name" role="status">{{ saved }}</p>
-        </form>
-      </details>
-    </template>
+          </template>
+          <div class="integration-actions">
+            <el-button type="primary" native-type="submit" :icon="Save" :loading="busy === group.name">保存{{ group.name }}设置</el-button>
+          </div>
+          <el-alert v-if="failure && progress === group.name" :title="failure" type="error" :closable="false" />
+          <el-alert v-if="saved && progress === group.name" :title="saved" type="success" :closable="false" />
+        </el-form>
+      </el-collapse-item>
+    </el-collapse>
     <div v-else-if="failure">
-      <p role="alert">{{ failure }}</p>
-      <button type="button" class="secondary-button" @click="load">重新读取</button>
+      <el-alert :title="failure" type="error" :closable="false" />
+      <el-button class="integration-retry" :icon="RefreshCw" @click="load">重新读取</el-button>
     </div>
   </section>
 </template>
@@ -160,14 +161,16 @@ onMounted(load);
 .integration-settings { padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 h3 { margin: 0; font-size: 15px; }
 p { color: var(--muted); font-size: 13px; line-height: 1.6; }
-details { border-top: 1px solid var(--line); }
-summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
-fieldset { min-width: 0; max-width: 620px; border: 0; padding: 2px 0 16px; margin: 0; display: grid; gap: 16px; }
-label { display: grid; gap: 6px; min-width: 0; }
-.clear-credential { display: flex; align-items: center; gap: 8px; }
-input:not([type=checkbox]), textarea { width: 100%; box-sizing: border-box; padding: 9px 12px; color: inherit; font: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
-textarea { resize: vertical; }
-button { justify-self: start; }
-[role=alert] { color: var(--danger); }
-[role=status] { color: var(--primary-ink); }
+.integration-settings :deep(.el-collapse) {
+  --el-collapse-border-color: var(--line);
+  --el-collapse-header-bg-color: var(--surface);
+  --el-collapse-header-text-color: var(--text);
+  --el-collapse-content-bg-color: var(--surface);
+  --el-collapse-content-text-color: var(--text);
+}
+.integration-form { max-width: 640px; }
+.integration-form :deep(.el-form-item__label) { height: auto; line-height: 1.5; white-space: normal; }
+.integration-form :deep(.el-form-item__content) { gap: 8px; }
+.integration-actions { display: flex; margin-top: 8px; }
+.integration-form :deep(.el-alert), .integration-retry { margin-top: 12px; }
 </style>

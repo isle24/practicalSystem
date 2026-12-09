@@ -21,7 +21,7 @@
           <template v-if="view === 'available'">
             <p>指导教师 {{ row.guide_names || '待分配' }} · {{ row.capacity > 0 ? '剩余 ' + (row.capacity - row.occupied) + ' / ' + row.capacity + ' 个名额' : '名额不限' }}</p>
             <p v-if="row.start_at || row.end_at">{{ row.start_at || '待定' }} 至 {{ row.end_at || '待定' }}<span v-if="row.location"> · {{ row.location }}</span></p>
-            <details v-if="row.content"><summary>实践内容</summary><p class="content">{{ row.content }}</p></details>
+            <details v-if="row.content"><summary>实践内容</summary><SocialProjectContent :text="row.content" :html="row.content_html" /></details>
           </template>
           <template v-else>
             <p>{{ role === 'student' ? '' : row.student_name + '（' + row.student_num + '） · ' }}{{ row.status === 'wait' && !row.has_guides ? '待分配指导教师后审核' : statusText[row.status] }}<span v-if="row.teacher_name"> · {{ row.teacher_name }}</span></p>
@@ -47,6 +47,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import RowActionMenu from './RowActionMenu.vue';
 import BusinessCardList from './BusinessCardList.vue';
 import BusinessRecordCheck from './BusinessRecordCheck.vue';
+import SocialProjectContent from './SocialProjectContent.vue';
 
 const props = defineProps({ view: String, role: String, canEnroll: Boolean, project: Object, request: Function });
 const emit = defineEmits(['records', 'clear-project']);
@@ -106,6 +107,5 @@ async function submit(row, key) {
 .project-enrollment article header strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .project-enrollment p{font-size:14px;line-height:1.5;margin:5px 0}
 .project-enrollment details,.project-enrollment footer,.project-enrollment form{margin-top:8px}
-.project-enrollment .content{white-space:pre-wrap}
 .project-enrollment form label{display:grid;gap:4px;width:100%}
 </style>

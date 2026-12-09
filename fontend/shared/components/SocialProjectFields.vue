@@ -66,11 +66,13 @@
           <label class="project-field"><span>学生人数</span><output class="project-readonly">1 人，仅申请学生本人</output></label>
         </template>
         <SocialProjectChoices v-model="form.teacher_ids" label="指导教师及工号" search-hint="按教师姓名或工号查找" :mobile="nativeTimeSelects" help="可按姓名或工号选择多名教师，也可由管理员稍后配置。" :choices="teachers" :disabled="!plan" />
-        <label class="project-field project-content">
+        <div class="project-field project-content">
           <FormFieldLabel required>实践内容</FormFieldLabel>
-          <textarea v-model="form.content" required rows="3" maxlength="100000" placeholder="填写实践内容" :aria-describedby="id + '-content-help'"></textarea>
+          <RichTextEditor :model-value="form.content_html ?? form.content ?? ''" :plain-text="form.content_html == null"
+            label="实践内容" placeholder="填写实践内容" :described-by="id + '-content-help'" required expandable
+            @update:model-value="form.content_html = $event" />
           <small :id="id + '-content-help'">最多 100000 字</small>
-        </label>
+        </div>
       </div>
     </section>
   </div>
@@ -82,6 +84,7 @@ import FormFieldLabel from './FormFieldLabel.vue';
 import SocialProjectChoices from './SocialProjectChoices.vue';
 import SocialOrganizerSelect from './SocialOrganizerSelect.vue';
 import PracticeDateTimeField from './PracticeDateTimeField.vue';
+import RichTextEditor from './RichTextEditor.vue';
 import { socialPracticeProjectDateFields } from '../socialPracticePlanDates';
 import { socialPracticeTeacherName } from '../socialPracticeTeacherName';
 
@@ -187,7 +190,7 @@ watch(personal, value => { if (value) props.form.capacity = 1; }, { immediate: t
 .project-plan-status button { min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--project-accent); font: inherit; font-weight: 600; cursor: pointer; }
 .project-plan-status button:disabled { opacity: .55; cursor: default; }
 .project-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; align-items: start; }
-.project-title { grid-column: 1 / -1; }
+.project-title, .project-content { grid-column: 1 / -1; }
 .project-field { display: grid; align-content: start; min-width: 0; gap: 4px; font-size: 14px; line-height: 20px; }
 .project-field small { text-align: start; overflow-wrap: anywhere; }
 .project-field > :is(input, select, textarea), .project-readonly {
@@ -217,7 +220,7 @@ watch(personal, value => { if (value) props.form.capacity = 1; }, { immediate: t
 .is-mobile .project-basic-section { padding: 0; border: 0; background: transparent; }
 .is-mobile .project-basic-section h3 { margin: 4px 0 8px; }
 .is-mobile .project-fields-grid > * { padding: 12px; border: 1px solid var(--project-line); border-radius: var(--app-radius); background: var(--project-surface); }
-.is-mobile .project-field > :is(input, textarea, select), .is-mobile :deep(.plan-date-controls :is(input, select)) { font-size: 16px; }
+.is-mobile .project-field > :is(input, textarea, select), .is-mobile :deep(.plan-date-controls :is(.plan-native-date, input, select)) { font-size: 16px; }
 .is-mobile .project-fields-grid > :focus-within { border-color: color-mix(in srgb, var(--project-accent) 48%, var(--project-line)); }
 @container (max-width: 620px) {
   .project-fields-grid, .project-plan-row { grid-template-columns: minmax(0, 1fr); }

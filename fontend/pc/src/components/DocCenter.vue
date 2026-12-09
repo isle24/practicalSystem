@@ -213,6 +213,7 @@
 </template>
 
 <script setup>
+import { useBusinessRecords } from '../../../shared/businessRecords';
 import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
@@ -232,6 +233,7 @@ import {
 import OperationDialog from './OperationDialog.vue';
 import { tableSequence } from '../utils/table';
 
+const { enabled: directListDelete } = useBusinessRecords('doc.article');
 const props = defineProps({
   canManage: {
     type: Boolean,
@@ -483,7 +485,7 @@ function insertArticleTemplate() {
 
 async function deleteArticle(row) {
   if (!props.canManage || saving.value) return;
-  if (!window.confirm(`确认删除文档「${row.title}」？`)) {
+  if (!directListDelete.value && !window.confirm(`确认删除文档「${row.title}」？`)) {
     return;
   }
   saving.value = true;

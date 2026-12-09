@@ -7,8 +7,9 @@ import { cliError, cliMutation, cliTime, cliTimestamp, useCliScope } from '../..
 
 const props = defineProps({ sessionKey: { type: String, required: true }, admin: Boolean });
 const begin = useCliScope(() => props.sessionKey);
+const pageSize = 10;
 const items = ref([]);
-const pagination = ref({ page: 1, page_size: 20, total: 0 });
+const pagination = ref({ page: 1, page_size: pageSize, total: 0 });
 const loading = ref(false);
 const revoking = ref('');
 const error = ref('');
@@ -34,11 +35,11 @@ async function load(page = 1) {
   loading.value = true;
   error.value = '';
   try {
-    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ page, page_size: 20 })}`;
+    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ page, page_size: pageSize })}`;
     const data = await request(path, scope.options);
     if (!scope.current() || version !== listVersion) return;
     items.value = Array.isArray(data.items) ? data.items : [];
-    pagination.value = data.pagination || { page: 1, page_size: 20, total: items.value.length };
+    pagination.value = data.pagination || { page: 1, page_size: pageSize, total: items.value.length };
   } catch (reason) {
     if (scope.current() && version === listVersion) error.value = cliError(reason);
   } finally {
@@ -76,6 +77,7 @@ async function revoke(row) {
 watch(() => props.sessionKey, key => {
   listVersion++;
   items.value = [];
+  pagination.value = { page: 1, page_size: pageSize, total: 0 };
   loading.value = false;
   revoking.value = '';
   error.value = '';
@@ -85,8 +87,14 @@ watch(() => props.sessionKey, key => {
 </script>
 
 <template>
-  <section class="cli-sessions" aria-label="CLI 会话管理">
-    <header><div><h3>{{ admin ? '本校 CLI 会话' : '我的 CLI 会话' }}</h3><p>{{ admin ? '仅展示当前学校的会话。撤销后立即停止该会话的后续请求。' : '撤销不再使用或无法辨认的 CLI 设备。' }}</p></div><el-button :icon="RefreshCw" :loading="loading" :disabled="Boolean(revoking) || !sessionKey" @click="load(pagination.page)">刷新会话</el-button></header>
+  <section class="cli-sessions" :class="{ 'cli-sessions-personal': !admin }" :tabindex="admin ? undefined : 0" aria-label="CLI 会话管理">
+    <div class="cli-session-heading">
+      <div>
+        <h3 v-if="admin">本校 CLI 会话</h3>
+        <p>{{ admin ? '仅展示当前学校的会话。撤销后立即停止该会话的后续请求。' : '撤销不再使用或无法辨认的 CLI 设备。' }}</p>
+      </div>
+      <el-button :icon="RefreshCw" :loading="loading" :disabled="Boolean(revoking) || !sessionKey" @click="load(pagination.page)">刷新会话</el-button>
+    </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="message" :title="message" type="success" :closable="false" show-icon />
     <el-table :data="items" v-loading="loading" stripe empty-text="暂无 CLI 会话" width-storage-key="cli:sessions">
@@ -98,14 +106,19 @@ watch(() => props.sessionKey, key => {
       <el-table-column label="到期时间" min-width="180"><template #default="{ row }">{{ cliTime(row.expires_at) }}</template></el-table-column>
       <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="danger" :disabled="!active(row) || Boolean(revoking) || !sessionKey" :loading="revoking === row.session_id" @click="revoke(row)">撤销</el-button></template></el-table-column>
     </el-table>
-    <el-pagination v-if="pagination.total > pagination.page_size" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" layout="total, prev, pager, next" :disabled="loading || Boolean(revoking)" @current-change="load" />
+    <ListPagination :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total"
+      layout="total, prev, pager, next" :pager-count="5" background :disabled="loading || Boolean(revoking) || !sessionKey" @update:current-page="load" />
   </section>
 </template>
 
 <style scoped>
 .cli-sessions { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.cli-sessions-personal { padding: 14px 18px; overflow: auto; overscroll-behavior: contain; }
+.cli-sessions-personal > * { flex-shrink: 0; }
+.cli-session-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h3 { margin: 0; font-size: 16px; }
-p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+h3 + p { margin-top: 6px; }
 .cli-cell-secondary { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+:global(.operation-dialog.cli-session-dialog) { width: min(1120px, calc(100vw - 48px)); }
 </style>

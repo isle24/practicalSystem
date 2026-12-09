@@ -3,14 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RefreshCw } from '@lucide/vue';
 import { request } from '../../api/client';
 import { cliError, cliMutation, cliTime, cliTimestamp, useCliScope } from '../../utils/cli';
-import CliSessionList from './CliSessionList.vue';
 
 const props = defineProps({
-  mode: { type: String, required: true }, userCode: { type: String, default: '' },
+  userCode: { type: String, default: '' },
   sessionKey: { type: String, required: true }, accountName: { type: String, default: '' },
 });
 const emit = defineEmits(['close', 'logout']);
-const begin = useCliScope(() => props.sessionKey ? `${props.sessionKey}:${props.userCode}:${props.mode}` : '');
+const begin = useCliScope(() => props.sessionKey ? `${props.sessionKey}:${props.userCode}` : '');
 const context = ref(null);
 const loading = ref(false);
 const action = ref('');
@@ -38,7 +37,7 @@ const notice = computed(() => {
 });
 
 async function load() {
-  if (action.value || props.mode !== 'authorize') return;
+  if (action.value) return;
   checked.value = false;
   context.value = null;
   error.value = '';
@@ -84,14 +83,14 @@ async function decide(decision) {
   }
 }
 
-watch(() => [props.sessionKey, props.userCode, props.mode], () => {
+watch(() => [props.sessionKey, props.userCode], () => {
   version++;
   context.value = null;
   error.value = '';
   loading.value = false;
   action.value = '';
   checked.value = false;
-  if (props.sessionKey && props.mode === 'authorize') load();
+  if (props.sessionKey) load();
 }, { immediate: true });
 watch(expired, value => { if (value) checked.value = false; });
 onMounted(() => { timer = setInterval(() => { now.value = Date.now(); }, 1000); });
@@ -100,9 +99,8 @@ onBeforeUnmount(() => { version++; clearInterval(timer); });
 
 <template>
   <main class="cli-entry-shell">
-    <section class="cli-entry-card" :class="{ 'cli-entry-wide': mode === 'sessions' }">
-      <header><div><h1>{{ mode === 'authorize' ? '确认 CLI 设备授权' : '我的 CLI 会话' }}</h1><p>当前登录：{{ accountName || '当前账号' }}</p></div><el-button :disabled="Boolean(action)" @click="emit('logout')">更换账号</el-button></header>
-      <template v-if="mode === 'authorize'">
+    <section class="cli-entry-card">
+      <header><div><h1>确认 CLI 设备授权</h1><p>当前登录：{{ accountName || '当前账号' }}</p></div><el-button :disabled="Boolean(action)" @click="emit('logout')">更换账号</el-button></header>
         <p>请核对 CLI 中显示的授权码与设备信息。确认后，该设备可按学校配置和当前账号权限调用下列功能。</p>
         <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
         <el-alert v-if="notice" :title="notice.text" :type="notice.type" :closable="false" show-icon />
@@ -116,17 +114,14 @@ onBeforeUnmount(() => { version++; clearInterval(timer); });
           <p v-else-if="loading">正在读取设备授权信息...</p>
         </div>
         <footer class="cli-entry-actions"><el-button :icon="RefreshCw" :loading="loading" :disabled="Boolean(action) || !sessionKey" @click="load">重新读取</el-button><el-button v-if="pending" type="danger" plain :loading="action === 'deny'" :disabled="loading || Boolean(action) || !sessionKey" @click="decide('deny')">拒绝授权</el-button><el-button v-if="pending" type="primary" :loading="action === 'approve'" :disabled="!canAuthorize || !checked" @click="decide('approve')">确认授权</el-button></footer>
-      </template>
-      <CliSessionList v-else :key="sessionKey" :session-key="sessionKey" />
-      <div class="cli-entry-bottom"><el-button :disabled="Boolean(action)" @click="emit('close')">返回系统</el-button><span v-if="mode === 'authorize'">授权成功后可在个人设置中撤销 CLI 会话。</span></div>
+      <div class="cli-entry-bottom"><el-button :disabled="Boolean(action)" @click="emit('close')">返回系统</el-button><span>授权成功后可在个人设置中撤销 CLI 会话。</span></div>
     </section>
   </main>
 </template>
 
 <style scoped>
-.cli-entry-shell { min-height: 100vh; background: var(--surface-2); display: flex; justify-content: center; align-items: flex-start; padding: 40px 20px; box-sizing: border-box; overflow: auto; }
+.cli-entry-shell { height: calc(100dvh - var(--desktop-top-inset, 0px)); background: var(--surface-2); display: flex; justify-content: center; align-items: flex-start; padding: 40px 20px; box-sizing: border-box; overflow: auto; }
 .cli-entry-card { width: min(100%, 660px); background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; }
-.cli-entry-wide { width: min(100%, 1180px); }
 header, .cli-entry-actions, .cli-entry-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: 22px; margin: 0; } h2 { font-size: 15px; margin: 0 0 12px; }
 p { color: var(--muted); font-size: 13px; line-height: 1.8; margin: 0; } header p { margin-top: 8px; }

@@ -123,7 +123,7 @@ async function save() {
 }
 
 async function remove(item) {
-  if (!window.confirm(`确认删除插件“${item.name}”？`)) return;
+  if (!props.canManage) return;
   try { await request('/plugin/delete', { method: 'POST', body: JSON.stringify({ id: item.id }) }); await load(); }
   catch (reason) { ElMessage.error(reason.message || '插件删除失败'); }
 }

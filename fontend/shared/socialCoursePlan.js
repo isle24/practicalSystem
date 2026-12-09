@@ -12,10 +12,11 @@ export const courseNumberFields = {
   total_hours: '总学时', practice_hours: '实习学时',
 };
 
-export function newSocialCoursePlan(options = {}) {
+export function newSocialCoursePlan(options = {}, fromEducation = true) {
   return {
-    title: '', code: '', education_course_key: '', organizer_dep_id: options.default_dep_id || null,
+    title: '', code: '', education_course_key: null, organizer_dep_id: options.default_dep_id || null,
     course_fields: {
+      ...(fromEducation ? { education_source: null } : {}),
       academic_year: '', course_category: '', semester: '', all_professions: options.course_all_professions_allowed === false ? false : null,
       grade_ids: [], profession_ids: [], teacher_ids: [],
       total_credit: '', practice_credit: '', total_hours: '', practice_hours: '',
@@ -26,7 +27,7 @@ export function newSocialCoursePlan(options = {}) {
 
 export function socialCoursePlanError(form) {
   const course = form.course_fields;
-  if (!form.id || 'education_source' in course) {
+  if ('education_source' in course) {
     if (!form.education_course_key || !form.code || !form.title) return '请从教务数据中选择课程代码和课程名称';
     if (!form.organizer_dep_id) return '请选择开课院系';
     if ([...(course.course_category || '')].length > 80) return '课程类别最多 80 字';

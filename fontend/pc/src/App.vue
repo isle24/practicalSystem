@@ -113,7 +113,7 @@
   </main>
 
   <CliOperationEntry v-else-if="cliEntryMode === 'operation' && !wechatBlocked" :key="cliSessionKey" :operation-id="cliOperationId" :session-key="cliSessionKey" :account-name="operatorName" @close="closeCliEntry" @logout="submitLogout" />
-  <CliAccessEntry v-else-if="cliEntryMode && !wechatBlocked" :key="cliSessionKey" :mode="cliEntryMode" :user-code="cliUserCode" :session-key="cliSessionKey" :account-name="operatorName" @close="closeCliEntry" @logout="submitLogout" />
+  <CliAccessEntry v-else-if="cliEntryMode === 'authorize' && !wechatBlocked" :key="cliSessionKey" :user-code="cliUserCode" :session-key="cliSessionKey" :account-name="operatorName" @close="closeCliEntry" @logout="submitLogout" />
 
   <main v-else-if="!wechatBlocked" class="desktop-shell" :class="{ 'desktop-shell-campus-os': isCampusOs, 'desktop-shell-custom-wallpaper': customDesktopWallpaper, 'desktop-shell-mac': desktopStyleMode === 'mac', 'desktop-shell-maximized': !isDesktopShell && hasMaximizedWindow, 'desktop-shell-native': isDesktopShell, 'desktop-shell-dock-auto-hide': dockShouldAutoHide }" :style="desktopStyle" @click.left="closeDesktopContextMenu" @contextmenu.prevent="openDesktopContextMenu">
     <header v-if="isCampusOs && !isDesktopShell" class="os-menubar">
@@ -245,6 +245,15 @@
 
             </template>
             <template #appearance>
+              <section v-if="textScaleSupported" class="profile-panel-card">
+                <header>
+                  <strong>默认界面字号</strong>
+                  <small>本机保存，选择后立即应用，重新打开学校工作台时恢复。</small>
+                </header>
+                <el-radio-group :model-value="textScale" aria-label="界面字号" :disabled="textScaleChanging" @update:model-value="setTextScale">
+                  <el-radio-button v-for="scale in textScaleOptions" :key="scale" :value="scale">{{ Math.round(scale * 100) }}%</el-radio-button>
+                </el-radio-group>
+              </section>
               <ThemeSettings :theme="localTheme" />
               <DesktopBarSettings :preferences="desktopBarPreferences.state" :native="isDesktopShell" @change="desktopBarPreferences.setPreference" />
               <section v-if="['classic', 'campus_os'].includes(localTheme.look.effective.value)" class="profile-panel-card">
@@ -4475,6 +4484,11 @@
       @change="handleSyllabusGuideFile"
     >
   </main>
+    <OperationDialog :visible="cliEntryMode === 'sessions' && Boolean(cliSessionKey) && !startupState.loading && !pendingSsoResume"
+      title="我的 CLI 会话" dialog-class="cli-session-dialog" @close="closeCliEntry">
+      <CliSessionList :key="cliSessionKey" :session-key="cliSessionKey" />
+      <template #footer><el-button @click="closeCliEntry">返回桌面</el-button></template>
+    </OperationDialog>
     <AccountImportDialog :visible="accountImportState.visible" :mode="accountImportState.mode" :session-key="accountImportSessionKey" @close="accountImportState.visible = false" @completed="refreshImportedAccounts" />
     <ProfessionImportDialog :visible="professionImportVisible" @close="professionImportVisible = false" @completed="handleProfessionImportCompleted" />
     <WechatBindingGate :show="wechatShow" :state="wechatBinding.state" :status="wechatStatus" :account-name="operatorName" :role-name="roleText" :in-wechat="wechatBinding.inWechat" :binding-url="wechatBindingUrl" :dismissible="!wechatBlocked" @start="wechatBinding.start" @bind="wechatBinding.bind" @recheck="wechatBinding.recheck" @copy="wechatBinding.copyLink" @close="wechatBinding.close" @logout="submitLogout" />
@@ -4495,7 +4509,7 @@
 import '../../shared/loginIcons.css';
 import BusinessCardList from '../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../shared/components/BusinessRecordCheck.vue';
-import { BUSINESS_RECORD_SESSION, internshipResource, practiceResource } from '../../shared/businessRecords';
+import { BUSINESS_RECORD_SESSION, internshipResource, isSchoolWideAdminRole, practiceResource } from '../../shared/businessRecords';
 import { useWechatBinding } from '../../shared/useWechatBinding';
 import { filterAcademicClasses, filterAcademicProfessions } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
@@ -4505,6 +4519,7 @@ import ClientDownloadButton from './components/ClientDownloadButton.vue';
 import SchoolSettingsPanel from './components/SchoolSettingsPanel.vue';
 import CliPolicyPanel from './components/cli/CliPolicyPanel.vue';
 import CliAccessEntry from './components/cli/CliAccessEntry.vue';
+import CliSessionList from './components/cli/CliSessionList.vue';
 import CliOperationEntry from './components/cli/CliOperationEntry.vue';
 import SsoClientPanel from './components/SsoClientPanel.vue';
 import WorkflowSettingsPanel from './components/WorkflowSettingsPanel.vue';
@@ -6129,7 +6144,7 @@ const moduleSearchKeywords = {
   iamConfig: '统一身份认证 IAM OAuth 学校 登录 应用 回调',
   dataManage: '数据 管理 清理 测试数据 初始化',
   config: '设置 配置 菜单 权限 角色 企业微信 操作说明 学校',
-  profile: '个人设置 头像 壁纸 背景 消息接收 密码 资料',
+  profile: '个人设置 头像 壁纸 背景 消息接收 密码 资料 界面字号 字体',
   message: '消息 通知 待办 审核结果 站内信',
 };
 const launcherModuleIds = modules.filter(module => !module.collectionParent && !module.launcherHidden).map(module => module.id);
@@ -6159,7 +6174,7 @@ const configSidebarDefinitions = [
 
 const isDesktopClient = Boolean(window.__PRACTICAL_DESKTOP__);
 const isDesktopShell = Boolean(window.__PRACTICAL_DESKTOP__?.windowControls && (window.__PRACTICAL_DESKTOP__.windowLabel || 'school') === 'school');
-const { state: nativeWindowState, control: controlNativeWindow } = useNativeWindowState(isDesktopShell);
+const { state: nativeWindowState, control: controlNativeWindow, textScaleSupported, textScale, textScaleOptions, textScaleChanging, setTextScale } = useNativeWindowState(isDesktopShell);
 const nativeProfileMenuOpen = ref(false);
 const webProfileMenuOpen = ref(false);
 const nativeDockHovered = ref(false);
@@ -6609,7 +6624,7 @@ function canShowSchoolConfigModule(module) {
 }
 
 function isSchoolConfigRole() {
-  return ['super_admin', 'school_admin'].includes(currentRoleType.value);
+  return isSchoolWideAdminRole(currentRoleType.value);
 }
 
 function canAccessConfigSidebarItem(item) {
@@ -8026,7 +8041,7 @@ async function submitMessageTemplate() {
 }
 
 async function removeMessageTemplate(row) {
-  if (!row?.id || row.is_system || !window.confirm(`确认删除模板「${row.name || row.code}」？`)) {
+  if (!row?.id || row.is_system || (!isSchoolConfigRole() && !window.confirm(`确认删除模板「${row.name || row.code}」？`))) {
     return;
   }
   messageState.templateLoading = true;
@@ -8834,7 +8849,7 @@ async function deleteGuideAdminItem(row) {
   if (workspaceFrozen.value || guideAdminState.loading || !row?.id || !hasPermission('guide:delete')) {
     return;
   }
-  if (!window.confirm(`确认删除「${guideModuleName(row.module_key)}」的操作说明？`)) {
+  if (!isSchoolConfigRole() && !window.confirm(`确认删除「${guideModuleName(row.module_key)}」的操作说明？`)) {
     return;
   }
 
@@ -10941,7 +10956,7 @@ async function saveArchiveConfig(type) {
 
 async function deleteArchiveConfig(type, row) {
   const state = archiveStateByType(type);
-  if (!window.confirm(`确认删除当前${archiveDefinition(type).name}？`)) {
+  if (!isSchoolConfigRole() && !window.confirm(`确认删除当前${archiveDefinition(type).name}？`)) {
     return;
   }
 
@@ -15225,20 +15240,25 @@ async function deleteInternshipPlan(row) {
   internshipState.loading = true;
   internshipState.message = '';
   try {
-    const impact = await fetchInternshipPlanDeleteImpact(row.id);
-    if (!current()) return;
-    const count = Number(impact.arrangement_count || 0);
-    const titles = (impact.arrangements || []).slice(0, 8).map(item => item.title || `任务 ${item.id}`).join('、');
-    const message = count
-      ? `计划「${impact.course_name || row.course_name}」关联 ${count} 个实习任务：${titles}${count > 8 ? '等' : ''}。是否一并删除？历史材料、附件和审核记录仍保留。`
-      : `确认删除计划「${impact.course_name || row.course_name}」？数据将保留用于历史追溯。`;
-    try {
-      await ElMessageBox.confirm(message, '删除实习计划', {
-        confirmButtonText: count ? '一并删除' : '删除计划', cancelButtonText: '取消', type: 'warning',
-      });
-    } catch { return; }
-    if (!current()) return;
-    await removeInternshipPlan({ id: row.id, include_arrangements: count > 0, revision: impact.revision });
+    let count = 0;
+    if (isSchoolConfigRole()) {
+      await removeInternshipPlan({ id: row.id });
+    } else {
+      const impact = await fetchInternshipPlanDeleteImpact(row.id);
+      if (!current()) return;
+      count = Number(impact.arrangement_count || 0);
+      const titles = (impact.arrangements || []).slice(0, 8).map(item => item.title || `任务 ${item.id}`).join('、');
+      const message = count
+        ? `计划「${impact.course_name || row.course_name}」关联 ${count} 个实习任务：${titles}${count > 8 ? '等' : ''}。是否一并删除？历史材料、附件和审核记录仍保留。`
+        : `确认删除计划「${impact.course_name || row.course_name}」？数据将保留用于历史追溯。`;
+      try {
+        await ElMessageBox.confirm(message, '删除实习计划', {
+          confirmButtonText: count ? '一并删除' : '删除计划', cancelButtonText: '取消', type: 'warning',
+        });
+      } catch { return; }
+      if (!current()) return;
+      await removeInternshipPlan({ id: row.id, include_arrangements: count > 0, revision: impact.revision });
+    }
     if (!current()) return;
     invalidateInternshipFoundation();
     await loadInternshipPanel('plans', internshipState.lists.plans.pagination.page || 1);
@@ -15511,12 +15531,14 @@ async function removeSingleBase(row, panel = 'baseFlows') {
   const current = () => generation === baseOperationGeneration && session === internshipFoundationSessionKey();
   const id = Number(row.id);
   if (!id) return;
-  try {
-    await ElMessageBox.confirm(`确认删除基地“${row.name || id}”？基地及关联申报将从列表隐藏，历史数据保留。`, '删除基地', {
-      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
-    });
-  } catch {
-    return;
+  if (!isSchoolConfigRole()) {
+    try {
+      await ElMessageBox.confirm(`确认删除基地“${row.name || id}”？基地及关联申报将从列表隐藏，历史数据保留。`, '删除基地', {
+        type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
+      });
+    } catch {
+      return;
+    }
   }
   if (!current()) return;
   internshipState.loading = true;

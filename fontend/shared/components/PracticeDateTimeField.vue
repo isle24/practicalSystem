@@ -1,16 +1,22 @@
 <script setup>
 import { computed, ref, watchEffect } from 'vue';
+import { CalendarDays } from '@lucide/vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 
 const props = defineProps({ field: { type: Object, required: true }, native: Boolean, chineseDate: Boolean, rangeLabel: String });
 const model = defineModel({ type: String, default: '' });
 const dateInput = ref(null);
 const date = computed(() => model.value.slice(0, 10));
+const dateLabel = computed(() => date.value.replace(/^(\d+)-(\d+)-(\d+)$/, '$1年$2月$3日'));
 const hour = computed(() => model.value.slice(11, 13));
 const minute = computed(() => model.value.slice(14, 16));
 const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
 const hours = minutes.slice(0, 24);
 watchEffect(() => dateInput.value?.setCustomValidity(props.field.error || ''));
+
+function openCalendar(event) {
+  event.currentTarget.showPicker?.();
+}
 
 function isDateDisabled(day) {
   const { min, max } = props.field;
@@ -71,7 +77,12 @@ function changeTime(day, selectedHour, selectedMinute) {
         @update:model-value="changeDate"
         @keydown.delete.prevent="changeDate('')"
       />
-      <input v-else ref="dateInput" type="date" :name="field.key" :aria-label="`${field.label}日期`" :aria-invalid="Boolean(field.error)" :required="Boolean(field.defaultTime)" :value="date" :min="field.min.slice(0, 10)" :max="field.max.slice(0, 10)" @input="changeDate($event.target.value)">
+      <span v-else class="plan-native-date" :class="{ 'is-empty': !date }">
+        <span aria-hidden="true">{{ dateLabel || '选择日期' }}</span>
+        <CalendarDays :size="16" aria-hidden="true" />
+        <input ref="dateInput" type="date" :name="field.key" :aria-label="`${field.label}日期`" :aria-invalid="Boolean(field.error)" :required="Boolean(field.defaultTime)" :value="date" :min="field.min.slice(0, 10)" :max="field.max.slice(0, 10)"
+          @click="openCalendar" @keydown.enter.prevent="openCalendar" @keydown.space.prevent="openCalendar" @input="changeDate($event.target.value)">
+      </span>
       <select v-if="native" :aria-label="`${field.label}小时`" :value="hour" :disabled="!date" @change="changeTime(date, $event.target.value, minute)">
         <option value="">时</option>
         <option v-for="value in hours" :key="value" :disabled="outsideWindow(value)" :value="value">{{ value }}</option>
@@ -98,23 +109,29 @@ function changeTime(day, selectedHour, selectedMinute) {
 .plan-date-controls { display: grid; grid-template-columns: minmax(0, 1fr) 62px auto 62px; align-items: center; gap: 4px; }
 .plan-date-controls--chinese { grid-template-columns: minmax(0, 1fr) 56px auto 56px; }
 .plan-date-controls :deep(.plan-date-picker) { --el-date-editor-width: 100%; --el-input-height: var(--control-height, 36px); min-width: 0; }
-.plan-date-controls--chinese :deep(.el-input__wrapper), .plan-date-controls--chinese :deep(.el-select__wrapper) { padding-inline: 7px; }
-.plan-date-controls input, .plan-date-controls select { min-width: 0; width: 100%; height: var(--control-height, 36px); box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line, var(--app-line)); border-radius: var(--control-radius, 6px); background: var(--surface, var(--app-surface)); color: inherit; font: inherit; }
+.plan-date-controls--chinese :deep(.el-input__wrapper), .plan-date-controls :deep(.el-select__wrapper) { padding-inline: 7px; }
+.plan-native-date, .plan-date-controls select { min-width: 0; width: 100%; height: var(--control-height, 36px); box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line, var(--app-line)); border-radius: var(--control-radius, 6px); background: var(--surface, var(--app-surface)); color: inherit; font: inherit; }
+.plan-native-date { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; white-space: nowrap; }
+.plan-native-date.is-empty, .plan-native-date svg { color: var(--project-muted); }
+.plan-native-date svg { flex: none; }
+.plan-native-date input { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; margin: 0; opacity: 0; cursor: pointer; }
+.plan-native-date input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; margin: 0; cursor: pointer; }
+.plan-native-date:focus-within { outline: 2px solid var(--project-accent); outline-offset: 1px; }
 @container (max-width: 290px) {
   .plan-date-controls--chinese { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .plan-date-controls--chinese :deep(.plan-date-picker) { grid-column: 1 / -1; }
 }
 @container (max-width: 260px) {
   .plan-date-controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .plan-date-controls input[type="date"] { grid-column: 1 / -1; }
+  .plan-native-date { grid-column: 1 / -1; }
 }
 .plan-date-controls--range { grid-template-columns: auto minmax(0, 1fr) 54px auto 54px; }
-.plan-date-controls--range input[type="date"] { grid-column: auto; }
+.plan-date-controls--range .plan-native-date { grid-column: auto; }
 .plan-date-range-label { padding-right: 2px; color: var(--project-muted); font-size: 12px; }
 .plan-date-range-error { display: block; margin-top: 4px; color: var(--danger, var(--app-danger)); font-size: 12px; line-height: 1.5; }
-@container (max-width: 260px) {
+@container (max-width: 300px) {
   .plan-date-controls--range { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); }
-  .plan-date-controls--range input[type="date"] { grid-column: 2 / -1; }
-  .plan-date-controls--range input + * { grid-column: 2; }
+  .plan-date-controls--range .plan-native-date { grid-column: 2 / -1; }
+  .plan-date-controls--range .plan-native-date + * { grid-column: 2; }
 }
 </style>

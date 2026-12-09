@@ -93,6 +93,7 @@ pub fn build(
                     credentialVault:(action,payload={{}})=>bridge('credential-vault',{{action,...payload}}),
                     agent:(action,payload={{}})=>bridge('agent',{{...payload,action}}),
                     windowControls:(action)=>bridge('window',{{action}}),
+                    ...(context.windowLabel === 'school' ? {{ setTextScale:scale=>bridge('window',{{action:'text-scale',scale}}) }} : {{}}),
                     lock:(action,payload={{}},signal)=>bridge('lock',{{...payload,action}},signal),
                     ...(context.windowLabel === 'school' ? {{ diagnostics:(input)=>bridge('diagnostics',input) }} : {{}}),
                     previewCache:(action='status',max_gb)=>bridge('preview-cache',{{action,max_gb}}),
@@ -573,6 +574,18 @@ pub fn notify_state(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("school") {
         let _ = window.eval("window.dispatchEvent(new Event('practical-native-window-state'))");
     }
+}
+
+pub fn set_text_scale(app: &AppHandle, scale: f64) -> Result<serde_json::Value, String> {
+    if ![1.0, 1.15, 1.3, 1.5].contains(&scale) {
+        return Err("界面字号超出可用范围".into());
+    }
+    let window = app.get_webview_window("school").ok_or("学校窗口已关闭")?;
+    window.set_zoom(scale).map_err(|_| "无法调整界面字号")?;
+    if let Ok(mut zoom) = app.state::<crate::AppState>().zoom.lock() {
+        *zoom = scale;
+    }
+    Ok(serde_json::json!({"scale": scale}))
 }
 
 #[cfg(test)]

@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onMounted, reactive, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Check, Images, ImagePlus, RefreshCw } from '@lucide/vue';
 import { backendUrl, request } from '../api/client';
 
 const props = defineProps({ selection: { type: Object, default: () => ({}) }, schoolDefaultUrl: { type: String, default: '' }, revision: { type: Number, required: true } });
 const emit = defineEmits(['applied']);
+const fileInput = ref(null);
 const state = reactive({ scope: 'mine', items: [], total: 0, page: 1, size: 12, loading: false, busy: false, error: '', importing: false, importItems: [], importPage: 1, importTotal: 0 });
 const activeId = computed(() => Number(props.selection?.wallpaper_id ?? 0));
 const activeMode = computed(() => props.selection?.wallpaper_mode ?? 'school');
@@ -105,9 +106,10 @@ onMounted(load);
         <button type="button" role="tab" :aria-selected="state.scope === 'shared'" :class="{ active: state.scope === 'shared' }" @click="state.scope = 'shared'">壁纸库</button>
       </div>
       <div class="wallpaper-library-actions">
-        <button v-if="state.scope === 'mine'" type="button" class="wallpaper-library-upload" :disabled="state.busy" @click="openImport"><Images :size="16" />历史图片</button>
-        <label class="wallpaper-library-upload" :class="{ disabled: state.busy }"><ImagePlus :size="16" />上传壁纸<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" :disabled="state.busy" @change="upload"></label>
-        <button type="button" class="wallpaper-library-icon" title="刷新壁纸" :disabled="state.loading" @click="load"><RefreshCw :size="17" /></button>
+        <el-button v-if="state.scope === 'mine'" :icon="Images" :disabled="state.busy" @click="openImport">历史图片</el-button>
+        <el-button type="primary" :icon="ImagePlus" :disabled="state.busy" @click="fileInput.click()">上传壁纸</el-button>
+        <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden :disabled="state.busy" @change="upload">
+        <el-button :icon="RefreshCw" title="刷新壁纸" aria-label="刷新壁纸" :disabled="state.loading" @click="load" />
       </div>
     </header>
     <p class="wallpaper-library-hint">推荐 1920 × 1080 px 或更高的 16:9 横图，最大 8 MB。</p>
@@ -141,11 +143,8 @@ onMounted(load);
 .wallpaper-library-tabs { display: inline-flex; border-bottom: 1px solid var(--line); }
 .wallpaper-library-tabs button { border: 0; background: none; padding: 9px 16px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
 .wallpaper-library-tabs button.active { color: var(--primary-ink, var(--primary)); border-color: var(--primary); font-weight: 600; }
-.wallpaper-library-actions { justify-content: flex-end; }
-.wallpaper-library-upload { position: relative; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; cursor: pointer; color: var(--primary-ink, var(--primary)); white-space: nowrap; }
-.wallpaper-library-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.wallpaper-library-upload.disabled { opacity: .5; }
-.wallpaper-library-icon { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.wallpaper-library-actions { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.wallpaper-library-actions :deep(.el-button + .el-button) { margin-left: 0; }
 .wallpaper-library-hint, .wallpaper-library-empty { color: var(--muted); font-size: 12px; margin: 0; }
 .wallpaper-library-error { color: var(--danger); font-size: 12px; margin: 0; }
 .wallpaper-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }

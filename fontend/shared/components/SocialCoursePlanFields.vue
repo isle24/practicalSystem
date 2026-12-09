@@ -4,13 +4,20 @@ import FormFieldLabel from './FormFieldLabel.vue';
 import EducationCoursePicker from './EducationCoursePicker.vue';
 import SocialProjectChoices from './SocialProjectChoices.vue';
 import { socialPracticeTeacherName } from '../socialPracticeTeacherName';
-import { courseNumberFields, courseTextFields } from '../socialCoursePlan';
+import { courseNumberFields, courseTextFields, newSocialCoursePlan } from '../socialCoursePlan';
 
 const props = defineProps({ form: { type: Object, required: true }, options: { type: Object, required: true }, readonly: Boolean, mobile: Boolean, fetchCourses: Function });
 const headingId = useId();
 const course = computed(() => props.form.course_fields);
-const catalogForm = computed(() => !props.form.id || 'education_source' in course.value);
+const catalogForm = computed(() => 'education_source' in course.value);
 const source = computed(() => course.value.education_source);
+let alternateDraft;
+watch(() => props.form, () => { alternateDraft = null; });
+function changeMethod(fromEducation) {
+  const { title, code, education_course_key, organizer_dep_id, course_fields } = props.form;
+  Object.assign(props.form, alternateDraft || newSocialCoursePlan(props.options, fromEducation));
+  alternateDraft = { title, code, education_course_key, organizer_dep_id, course_fields };
+}
 function selectSource(row) {
   props.form.education_course_key = row?.key || '';
   props.form.code = row?.code || '';
@@ -98,6 +105,13 @@ const detail = computed(() => {
   <section v-else class="course-plan-fields" :class="{ 'is-mobile': mobile }" :aria-labelledby="headingId">
     <h3 :id="headingId">{{ catalogForm ? '计划课程' : '课程信息' }}</h3>
     <div class="course-plan-grid">
+      <label v-if="!form.id" class="course-field wide">
+        <FormFieldLabel required>录入方式</FormFieldLabel>
+        <select :value="catalogForm ? 'education' : 'manual'" @change="changeMethod($event.target.value === 'education')">
+          <option value="education">从教务课程选择</option>
+          <option value="manual">手工填写</option>
+        </select>
+      </label>
       <template v-if="catalogForm">
         <EducationCoursePicker :model-value="form.education_course_key" :selected="source" :fetch-courses="fetchCourses" :disabled="form.education_course_locked" required @select="selectSource" />
         <label class="course-field">

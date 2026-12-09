@@ -48,6 +48,7 @@
 </template>
 
 <script setup>
+import { useBusinessRecords } from '../businessRecords';
 import BusinessCardList from './BusinessCardList.vue';
 import BusinessRecordCheck from './BusinessRecordCheck.vue';
 import FormFieldLabel from './FormFieldLabel.vue';
@@ -57,6 +58,7 @@ import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { Plus, Search, ArrowRight, ChevronLeft, ChevronRight, Save, Trash2, RotateCcw, RefreshCw, X, Heading2, ListChecks, NotebookPen } from '@lucide/vue';
 
+const { enabled: directListDelete } = useBusinessRecords('note.item');
 const props = defineProps({ pageHeading: String, request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
 const items = ref([]), keyword = ref(''), trash = ref(false), loading = ref(false), busy = ref(false), error = ref('');
 const current = ref(null), baseline = ref(''), mobileDetail = ref(false), mode = ref('edit'), editor = ref(null), notebook = ref(null);
@@ -157,7 +159,7 @@ async function save() {
 async function change(action) {
   if (busy.value || !current.value?.id) return;
   const prompts = { delete: '将这篇笔记移入回收站？未保存的更改不会提交。', restore: '恢复这篇笔记？', purge: '永久删除这篇笔记？此操作无法恢复。' };
-  if (!window.confirm(prompts[action])) return;
+  if ((action !== 'delete' || !directListDelete.value) && !window.confirm(prompts[action])) return;
   busy.value = true; error.value = '';
   try {
     await props.request(`/note/${action}`, { method: 'POST', body: JSON.stringify({ id: current.value.id, revision: current.value.revision }) });

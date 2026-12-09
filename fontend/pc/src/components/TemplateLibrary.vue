@@ -415,6 +415,7 @@
 </template>
 
 <script setup>
+import { useBusinessRecords } from '../../../shared/businessRecords';
 import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
@@ -438,6 +439,7 @@ import {
 import TextTabs from './TextTabs.vue';
 import OperationDialog from './OperationDialog.vue';
 
+const { enabled: directListDelete } = useBusinessRecords('template.item');
 const props = defineProps({
   canConfigureSmsTemplates: Boolean,
   canManage: {
@@ -875,7 +877,7 @@ async function saveMessageTemplateDialog() {
 }
 
 async function deleteTemplate(row) {
-  if (!window.confirm(`确认删除模板「${row.name}」？`)) {
+  if (!directListDelete.value && !window.confirm(`确认删除模板「${row.name}」？`)) {
     return;
   }
   saving.value = true;

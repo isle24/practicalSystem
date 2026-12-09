@@ -7,7 +7,7 @@
     <el-alert v-if="state.message" :title="state.message" type="error" :closable="false" />
     <DataListPanel :columns="columns" :filters="filters" :filter-values="state.filters" :extra-filter-keys="['actual_date']" :rows="state.rows" delete-resource="baseVisit.record" :pagination="state.pagination" :loading="state.loading" :storage-key="`practical:pc:columns:${sessionKey}:baseVisitRecords`" @filter-change="setFilter" @search="loadList(1)" @reset="resetFilters" @page-change="loadList">
       <template #filters><label class="date-filter"><span>实际走访日期</span><input v-model="state.filters.actual_date" type="date" @change="loadList(1)"></label></template>
-      <template #actions="{ row }"><el-button :disabled="busy" @click="openRecord(row.id)">查看详情</el-button><el-button v-if="row.can_edit" :disabled="busy" @click="openRecord(row.id, 'edit')">修改记录</el-button><el-button v-if="row.can_delete" type="danger" :disabled="busy" @click="openRecord(row.id, 'delete')">删除记录</el-button></template>
+      <template #actions="{ row }"><el-button :disabled="busy" @click="openRecord(row.id)">查看详情</el-button><el-button v-if="row.can_edit" :disabled="busy" @click="openRecord(row.id, 'edit')">修改记录</el-button><el-button v-if="row.can_delete" type="danger" :disabled="busy" @click="deleteRecord(row)">删除记录</el-button></template>
     </DataListPanel>
     <OperationDialog :visible="Boolean(state.mode)" :title="dialogTitle" :busy="busy" dialog-class="visit-record-dialog" @close="closeDialog">
       <div class="record-body" v-loading="state.detailLoading">
@@ -27,15 +27,13 @@
           <label v-for="field in textFields" :key="field.key" class="wide"><FormFieldLabel :required="field.key === 'content'">{{ field.label }}</FormFieldLabel><el-input v-model="state.form[field.key]" type="textarea" :rows="field.key === 'content' ? 6 : 3" :maxlength="field.max" /></label>
           <div class="record-files wide"><header><FormFieldLabel :required="false">附件（{{ state.form.attachments.length }}/20）</FormFieldLabel><el-button :icon="Upload" :loading="state.uploading" :disabled="busy || state.form.attachments.length >= 20" @click="attachmentInput?.click()">上传附件</el-button><input ref="attachmentInput" type="file" hidden multiple :disabled="busy" @change="uploadAttachments"></header><small v-if="!state.form.attachments.length">暂无附件</small><article v-for="file in state.form.attachments" :key="file.file_id || file.id"><span>{{ fileName(file) }}</span><FilePreviewButton :file="file" /><el-button :disabled="busy" link type="danger" @click="removeAttachment(file)">移除</el-button></article></div>
         </form>
-        <el-alert v-else-if="!state.detailLoading && state.mode === 'delete'" title="确认删除此走访记录？" description="删除后不再显示此记录。关联的已完成安排会恢复到未完成状态，附件原文件保留。" type="warning" :closable="false" show-icon />
       </div>
       <template #footer>
         <el-button :disabled="busy" @click="closeDialog">关闭</el-button>
         <el-button v-if="state.mode === 'edit'" type="primary" :loading="state.saving" :disabled="busy || state.detailLoading || state.linkLoading" @click="saveRecord">保存记录</el-button>
-        <el-button v-else-if="state.mode === 'delete'" type="danger" :loading="state.saving" :disabled="busy || state.detailLoading" @click="deleteRecord">确认删除</el-button>
         <template v-else-if="state.mode === 'detail' && !state.detailLoading">
           <el-button v-if="state.item.can_edit" type="primary" :disabled="busy" @click="openRecord(state.item.id, 'edit')">修改记录</el-button>
-          <el-button v-if="state.item.can_delete" type="danger" :disabled="busy" @click="openRecord(state.item.id, 'delete')">删除记录</el-button>
+          <el-button v-if="state.item.can_delete" type="danger" :disabled="busy" @click="deleteRecord(state.item)">删除记录</el-button>
         </template>
       </template>
     </OperationDialog>
@@ -61,7 +59,7 @@ const initialState = () => ({ rows: [], filters: { keyword: '', actual_date: '' 
 const state = reactive(initialState());
 const attachmentInput = ref(null);
 const busy = computed(() => state.saving || state.uploading);
-const dialogTitle = computed(() => ({ detail: '走访记录详情', delete: '删除走访记录', edit: state.form.id ? '修改走访记录' : '新增走访记录' }[state.mode] || '走访记录'));
+const dialogTitle = computed(() => ({ detail: '走访记录详情', edit: state.form.id ? '修改走访记录' : '新增走访记录' }[state.mode] || '走访记录'));
 const requests = new Map();
 const timers = new Map();
 let session = 0;
@@ -145,8 +143,6 @@ async function openRecord(id, mode = 'detail') {
     if (!current('detail', ticket)) return;
     state.item = data.item;
     if (mode === 'edit' && !data.item.can_edit) { state.dialogError = '无修改记录权限'; return; }
-    if (mode === 'delete' && !data.item.can_delete) { state.dialogError = '无删除记录权限'; return; }
-    if (mode === 'delete') state.mode = 'delete';
     if (mode === 'edit') {
       state.form = { ...data.item, participants: data.item.participants_auto_generated ? '' : data.item.participants || '', actual_at: data.item.actual_at.replace(' ', 'T'), participant_ids: [...data.item.participant_ids], attachments: [...data.item.attachments] };
       state.bases = [{ id: data.item.base_id, name: data.item.base_name }];
@@ -157,10 +153,10 @@ async function openRecord(id, mode = 'detail') {
   } catch (error) { if (current('detail', ticket)) state.dialogError = error.message; }
   finally { if (current('detail', ticket)) { state.detailLoading = false; requests.delete('detail'); } }
 }
-async function deleteRecord() {
-  if (busy.value || state.detailLoading || state.mode !== 'delete' || !state.item.can_delete) return;
+async function deleteRecord(item) {
+  if (busy.value || state.detailLoading || !item.can_delete) return;
   const version = session; const opened = dialog;
-  const { id, revision, visit_revision } = state.item;
+  const { id, revision, visit_revision } = item;
   state.saving = true; state.dialogError = '';
   try {
     await deleteBaseVisitRecord({ id, revision, visit_revision });
@@ -168,7 +164,7 @@ async function deleteRecord() {
     await loadList(state.pagination.page);
     if (version !== session || opened !== dialog) return;
     state.saving = false; closeDialog();
-  } catch (error) { if (version === session && opened === dialog) state.dialogError = error.message; }
+  } catch (error) { if (version === session && opened === dialog) { if (state.mode) state.dialogError = error.message; else state.message = error.message; } }
   finally { if (version === session && opened === dialog) state.saving = false; }
 }
 async function selectPlan(id) {

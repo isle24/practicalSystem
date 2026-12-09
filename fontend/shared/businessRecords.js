@@ -19,9 +19,13 @@ const practice = {
 export function internshipResource(panel) { return internship[panel] ? 'internship.' + internship[panel] : ''; }
 export function practiceResource(module, panel) { return ['lab','training','practice'].includes(module) && practice[panel] ? module + '.' + practice[panel] : ''; }
 
+export function isSchoolWideAdminRole(role) {
+  return role === 'super_admin' || role === 'school_admin';
+}
+
 export function useBusinessRecords(resource) {
   const session = inject(BUSINESS_RECORD_SESSION, null);
-  const enabled = computed(() => Boolean(unref(resource)) && ['super_admin', 'school_admin'].includes(unref(session?.role)));
+  const enabled = computed(() => Boolean(unref(resource)) && isSchoolWideAdminRole(unref(session?.role)));
   return { session, enabled };
 }
 
@@ -29,7 +33,8 @@ export function businessRecordId(resource, row) {
   if (!row) return 0;
   if (resource === 'favorite.item' && row.can_edit === false) return 0;
   if (resource === 'internship.archiveMaterial') return Number(row.material?.id) || 0;
-  if (resource === 'export.task' && ['pending', 'processing'].includes(row.status)) return 0;
+  if (resource === 'file.item' && (row.status === 'deleted' || row.category === 'personal_signature')) return 0;
+  if (resource === 'message.template' && row.is_system) return 0;
   const field = {
     'message.inbox': 'target_id', 'archive.department': 'dep_id', 'archive.grade': 'grade_id', 'archive.graduation_cohort': 'cohort_id',
     'archive.profession': 'profession_id', 'archive.class': 'class_id', 'archive.company': 'company_id',

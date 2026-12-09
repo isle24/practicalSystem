@@ -2899,7 +2899,7 @@ onBeforeUnmount(() => {
 .file-preview-toggle small { font-variant-numeric: tabular-nums; }
 @media (max-width: 1099px) { .file-preview-toggle span { display: none; } }
 .agent-panel-content { display: contents; }
-.chat-panel .agent-panel-content { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; }
+.chat-panel .agent-panel-content { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 .awaiting-command { min-height: 0; }
 .awaiting-command .agent-panel-content {
   display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: auto;

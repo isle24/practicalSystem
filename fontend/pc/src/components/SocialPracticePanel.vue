@@ -359,7 +359,10 @@
           <el-button v-else @click="openTimeline({ ...state.detail, resource: 'implementation' })">查看办理记录和审核意见</el-button>
         </template>
         <SocialPracticeArchiveEvidence :archive="state.detail" :request="request" @refresh="openDetail({ id: state.detail.id, resource: 'archive' })" :snapshot="state.detail.snapshot_json" :record-id="state.detail.id" :version="state.detail.version" :busy="state.saving" @export="queueExport" />
-        <section v-if="state.dialog.row?.resource !== 'implementation' && (state.detail.description || state.detail.content)" class="social-detail-block">
+        <section v-if="state.dialog.row?.resource === 'project' && state.detail.content" class="social-detail-block">
+          <strong>实践内容</strong><SocialProjectContent :text="state.detail.content" :html="state.detail.content_html" />
+        </section>
+        <section v-else-if="!['implementation', 'project'].includes(state.dialog.row?.resource) && (state.detail.description || state.detail.content)" class="social-detail-block">
           <strong>内容</strong><p>{{ state.detail.description || state.detail.content }}</p>
         </section>
         <section v-if="state.dialog.row?.resource !== 'implementation' && state.detail.attachments?.length" class="social-detail-block">
@@ -546,6 +549,7 @@ import { newSocialCoursePlan, socialCoursePlanError } from '../../../shared/soci
 import { implementationProjectOptions, pairedTeacherSummary, projectImplementationProgress, useSocialPracticeNavigation } from '../../../shared/socialPracticeProjects';
 import { socialPracticeTeacherName } from '../../../shared/socialPracticeTeacherName';
 import SocialProjectFields from '../../../shared/components/SocialProjectFields.vue';
+import SocialProjectContent from '../../../shared/components/SocialProjectContent.vue';
 import SocialPracticeInsuranceChoice from '../../../shared/components/SocialPracticeInsuranceChoice.vue';
 import SocialPracticeInsuranceRoster from '../../../shared/components/SocialPracticeInsuranceRoster.vue';
 import SocialProjectEnrollment from '../../../shared/components/SocialProjectEnrollment.vue';
@@ -630,7 +634,7 @@ const props = defineProps({
 });
 
 const panelDefinitions = {
-  plans: { resource: 'plan', title: '计划管理', description: '按课程模板录入计划，核对开课院系、授课对象和审批状态。', hint: '选择教务课程新建计划，核对授课范围并提交审核，通过后发布。', columns: planColumns() },
+  plans: { resource: 'plan', title: '计划管理', description: '选择教务课程或手工填写计划，核对开课院系、授课对象和审批状态。', hint: '新增时可选择教务课程或手工填写，核对授课范围后提交审核，通过后发布。', columns: planColumns() },
   centralized: { resource: 'project', title: '集中项目', description: '填写项目资料，查看实施审批进度。', columns: projectColumns() },
   implementations: { resource: 'implementation', title: '实施申请', description: '填写实施与经费资料，查看审批进度和集中项目报名记录。', columns: implementationColumns() },
   participants: { resource: 'participant', title: '报名情况', description: '按所属计划、项目、学生和指导教师查看实际配对。', columns: participantColumns() },
@@ -1250,6 +1254,7 @@ async function saveForm(submit, startImplementation = false) {
       if (!await validateProjectPlan() || !current() || !projectPlanReady.value) return;
       if (!formElement.value.reportValidity()) return;
       if (!form.title.trim()) { ElMessage.warning('请填写项目名称'); return; }
+      if (!(form.content_html ?? form.content ?? '').trim()) { ElMessage.warning('请填写实践内容'); return; }
     }
     if (!formTargetReady.value || (submit && !canSubmitForm.value)) return;
     if (resource === 'implementation' && !formElement.value.reportValidity()) return;
@@ -2009,6 +2014,7 @@ function normalizeFormPayload(form) {
   delete payload.project_title; delete payload.show_legacy_requirements;
   delete payload.plan_change_blockers;
   if (payload.resource === 'project') {
+    if (payload.content_html != null) payload.content_format = 'html';
     delete payload.owner_student_id;
     delete payload.owner_student_name;
     delete payload.owner_student_num;
@@ -2023,7 +2029,7 @@ function normalizeFormPayload(form) {
 function emptyForm(resource) {
   const common = { resource, id: null };
   if (resource === 'plan') return { ...common, title: '', code: '', grade_id: null, organizer_dep_id: null, credit: 0, source_type: 'manual', participation_mode: 'mandatory', teacher_match_mode: 'mixed', teacher_confirm_hours: 48, max_reselect_count: 2, default_team_submit_mode: 'individual', register_start_at: '', register_end_at: '', practice_start_at: '', practice_end_at: '', result_deadline_at: '', score_deadline_at: '', description: '', scopes: [{ scope_type: 'school', dep_id: null, profession_id: null, class_id: null }], requirements: defaultRequirements(), score_rules: defaultScoreRules() };
-  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', insurance_enabled: 0, owner_student_id: null, owner_student_name: '', owner_student_num: '', teachers: [], organizer_dep_ids: [], enrollment_grade_ids: [], enrollment_profession_ids: [], teacher_ids: [], organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', objective: '', location: '', start_at: '', end_at: '', capacity: null };
+  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', insurance_enabled: 0, owner_student_id: null, owner_student_name: '', owner_student_num: '', teachers: [], organizer_dep_ids: [], enrollment_grade_ids: [], enrollment_profession_ids: [], teacher_ids: [], organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', content_html: null, objective: '', location: '', start_at: '', end_at: '', capacity: null };
   if (resource === 'implementation') return { ...common, project_id: null, title: '', content: '', budget_amount: 0, material_requirement: '', venue_requirement: '', application_form: {}, attachments: [], project_title: '', practice_mode: '', can_submit_implementation: false };
   if (resource === 'declaration') return { ...common, plan_id: null, declaration_type: 'individual', team_submit_mode: 'individual', title: '', content: '', objective: '', expected_duration: '', expected_result: '', location: '', selected_teacher_id: null, assigned_teacher_id: null, assigned_teacher_name: '', member_student_ids: [] };
   if (resource === 'material') return { ...common, plan_id: null, project_id: null, declaration_id: null, student_id: state.options.students[0]?.student_id || null, material_type: 'practice_report', submit_scope: 'student', title: '', content: '', file_ids: [], attachments: [] };
@@ -2070,7 +2076,7 @@ function archiveColumns() { return [{ prop: 'student_name', label: '学生', wid
 function detailFields(resource) {
   const common = [{ key: 'title', label: '名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '实践项目' }, { key: 'grade_name', label: '年级', format: practiceGradeName }, { key: 'student_name', label: '学生' }, { key: 'teacher_name', label: '指导教师' }, { key: 'location', label: '地点' }, { key: 'status', label: '状态', format: recordStatusText }, { key: 'created_at', label: '创建时间' }, { key: 'updated_at', label: '更新时间' }];
   if (resource === 'implementation') return [{ key: 'title', label: '申请名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '所属项目' }, { key: 'applicant_name', label: '申请人' }, ...[['venue_requirement', '原场地要求'], ['material_requirement', '原材料要求']].filter(([key]) => state.detail[key]).map(([key, label]) => ({ key, label })), { key: 'status', label: '办理状态', format: recordStatusText }, { key: 'submitted_at', label: '提交时间' }];
-  if (resource === 'project') return [...common, { key: 'implementation_status', label: '实施进度', format: projectImplementationProgress }, ...[['owner_student_name', '项目学生'], ['organizer_dep_names', '组织单位'], ['activity_type', '实践类型'], ['capacity', '学生人数'], ['guide_names', '指导教师'], ['guide_nums', '指导教师工号'], ['enrollment_grade_names', '面向年级'], ['enrollment_profession_names', '面向专业'], ['start_at', '实践开始时间'], ['end_at', '实践结束时间'], ['content', '实践内容']].map(([key, label]) => ({ key, label }))];
+  if (resource === 'project') return [...common, { key: 'implementation_status', label: '实施进度', format: projectImplementationProgress }, ...[['owner_student_name', '项目学生'], ['organizer_dep_names', '组织单位'], ['activity_type', '实践类型'], ['capacity', '学生人数'], ['guide_names', '指导教师'], ['guide_nums', '指导教师工号'], ['enrollment_grade_names', '面向年级'], ['enrollment_profession_names', '面向专业'], ['start_at', '实践开始时间'], ['end_at', '实践结束时间']].map(([key, label]) => ({ key, label }))];
   if (resource === 'score') return [
     { key: 'student_name', label: '学生' }, { key: 'project_title', label: '实践项目' },
     { key: 'final_score', label: '总评', format: row => row.historical_grade ?? row.final_score },
