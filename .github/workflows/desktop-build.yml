@@ -7,15 +7,16 @@ on:
         description: Publish a GitHub Release after all platforms succeed
         type: boolean
         default: false
-  push:
-    tags: ['v*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-refs/tags/v0.3.83
   cancel-in-progress: false
+
+env:
+  DESKTOP_SOURCE_SHA: 90c8999f7d9933c4525456f4d48beaaef10925ff
 
 jobs:
   configuration:
@@ -34,28 +35,14 @@ jobs:
 
   build:
     needs: configuration
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS universal
-            os: macos-15-intel
-            target: universal-apple-darwin
-            args: --target universal-apple-darwin --bundles app,dmg
-            artifact: macos
-          - name: Windows x64
-            os: windows-latest
-            args: --bundles nsis
-            artifact: windows
-          - name: Linux x64
-            os: ubuntu-22.04
-            args: --bundles deb,appimage
-            artifact: linux
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    name: macOS universal
+    runs-on: macos-15-intel
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DESKTOP_SOURCE_SHA }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.3'
@@ -65,16 +52,10 @@ jobs:
             fontend/pc/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - name: Install both Mac architectures
-        if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: fontend/desktop/src-tauri -> target
-      - name: Install Linux desktop libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libdbus-1-dev patchelf xdg-utils
       - name: Install PC dependencies
         run: npm ci --prefix fontend/pc
       - name: Install desktop dependencies
@@ -87,9 +68,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: fontend/desktop
-          args: ${{ matrix.args }}
+          args: --target universal-apple-darwin --bundles app,dmg
       - name: Bundle signed Apple Silicon and Intel Mac updates
-        if: matrix.artifact == 'macos'
         working-directory: fontend/desktop
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -104,33 +84,51 @@ jobs:
             done
           done
       - name: Collect installer artifacts
-        run: node fontend/desktop/scripts/release-artifacts.mjs collect ${{ matrix.artifact }}
+        run: node fontend/desktop/scripts/release-artifacts.mjs collect macos
       - uses: actions/upload-artifact@v4
         with:
-          name: installers-${{ matrix.artifact }}
+          name: installers-macos
           path: desktop-artifacts/*
           if-no-files-found: error
           retention-days: 14
 
   publish:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    if: inputs.publish
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DESKTOP_SOURCE_SHA }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.3'
       - uses: actions/download-artifact@v4
         with:
-          pattern: installers-*
+          name: installers-macos
           path: desktop-artifacts
-          merge-multiple: true
-      - name: Validate packages and generate release manifest
-        run: node fontend/desktop/scripts/release-artifacts.mjs manifest
-      - name: Publish all platforms together
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-windows
+          path: desktop-artifacts
+          run-id: 48446119481
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-linux
+          path: desktop-artifacts
+          run-id: 48446119481
+          github-token: ${{ github.token }}
+      - name: Validate and publish the three platforms
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node fontend/desktop/scripts/release-artifacts.mjs publish
+        run: |
+          export GITHUB_REF=refs/tags/v0.3.83
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          node fontend/desktop/scripts/release-artifacts.mjs manifest
+          node fontend/desktop/scripts/release-artifacts.mjs publish
