@@ -24,6 +24,8 @@
   "http_connection": "本机无法建立 HTTP 模型连接，请核对地址、端口和网络权限；HTTP 连接不涉及 TLS 证书。",
   "https_connection": "本机无法建立 HTTPS 模型连接，请核对协议、端口和网络权限。",
   "connection": "本机模型连接中断，请检查网络及模型服务状态。",
+  "stream_interrupted": "模型回复生成中断，已保留收到的内容。",
+  "stream_unsupported": "模型接口暂不支持流式回复。",
   "response_json": "模型服务未返回有效 JSON，请检查聊天接口及网关响应。",
   "response_protocol": "模型服务响应不符合 Chat Completions 格式。",
   "response_size": "模型服务响应超过本机大小限制。",

@@ -199,6 +199,25 @@ pub async fn client_agent_post(
     .await
 }
 
+pub async fn client_agent_stream(
+    connection: &Connection,
+    input: &Value,
+) -> Result<reqwest::Response, String> {
+    let response = protected_post_response(
+        connection,
+        "api/client-agent/model-stream",
+        input,
+        "api/client-agent/bootstrap",
+        true,
+    )
+    .await?;
+    if !response.status().is_success() {
+        decode(response, 64 * 1024).await?;
+        return Err("学校模型代理无法开始流式回复".into());
+    }
+    Ok(response)
+}
+
 pub(crate) const CLI_OPERATION_LIMIT: usize = 8 * 1024 * 1024;
 
 pub async fn cli_operation_post(
@@ -229,6 +248,17 @@ async fn protected_post(
     security_path: &str,
     response_limit: usize,
 ) -> Result<Value, String> {
+    let response = protected_post_response(connection, path, input, security_path, false).await?;
+    decode(response, response_limit).await
+}
+
+async fn protected_post_response(
+    connection: &Connection,
+    path: &str,
+    input: &Value,
+    security_path: &str,
+    stream: bool,
+) -> Result<reqwest::Response, String> {
     let security = read(connection, security_path).await?;
     let csrf = security["csrf_token"]
         .as_str()
@@ -240,7 +270,7 @@ async fn protected_post(
     if target.origin() != connection.origin.origin() || connection.origin.scheme() != "https" {
         return Err("授权请求需要同源 HTTPS 学校连接".into());
     }
-    let response = connection
+    let request = connection
         .client
         .post(target)
         .header(
@@ -249,12 +279,25 @@ async fn protected_post(
         )
         .header("x-csrf-token", csrf)
         .header("x-request-token", uuid::Uuid::new_v4().to_string())
-        .timeout(std::time::Duration::from_secs(45))
-        .json(input)
+        .timeout(std::time::Duration::from_secs(
+            if stream || path == "api/client-agent/transcribe" {
+                55
+            } else {
+                45
+            },
+        ))
+        .json(input);
+    let request = if stream {
+        request
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+    } else {
+        request
+    };
+    request
         .send()
         .await
-        .map_err(|_| "学校授权接口连接失败")?;
-    decode(response, response_limit).await
+        .map_err(|_| "学校授权接口连接失败".into())
 }
 
 async fn decode(response: reqwest::Response, limit: usize) -> Result<Value, String> {

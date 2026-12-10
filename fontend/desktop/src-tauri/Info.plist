@@ -4,5 +4,7 @@
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>连接你配置的局域网模型和 MCP 工具服务，请求由本机直接发送。</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>在桌面 Agent 中录制你主动输入的语音，以转写成可编辑的文字。</string>
 </dict>
 </plist>

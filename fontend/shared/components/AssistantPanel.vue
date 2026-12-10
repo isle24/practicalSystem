@@ -7,7 +7,7 @@ import DOMPurify from 'dompurify';
 const props = defineProps({ pageHeading: String, request: { type: Function, required: true } });
 const threadPageSize = 20;
 const state = reactive({ enabled: false, personalEnabled: false, name: '问答助手', can_manage: false, mode: 'school', threads: [], total: 0, page: 1, turns: [], threadId: 0, loading: false, sending: false, error: '', question: '', older: false });
-const emptySettings = () => ({ name: '问答助手', enabled: false, endpoint: '', model: '', api_key: '', has_key: false, clear_key: false });
+const emptySettings = () => ({ name: '问答助手', enabled: false, endpoint: '', model: '', api_key: '', has_key: false, clear_key: false, transcription_model: '', reasoning_profile: '' });
 const settings = reactive(emptySettings());
 const configurations = reactive({ school: {}, personal: {} });
 const configMode = ref('personal');
@@ -144,6 +144,12 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
       <label v-if="configMode === 'school'">名称<input v-model="settings.name" :disabled="saving" maxlength="60" /></label>
       <label>接口完整地址<input v-model="settings.endpoint" :disabled="saving" type="url" maxlength="500" placeholder="https://服务域名/v1/chat/completions" autocapitalize="off" spellcheck="false" /></label>
       <label>模型<input v-model="settings.model" :disabled="saving" maxlength="120" autocomplete="off" placeholder="请输入模型名称" /></label>
+      <label v-if="configMode === 'school'">桌面 Agent 思考参数协议（选填）
+        <select v-model="settings.reasoning_profile" :disabled="saving">
+          <option value="">自动</option><option value="openai">OpenAI Chat Completions</option><option value="deepseek">DeepSeek 思考模式</option>
+        </select>
+      </label>
+      <label v-if="configMode === 'school'">桌面 Agent 转写模型（选填）<input v-model="settings.transcription_model" :disabled="saving" maxlength="120" autocomplete="off" placeholder="填写同一接口支持的转写模型" /></label>
       <label>API Key<input v-model="settings.api_key" :disabled="saving || settings.clear_key" type="password" maxlength="2048" autocomplete="new-password" :placeholder="settings.has_key ? '已保存，留空保留原密钥' : '请输入 API Key'" /></label>
       <label v-if="settings.has_key" class="assistant-check"><input v-model="settings.clear_key" :disabled="saving" type="checkbox" />清除已保存密钥并停用</label>
       <label class="assistant-enable"><input v-model="settings.enabled" :disabled="saving || settings.clear_key" type="checkbox" role="switch" />启用{{ modeName(configMode) }}</label>
@@ -188,7 +194,7 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
 .assistant-panel .assistant-segments button { background: transparent; padding: 6px 12px; font-size: 13px; }
 .assistant-panel .assistant-segments button[aria-pressed=true] { background: var(--surface, #fff); color: var(--primary-ink, #1c5abd); box-shadow: 0 1px 3px #16294a1a; }
 .assistant-panel .assistant-config-link { color: var(--primary-ink, #1c5abd); background: transparent; font-size: 13px; }
-.assistant-panel button:focus-visible, .assistant-panel input:focus-visible, .assistant-panel textarea:focus-visible { outline: 2px solid var(--primary, #2563bd); outline-offset: 2px; }
+.assistant-panel :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--primary, #2563bd); outline-offset: 2px; }
 .assistant-panel button { display: inline-flex; align-items: center; justify-content: center; padding: 8px; border: 0; background: var(--surface-2, #f0f3f7); border-radius: 6px; color: inherit; cursor: pointer; gap: 6px; min-height: 34px; }
 .assistant-panel button:disabled { cursor: default; opacity: .45; }
 .assistant-workspace { display: flex; min-height: 0; flex: 1; position: relative; }
@@ -221,12 +227,12 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
 .assistant-config-actions { padding: 12px 20px; border-top: 1px solid var(--line, #e6e9ef); flex-shrink: 0; }
 .assistant-config-actions button { width: 100%; }
 .assistant-config label { display: grid; gap: 7px; font-size: 13px; }
-.assistant-config input:not([type=checkbox]) { width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line, #dce2e9); border-radius: 6px; padding: 8px 12px; font: inherit; color: var(--text, #273449); background: var(--surface, #fff); }
+.assistant-config :is(input:not([type=checkbox]), select) { width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid var(--line, #dce2e9); border-radius: 6px; padding: 8px 12px; font: inherit; color: var(--text, #273449); background: var(--surface, #fff); }
 .assistant-config-heading, .assistant-config .assistant-enable { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-config .assistant-enable { justify-content: flex-start; }
 .assistant-config .assistant-check { display: flex; align-items: center; gap: 8px; }
 .assistant-check input { margin: 0; width: 16px; height: 16px; accent-color: var(--primary, #2563bd); }
-.assistant-config input:disabled { opacity: .55; }
+.assistant-config :is(input, select):disabled { opacity: .55; }
 .assistant-enable input { appearance: none; width: 36px; height: 22px; border-radius: 11px; background: var(--line-strong, #a5adb9); position: relative; cursor: pointer; }
 .assistant-enable input::after { content: ''; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: white; top: 3px; left: 3px; }
 .assistant-enable input:checked { background: var(--primary, #2563bd); }

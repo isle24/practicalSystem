@@ -205,8 +205,10 @@ pub fn open(app: &AppHandle, connection: &Connection, owner: &str) -> Result<Val
 }
 
 fn snapshot(data: &Value) -> Result<Value, String> {
-    let active = agent_workspace::active(data)?;
-    let mut value = json!({"workspace":agent_workspace::view(data),"history":active["history"],"conversation_id":active["id"]});
+    let workspace = agent_workspace::view(data);
+    let active = agent_workspace::active(&workspace)?;
+    let mut value =
+        json!({"workspace":workspace,"history":active["history"],"conversation_id":active["id"]});
     if let Some(message) = data["migration_notice"].as_str() {
         value["memory_error"] = json!(message);
     }
@@ -259,7 +261,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
     value["busy"] = json!(false);
     let active_run = running(owner).filter(|run| run.scope == value["scope"]);
     if let Some(run) = active_run {
-        let state = run.state.lock().map_err(|_| "Agent 状态不可用")?.clone();
+        let state = run.visible_state()?;
         for field in ["workspace", "history", "conversation_id"] {
             value[field] = state[field].clone();
         }
@@ -399,6 +401,68 @@ pub async fn action(
     }
     require_account_session(connection)?;
     let action = input["action"].as_str().unwrap_or("");
+    if matches!(action, "transcribe" | "cancel-transcription") {
+        let id = input["dictation_id"]
+            .as_u64()
+            .filter(|id| *id > 0)
+            .ok_or("录音编号无效")?;
+        let cancelling = action == "cancel-transcription";
+        let voice = view.closed.child_token();
+        {
+            let mut dictation = view.dictation.lock().map_err(|_| "语音状态不可用")?;
+            if dictation
+                .as_ref()
+                .is_some_and(|(active, _)| *active > id || (!cancelling && *active == id))
+            {
+                return if cancelling {
+                    Ok(json!({"ok":true}))
+                } else {
+                    Err("语音转写已取消".into())
+                };
+            }
+            if let Some((_, previous)) = dictation.replace((id, voice.clone())) {
+                previous.cancel();
+            }
+            if cancelling {
+                voice.cancel();
+                return Ok(json!({"ok":true}));
+            }
+        }
+        let _finished = voice.clone().drop_guard();
+        let scope = account_scope(connection)?;
+        let (mime, bytes, extension) = agent_models::audio(input)?;
+        let transcription = async {
+            match input["mode"].as_str() {
+                Some("personal") => {
+                    let profile = ModelConfig(agent_profiles::Store::open(app, &scope)?.resolve(
+                        input["profile_id"].as_str().ok_or("请选择转写提供方")?,
+                        true,
+                    )?);
+                    if input["revision"] != profile["revision"] {
+                        return Err("转写配置已更改，请重新录音".into());
+                    }
+                    agent_models::transcribe(&profile, mime, bytes, extension).await
+                }
+                Some("school") => {
+                    school_api::client_agent_post(
+                        connection,
+                        "api/client-agent/transcribe",
+                        &json!({
+                            "revision":input["revision"],"mime":mime,"audio":input["audio"]
+                        }),
+                    )
+                    .await
+                }
+                _ => Err("请选择有效的转写通道".into()),
+            }
+        };
+        return tokio::select! { biased;
+            _ = cancel.cancelled() => Err("语音转写已取消".into()),
+            _ = connection.cancel.cancelled() => Err("学校会话已结束".into()),
+            _ = voice.cancelled() => Err("语音转写已取消".into()),
+            result = transcription => result,
+        };
+    }
     if matches!(action, "pending-confirmation" | "decide-confirmation") {
         let scope = account_scope(connection)?;
         if action == "pending-confirmation" {
@@ -484,6 +548,7 @@ pub async fn action(
                         "conversation_id",
                         "mode",
                         "model",
+                        "reasoning_effort",
                         "profile_id",
                         "work_mode",
                         "access_mode",
@@ -522,6 +587,8 @@ pub async fn action(
                     ]
                     .iter()
                     .any(|key| entry[key] != run.options[key])
+                    || entry["reasoning_effort"].as_str().unwrap_or("")
+                        != run.options["reasoning_effort"].as_str().unwrap_or("")
                 {
                     return Err("这条消息使用独立的运行配置，请按队列发送".into());
                 }
@@ -538,8 +605,7 @@ pub async fn action(
         if action == "cancel" {
             run.cancel.cancel();
         }
-        let value = run.state.lock().map_err(|_| "Agent 状态不可用")?.clone();
-        return Ok(value);
+        return run.visible_state();
     }
     #[cfg(target_os = "macos")]
     if action == "migrate-legacy-storage" {
@@ -758,6 +824,22 @@ pub async fn action(
             agent_store::write(app, &scope, &data)?;
         }
         return snapshot(&data);
+    }
+    if action == "model-capabilities" {
+        let profile = ModelConfig(
+            agent_profiles::Store::open(app, &scope)?
+                .resolve(input["profile_id"].as_str().unwrap_or(""), true)?,
+        );
+        let endpoint = profile["endpoint"].as_str().unwrap_or("");
+        let model = input["model"].as_str().unwrap_or("");
+        let protocol = if profile["model"] == model {
+            profile["reasoning_profile"].as_str().unwrap_or("")
+        } else {
+            ""
+        };
+        return Ok(
+            json!({"reasoning_levels":agent_models::reasoning_levels(endpoint, model, protocol)}),
+        );
     }
     if matches!(action, "models" | "probe") {
         let supplied_key = input["api_key"].as_str().unwrap_or("");
@@ -1124,12 +1206,33 @@ async fn start_run(
     } else {
         selected.clone()
     });
+    if mode == "personal" && model_config["model"] != model {
+        model_config["reasoning_profile"] = json!("");
+    }
     model_config["model"] = json!(model);
     if mode == "personal" {
         model_config["endpoint"] = json!(agent_models::endpoint(
             model_config["endpoint"].as_str().unwrap_or("")
         )?
         .as_str());
+    }
+    let effort = input["reasoning_effort"].as_str().unwrap_or("");
+    if !effort.is_empty() {
+        let allowed = if mode == "personal" {
+            agent_models::reasoning_levels(
+                model_config["endpoint"].as_str().unwrap_or(""),
+                model,
+                model_config["reasoning_profile"].as_str().unwrap_or(""),
+            )
+            .contains(&effort)
+        } else {
+            model_config["reasoning_levels"]
+                .as_array()
+                .is_some_and(|levels| levels.iter().any(|level| level == effort))
+        };
+        if !allowed {
+            return Err("所选模型不支持此思考等级".into());
+        }
     }
     let actual_profile = model_config["profile_id"].as_str().unwrap_or(profile_id);
     let revision = if mode == "personal" {
@@ -1204,21 +1307,28 @@ async fn start_run(
     if item["execution_scope"] != scope {
         item["goal"] = Value::Null;
     }
-    if item["mode"] != mode
-        || item["profile_id"] != actual_profile
-        || item["model"] != model
-        || item["execution_scope"] != scope
-        || item["revision"] != revision
-    {
+    let same_channel = item["mode"] == mode
+        && item["profile_id"] == actual_profile
+        && item["execution_scope"] == scope
+        && item["revision"] == revision;
+    if !same_channel || item["model"] != model {
         item["goal_file_writes"] = json!([]);
+    }
+    if !same_channel {
         item["messages"] = json!(item["history"].as_array().into_iter().flatten().filter_map(|entry| {
             let text = entry["text"].as_str()?;
             match entry["role"].as_str()? {
                 "user" => Some(json!({"role":"user","content":text,"timestamp":now()*1000})),
-                "assistant" => Some(json!({"role":"assistant","content":[{"type":"text","text":text}],"timestamp":now()*1000})),
+                "assistant" if entry["run_status"].is_null() => Some(json!({"role":"assistant","content":[{"type":"text","text":text}],"timestamp":now()*1000})),
                 _ => None,
             }
         }).collect::<Vec<_>>());
+    } else if item["model"] != model {
+        for message in item["messages"].as_array_mut().into_iter().flatten() {
+            if let Some(fields) = message.as_object_mut() {
+                fields.remove("reasoningContent");
+            }
+        }
     }
     if work_mode == "goal" {
         if !resume {
@@ -1245,7 +1355,8 @@ async fn start_run(
     item["mode"] = json!(mode);
     item["profile_id"] = json!(actual_profile);
     item["model"] = json!(model);
-    let options = json!({"mode":mode,"profile_id":actual_profile,"model":model,"context_revision":revision,"conversation_id":conversation_id,"work_mode":work_mode,"access_mode":access_mode,"read_only":read_only,"project_root":project_root,"user_input":user_input,"display_input":display_input,"scheduled":input["scheduled"]==true,"task_id":input["task_id"]});
+    item["reasoning_effort"] = json!(effort);
+    let options = json!({"mode":mode,"profile_id":actual_profile,"model":model,"reasoning_effort":effort,"context_revision":revision,"conversation_id":conversation_id,"work_mode":work_mode,"access_mode":access_mode,"read_only":read_only,"project_root":project_root,"user_input":user_input,"display_input":display_input,"scheduled":input["scheduled"]==true,"task_id":input["task_id"]});
     let office_files = if let Some(view) = view.as_ref().filter(|_| input["scheduled"] != true) {
         let mut all = view.office_files.lock().map_err(|_| "附件状态不可用")?;
         all.entry(conversation_id.clone())
@@ -1264,11 +1375,16 @@ async fn start_run(
     };
     agent_store::write(app, &scope, &stored)?;
     let initial = snapshot(&stored)?;
-    let mut visible_history = initial["history"].as_array().cloned().unwrap_or_default();
+    let mut history = agent_workspace::active(&stored)?["history"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     if work_mode != "goal" {
-        visible_history.push(display_input);
-        visible_history.drain(..visible_history.len().saturating_sub(60));
+        history.push(display_input);
+        history.drain(..history.len().saturating_sub(60));
     }
+    let history = json!(history);
+    let visible_history = agent_workspace::history_for_scope(&history, &scope);
     let interactive = view.is_some() && input["scheduled"] != true;
     let run = Arc::new(Run {
         id: uuid::Uuid::new_v4().to_string(),
@@ -1276,7 +1392,7 @@ async fn start_run(
         view,
         cancel: cancel.child_token(),
         state: Mutex::new(
-            json!({"status":"running","text":"","history":visible_history,"workspace":initial["workspace"],"conversation_id":conversation_id,"steer_open":interactive,"steering":[],"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
+            json!({"status":"running","text":"","activity":[],"history":history,"workspace":initial["workspace"],"conversation_id":conversation_id,"steer_open":interactive,"steering":[],"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
         ),
         options,
         office_files,
@@ -1342,14 +1458,29 @@ async fn start_run(
         } else {
             "failed"
         };
-        let interrupted_subtasks = result.as_ref().err().and_then(|message| {
+        let interrupted_history = result.as_ref().err().and_then(|message| {
             let mut state = running.state.lock().ok()?;
-            let tasks = state.get_mut("subtasks")?.as_array_mut()?;
-            if let Some(task) = tasks.last_mut().filter(|task| task["status"] == "running") {
-                task["status"] = json!(status);
-                task["result"] = json!(message);
+            let mut history = state["history"].as_array().cloned().unwrap_or_default();
+            if let Some(last) = history.last_mut().filter(|item| item["role"] == "user") {
+                last["run_status"] = json!(status);
             }
-            Some(json!({"role":"subtasks","text":message,"subtasks":tasks}))
+            let text = state["text"].as_str().unwrap_or("");
+            if !text.is_empty()
+                || state["activity"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+            {
+                history.push(running.assistant_record(&state, text, Some(status)));
+            }
+            if let Some(tasks) = state["subtasks"].as_array_mut() {
+                if let Some(task) = tasks.last_mut().filter(|task| task["status"] == "running") {
+                    task["status"] = json!(status);
+                    task["result"] = json!(message);
+                }
+                history.push(json!({"role":"subtasks","text":message,"subtasks":tasks}));
+            }
+            limit_activity_history(&mut history);
+            Some(json!(history))
         });
         if let Ok(mut data) = agent_store::read_locked(&app, &running.scope)
             .map(|data| agent_workspace::normalize(&running.scope, data))
@@ -1358,25 +1489,8 @@ async fn start_run(
                 &mut data,
                 running.options["conversation_id"].as_str().unwrap_or(""),
             ) {
-                if result.is_err() {
-                    if let Ok(state) = running.state.lock() {
-                        item["history"] = state["history"].clone();
-                        if let Some(message) = item["history"]
-                            .as_array_mut()
-                            .and_then(|history| history.last_mut())
-                            .filter(|message| message["role"] == "user")
-                        {
-                            message["run_status"] = json!(status);
-                        }
-                    }
-                }
-                if let (Some(record), Some(history)) =
-                    (interrupted_subtasks, item["history"].as_array_mut())
-                {
-                    history.push(record);
-                    if history.len() > 60 {
-                        history.drain(..history.len() - 60);
-                    }
+                if let Some(history) = &interrupted_history {
+                    item["history"] = history.clone();
                 }
                 if let Ok(state) = running.state.lock() {
                     if state["usage"].is_object() {
@@ -1399,19 +1513,22 @@ async fn start_run(
             if let Err(message) = agent_store::write(&app, &running.scope, &data) {
                 update(&running, json!({"progress_error":message}));
             }
-            if let Ok(snapshot) = snapshot(&data) {
-                update(&running, snapshot);
-            }
+            update(&running, json!({"workspace": agent_workspace::view(&data)}));
         }
         match result {
             Ok(value) => update(
                 &running,
                 json!({"status":"done","text":value["answer"],"history":value["history"],"tool_status":"运行结束"}),
             ),
-            Err(message) => update(
-                &running,
-                json!({"status":if status=="cancelled"{"cancelled"}else{"error"},"error":message,"tool_status":"已停止"}),
-            ),
+            Err(message) => {
+                if let Some(history) = interrupted_history {
+                    update(&running, json!({"history":history}));
+                }
+                update(
+                    &running,
+                    json!({"status":if status=="cancelled"{"cancelled"}else{"error"},"error":message,"tool_status":"已停止"}),
+                );
+            }
         };
     });
     Ok(
@@ -1426,7 +1543,178 @@ fn now() -> i64 {
         .unwrap_or(0)
 }
 
+fn limit_activity_history(history: &mut Vec<Value>) {
+    history.drain(..history.len().saturating_sub(60));
+    let mut quota = 256 * 1024;
+    for message in history.iter_mut().rev() {
+        let Some(fields) = message.as_object_mut() else {
+            continue;
+        };
+        if let Some(activity) = fields.remove("activity") {
+            let bytes = activity.to_string().len();
+            if bytes <= quota {
+                quota -= bytes;
+                fields.insert("activity".into(), activity);
+            } else {
+                fields.remove("activity_contains_reply");
+            }
+        }
+    }
+}
+
 impl Run {
+    fn visible_state(&self) -> Result<Value, String> {
+        let mut state = self.state.lock().map_err(|_| "Agent 状态不可用")?.clone();
+        state["history"] = agent_workspace::history_for_scope(&state["history"], &self.scope);
+        Ok(state)
+    }
+
+    fn assistant_record(&self, state: &Value, text: &str, status: Option<&str>) -> Value {
+        let mut activity = state["activity"].as_array().cloned().unwrap_or_default();
+        let mut inline_reply = activity
+            .iter()
+            .rev()
+            .find(|item| item["kind"] == "text")
+            .is_some_and(|last| {
+                let source = &last["stream"];
+                let streamed: String = activity
+                    .iter()
+                    .filter(|item| &item["stream"] == source)
+                    .filter_map(|item| item["text"].as_str())
+                    .collect();
+                !text.is_empty() && streamed == text
+            });
+        if inline_reply
+            && activity
+                .last()
+                .is_some_and(|item| item["kind"] == "text" && item["text"] == text)
+        {
+            activity.pop();
+            inline_reply = false;
+        }
+        for item in &mut activity {
+            if let Some(fields) = item.as_object_mut() {
+                fields.remove("stream");
+            }
+            if let Some(part) = item["text"].as_str().filter(|part| part.len() > 4096) {
+                item["text"] = json!(format!("{}…", &part[..part.floor_char_boundary(4096)]));
+            }
+            if item["kind"] == "tool"
+                && matches!(
+                    item["status"].as_str(),
+                    Some("running" | "waiting" | "preparing")
+                )
+            {
+                item["status"] = json!(if item["operation_id"].is_string() {
+                    "unknown"
+                } else {
+                    "cancelled"
+                });
+            }
+        }
+        let mut message = json!({"role":"assistant","text":text,"activity":activity,"activity_scope":self.scope,"activity_run_id":self.id});
+        if inline_reply {
+            message["activity_contains_reply"] = json!(true);
+        }
+        if let Some(status) = status {
+            message["run_status"] = json!(status);
+        }
+        message
+    }
+
+    fn model_progress(&self, round: usize, part: agent_models::Progress<'_>, secrets: &[&str]) {
+        let (kind, text, summary, complete) = match part {
+            agent_models::Progress::Buffered => {
+                update(self, json!({"tool_status":"等待完整回复"}));
+                return;
+            }
+            agent_models::Progress::Text(text, complete) => ("text", text, false, complete),
+            agent_models::Progress::Thinking(text, summary, complete) => {
+                ("thinking", text, summary, complete)
+            }
+        };
+        if text.is_empty() {
+            return;
+        }
+        let text = secrets.iter().fold(text.to_owned(), |text, key| {
+            agent_models::public_progress(&text, key, complete)
+        });
+        if text.is_empty() {
+            return;
+        }
+        let stream = format!("model-{round}-{kind}-{summary}");
+        let mut state = self.state.lock().unwrap();
+        let limit = if kind == "thinking" { 16000 } else { 120000 };
+        let text = &text[..text.floor_char_boundary(limit.min(text.len()))];
+        if kind == "text" {
+            state["text"] = json!(text);
+            if state["tool_status"] != "等待完整回复" {
+                state["tool_status"] = json!("正在生成回复");
+            }
+        }
+        let items = state["activity"].as_array_mut().unwrap();
+        let displayed: usize = items
+            .iter()
+            .filter(|item| item["stream"] == stream)
+            .filter_map(|item| item["text"].as_str())
+            .map(str::len)
+            .sum();
+        let Some(fragment) = text
+            .get(displayed..)
+            .filter(|fragment| !fragment.is_empty())
+        else {
+            return;
+        };
+        if let Some(item) = items.last_mut().filter(|item| item["stream"] == stream) {
+            if let Value::String(text) = &mut item["text"] {
+                text.push_str(fragment);
+            }
+        } else {
+            let id = format!("{stream}-{}", items.len());
+            items.push(
+                json!({"id":id,"stream":stream,"kind":kind,"text":fragment,"summary":summary}),
+            );
+        }
+    }
+
+    fn tool_activity(&self, event: &Value) {
+        let mut state = self.state.lock().unwrap();
+        let items = state["activity"].as_array_mut().unwrap();
+        if let Some(item) = items.iter_mut().find(|item| item["id"] == event["id"]) {
+            if item["status"] != "denied" && !item["operation_id"].is_string() {
+                item["status"] = event["status"].clone();
+            }
+            for field in ["duration_ms", "operation_id", "note"] {
+                if event.get(field).is_some() {
+                    item[field] = event[field].clone();
+                }
+            }
+        } else if event["status"] == "preparing" {
+            items.push(
+                json!({"id":event["id"],"kind":"tool","label":event["label"],"status":"preparing"}),
+            );
+        }
+    }
+
+    fn tool_phase(&self, status: &str) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(tool) = state["activity"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .rev()
+            .find(|item| {
+                item["kind"] == "tool"
+                    && matches!(
+                        item["status"].as_str(),
+                        Some("preparing" | "waiting" | "running")
+                    )
+            })
+        {
+            tool["status"] = json!(status);
+        }
+    }
+
     fn read_only(&self) -> bool {
         self.options["read_only"] == true
     }
@@ -1436,9 +1724,12 @@ impl Run {
     }
 
     async fn confirm(&self, title: &str, description: String) -> Result<bool, String> {
-        self.view
+        let view = self
+            .view
             .as_ref()
-            .ok_or("请在 Agent 窗口内发起需要确认的操作")?
+            .ok_or("请在 Agent 窗口内发起需要确认的操作")?;
+        self.tool_phase("waiting");
+        let decision = view
             .ask(
                 &self.scope,
                 Some(&self.id),
@@ -1446,7 +1737,13 @@ impl Run {
                 description,
                 &self.cancel,
             )
-            .await
+            .await;
+        self.tool_phase(match decision {
+            Ok(true) => "running",
+            Ok(false) => "denied",
+            Err(_) => "cancelled",
+        });
+        decision
     }
 
     fn interaction_ended(&self) -> bool {
@@ -1901,7 +2198,30 @@ async fn operation_request(
 }
 
 fn remember_operation(app: &AppHandle, run: &Run, operation: Value) -> Result<(), String> {
-    update(run, json!({"operation":operation}));
+    if let Ok(mut state) = run.state.lock() {
+        let starting = operation["state"] == "preparing";
+        if let Some(item) = state["activity"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .rev()
+            .find(|item| {
+                item["kind"] == "tool"
+                    && (item["operation_id"] == operation["operation_id"]
+                        || (starting && item["status"] == "running"))
+            })
+        {
+            item["operation_id"] = operation["operation_id"].clone();
+            item["status"] = json!(match operation["state"].as_str() {
+                Some("pending") => "waiting",
+                Some("approved" | "executing" | "preparing") => "running",
+                Some(status @ ("completed" | "denied" | "expired" | "failed" | "cancelled")) =>
+                    status,
+                _ => "unknown",
+            });
+        }
+        state["operation"] = operation.clone();
+    }
     let saved = (|| {
         let mut data =
             agent_workspace::normalize(&run.scope, agent_store::read_locked(app, &run.scope)?);
@@ -2301,7 +2621,9 @@ async fn execute(
     let mut packet = json!({
         "type":"start","run_id":run.id,"mode":mode,"work_mode":run.options["work_mode"],"read_only":run.read_only(),"full_access":run.full_access(),
         "interactive":run.view.is_some() && run.options["scheduled"] != true,
-        "config":{"model":model["model"]},"prompt":run.options["user_input"]["prompt"],"attachments":run.options["user_input"]["attachments"],
+        "config":{"model":model["model"],"reasoning_effort":run.options["reasoning_effort"],"reasoning_replay":if mode == "personal" {
+            agent_models::deepseek_reasoning(model["endpoint"].as_str().unwrap_or(""), &selected_model, model["reasoning_profile"].as_str().unwrap_or(""))
+        } else { model["reasoning_replay"] == true }},"prompt":run.options["user_input"]["prompt"],"attachments":run.options["user_input"]["attachments"],
         "office_attachments":office_attachments,
         "goal":conversation["goal"],"file_receipts":file_receipts,"project_available":run.options["project_root"].is_string(),
         "messages":messages,"capabilities":catalog,"plugins":plugins,
@@ -2309,15 +2631,17 @@ async fn execute(
         "tool_connection":if school_enabled && !builtin_enabled { json!({"message":"本条消息未选择实习实践系统技能。"}) } else { session.status() }
     });
     let redactions: Vec<_> = omitted
-        .into_iter()
+        .iter()
         .filter(|item| {
             item["token"].as_str().is_some_and(|s| !s.is_empty())
                 || item["env"].as_object().is_some_and(|env| !env.is_empty())
         })
-        .map(|mut item| json!({"token":item["token"].take(), "env":item["env"].take()}))
         .collect();
     if !redactions.is_empty() {
-        packet["plugin_redactions"] = json!(redactions);
+        packet["plugin_redactions"] = json!(redactions
+            .iter()
+            .map(|item| json!({"token":item["token"], "env":item["env"]}))
+            .collect::<Vec<_>>());
     }
     let sent = send(&mut stdin, &packet).await;
     sent?;
@@ -2325,6 +2649,7 @@ async fn execute(
     let mut reader = BufReader::new(stdout);
     let mut rpc_count = 0usize;
     let mut subtasks: Vec<Value> = Vec::new();
+    let mut plugin_secrets = Vec::new();
     loop {
         if run.cancel.is_cancelled() || connection.cancel.is_cancelled() {
             return Err("运行已停止；已发送的写请求请先核对结果".into());
@@ -2342,7 +2667,7 @@ async fn execute(
                         .and_then(|params| params.get_mut("arguments"))
                         .is_some_and(|arguments| agent_models::redact(arguments, key))
                 }
-                Some("text") => agent_models::redact(&mut value["text"], key),
+                Some("tool_activity") => agent_models::redact(&mut value["label"], key),
                 Some("goal") => agent_models::redact(&mut value["goal"], key),
                 Some("subtasks") => {
                     for task in value["subtasks"].as_array_mut().into_iter().flatten() {
@@ -2356,7 +2681,6 @@ async fn execute(
                 Some("steered" | "checkpoint") => {
                     if value["type"] == "steered" {
                         agent_models::redact(&mut value["text"], key);
-                        agent_models::redact(&mut value["previous_text"], key);
                     }
                     agent_models::redact_messages(&mut value["messages"], key);
                     false
@@ -2385,6 +2709,29 @@ async fn execute(
             .is_some_and(|task| task["status"] == "running");
         match value["type"].as_str().unwrap_or("") {
             "ready" => (),
+            "protected_env" => {
+                let fields = value["fields"]
+                    .as_array()
+                    .filter(|fields| fields.len() == plugins.len() + redactions.len())
+                    .ok_or("Agent 脱敏配置无效")?;
+                plugin_secrets = plugins
+                    .iter()
+                    .chain(redactions.iter().copied())
+                    .zip(fields)
+                    .flat_map(|(plugin, fields)| {
+                        plugin["token"].as_str().into_iter().chain(
+                            fields
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|name| plugin["env"].get(name.as_str()?)?.as_str()),
+                        )
+                    })
+                    .filter(|value| !value.is_empty())
+                    .collect();
+                plugin_secrets.sort_unstable_by_key(|key| std::cmp::Reverse(key.len()));
+                plugin_secrets.dedup();
+            }
             "steered" => {
                 let id = &value["id"];
                 let conversation_id = &run.options["conversation_id"];
@@ -2399,16 +2746,19 @@ async fn execute(
                     }) {
                         return Err("转向消息与当前运行不匹配".into());
                     }
-                    state["history"].as_array().cloned().unwrap_or_default()
+                    let mut history = state["history"].as_array().cloned().unwrap_or_default();
+                    let text = state["text"].as_str().unwrap_or("");
+                    if !text.is_empty()
+                        || state["activity"]
+                            .as_array()
+                            .is_some_and(|items| !items.is_empty())
+                    {
+                        history.push(run.assistant_record(&state, text, Some("steered")));
+                    }
+                    history
                 };
-                if let Some(text) = value["previous_text"]
-                    .as_str()
-                    .filter(|text| !text.is_empty())
-                {
-                    history.push(json!({"role":"assistant","text":text}));
-                }
                 history.push(json!({"role":"user","text":value["text"],"work_mode":run.options["work_mode"]}));
-                history.drain(..history.len().saturating_sub(60));
+                limit_activity_history(&mut history);
                 stored = agent_store::read_locked(app, &run.scope)?;
                 let item = agent_workspace::conversation_mut(
                     &mut stored,
@@ -2429,6 +2779,7 @@ async fn execute(
                 }
                 state["history"] = json!(history);
                 state["text"] = json!("");
+                state["activity"] = json!([]);
             }
             "usage" => update(run, json!({"usage":value["usage"]})),
             "subtasks" => {
@@ -2466,13 +2817,7 @@ async fn execute(
                 run,
                 json!({"tool_dispatch":{"school_capability":value["school_capability"],"tool_count":value["tool_count"]}}),
             ),
-            "text" => {
-                let text = value["text"].as_str().unwrap_or("");
-                if text.len() > 120000 {
-                    return Err("模型回答过长".into());
-                }
-                update(run, json!({"text":text}));
-            }
+            "tool_activity" => run.tool_activity(&value),
             "rpc" => {
                 if value["id"]
                     .as_str()
@@ -2509,27 +2854,62 @@ async fn execute(
                 if (value["method"] == "personal_model" && mode == "personal")
                     || (value["method"] == "model" && mode == "school")
                 {
+                    let streaming = mode == "personal" || model["streaming"] == true;
                     update(
                         run,
-                        json!({"tool_status":if mode == "personal" {"本机模型推理中"} else {"学校模型推理中"}}),
+                        json!({"tool_status":if streaming {"正在推理"}else{"等待完整回复"}}),
                     );
+                    let progress = |part: agent_models::Progress<'_>| {
+                        if !in_subtask {
+                            run.model_progress(rpc_count, part, &plugin_secrets);
+                        }
+                    };
                     let inference = async {
                         let body = &value["params"]["body"];
                         if mode == "personal" {
-                            match agent_models::complete(&model, body, &run.cancel).await {
+                            match agent_models::complete(&model, body, &run.cancel, progress).await
+                            {
                                 Ok(result) => json!({"type":"rpc_result","result":result}),
                                 Err(failure) => failure.reply(),
                             }
                         } else {
-                            match agent_post(
-                                connection,
-                                run,
-                                "api/client-agent/model",
-                                &json!({"revision":revision,"body":body}),
-                            )
-                            .await
+                            let input = json!({"revision":revision,"body":body});
+                            if streaming {
+                                let stream = async {
+                                    let _session = connection.session_lock.read().await;
+                                    let response =
+                                        school_api::client_agent_stream(connection, &input).await?;
+                                    Ok::<_, String>(
+                                        agent_models::receive(response, "", progress).await,
+                                    )
+                                };
+                                let result = tokio::select! { biased;
+                                    _ = run.cancel.cancelled() => return json!({"type":"rpc_result","error":true}),
+                                    _ = connection.cancel.cancelled() => return json!({"type":"rpc_result","error":true}),
+                                    result = stream => result,
+                                };
+                                match result {
+                                    Ok(Ok(result)) => {
+                                        return json!({"type":"rpc_result","result":result})
+                                    }
+                                    Ok(Err(failure)) if failure.unsupported_stream() => {
+                                        progress(agent_models::Progress::Buffered);
+                                    }
+                                    Ok(Err(failure)) => return failure.reply(),
+                                    Err(message) => {
+                                        return json!({"type":"rpc_result","error":message})
+                                    }
+                                }
+                            }
+                            match agent_post(connection, run, "api/client-agent/model", &input)
+                                .await
                             {
-                                Ok(result) => json!({"type":"rpc_result","result":result}),
+                                Ok(result) => {
+                                    match agent_models::finish_reply(&result, "", progress) {
+                                        Ok(result) => json!({"type":"rpc_result","result":result}),
+                                        Err(failure) => failure.reply(),
+                                    }
+                                }
                                 Err(message) => json!({"type":"rpc_result","error":message}),
                             }
                         }
@@ -2554,6 +2934,7 @@ async fn execute(
                     send(&mut stdin, &reply).await?;
                     continue;
                 }
+                run.tool_phase("running");
                 let result = match value["method"].as_str().unwrap_or("") {
                     "project_guide" if builtin_enabled => {
                         crate::project_guides::query(&value["params"])
@@ -2628,18 +3009,18 @@ async fn execute(
                 if answer.len() > 120000 || !value["messages"].is_array() {
                     return Err("Agent 会话响应无效".into());
                 }
-                let mut history = run.state.lock().map_err(|_| "Agent 状态不可用")?["history"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
-                let mut reply = json!({"role":"assistant","text":answer});
+                let (mut history, mut reply) = {
+                    let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+                    (
+                        state["history"].as_array().cloned().unwrap_or_default(),
+                        run.assistant_record(&state, answer, None),
+                    )
+                };
                 if !subtasks.is_empty() {
                     reply["subtasks"] = json!(subtasks);
                 }
                 history.push(reply);
-                if history.len() > 60 {
-                    history.drain(..history.len() - 60);
-                }
+                limit_activity_history(&mut history);
                 if mode == "personal" {
                     for item in &mut history {
                         agent_models::redact(&mut item["text"], key);

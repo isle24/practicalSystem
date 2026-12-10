@@ -153,13 +153,11 @@
           >
             <h3 :class="{ 'sr-only': message.role === 'user' }">{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
             <AgentSubtasks :tasks="message.subtasks" />
-            <div
-              v-if="message.role === 'assistant'"
-              class="agent-markdown"
-              v-html="message.html"
-              @click="openMarkdownLink"
-              @auxclick="openMarkdownLink"
-            ></div>
+            <AgentActivity :entries="message.activity" :origin="scope?.origin" @open-link="openMarkdownLink" @receipt="openActivityReceipt" />
+            <template v-if="message.role === 'assistant'">
+              <div v-if="!message.activity_contains_reply" class="agent-markdown" v-html="message.html"
+                @click="openMarkdownLink" @auxclick="openMarkdownLink"></div>
+            </template>
             <template v-else>
               <p v-if="message.role !== 'subtasks' || message.text !== message.subtasks?.at(-1)?.result">{{ message.text }}</p>
               <small v-if="message.run_status" class="muted">{{ message.run_status === 'cancelled' ? '本轮已停止' : '本轮未完成' }}</small>
@@ -170,9 +168,12 @@
                 </li>
               </ul>
             </template>
+            <small v-if="message.role === 'assistant' && message.run_status" class="muted">
+              {{ message.run_status === 'steered' ? '已转向' : message.run_status === 'cancelled' ? '已停止' : '生成中断' }}
+            </small>
             <button v-if="message.role === 'assistant' && message.text" type="button" class="copy-reply"
               aria-label="复制回复" title="复制回复" @click="copyReply(message.text)"><Copy :size="14" aria-hidden="true" /></button>
-            <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
+            <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && !message.run_status && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
           </article>
           <article v-if="busy || activeText" class="message assistant">
             <h3>
@@ -180,14 +181,15 @@
               <span v-if="busy" class="muted"> · {{ toolStatus || '处理中' }}</span>
             </h3>
             <AgentSubtasks :tasks="liveSubtasks" />
+            <AgentActivity :entries="liveActivity" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
+              @open-link="openMarkdownLink" @receipt="openActivityReceipt" @confirm="focusApproval" />
             <div
-              v-if="activeText"
+              v-if="activeText && !liveActivity.some(entry => entry.kind === 'text')"
               class="agent-markdown"
               v-html="activeMarkdown"
               @click="openMarkdownLink"
               @auxclick="openMarkdownLink"
             ></div>
-            <p v-else-if="!liveSubtasks.length">正在处理任务…</p>
           </article>
           <details v-if="currentGoal" class="agent-goal" open>
             <summary>目标进度 · {{ goalStates[currentGoal.status] }}</summary>
@@ -248,6 +250,13 @@
               :disabled="!scope || loading || pending"
               @keydown="handlePromptKeydown"
             ></textarea>
+            <div v-if="dictationState !== 'idle' || dictationError" class="agent-dictation-status">
+              <span v-if="dictationError" role="alert">{{ dictationError }}</span>
+              <template v-else>
+                <span role="status">{{ dictationLabels[dictationState] }}</span>
+                <button type="button" @click="cancelDictation">取消</button>
+              </template>
+            </div>
             <div class="composer-toolbar">
               <div class="composer-left">
                 <AgentComposerAdd v-model="selectedResourceIds" :plugins="workspace.plugins" :open="openMenu === 'add'"
@@ -298,12 +307,29 @@
                     </div>
                   </div>
                 </div>
+                <label v-if="reasoningLevels.length" class="composer-mode composer-effort" title="思考等级">
+                  <span class="sr-only">思考等级</span>
+                  <select :value="effectiveEffort" :disabled="blocked" @change="reasoningEffort = $event.target.value">
+                    <option value="">模型默认</option>
+                    <option v-for="level in reasoningLevels" :key="level" :value="level">{{ effortLabels[level] }}</option>
+                  </select>
+                  <ChevronDown :size="13" aria-hidden="true" />
+                </label>
                 <template v-if="busy && prompt.trim()">
                   <button type="submit" class="composer-control queue-submit" :disabled="!canSend">加入队列</button>
                   <button type="button" class="composer-control queue-steer" :disabled="!canSend || !steerOpen || !!selectedResourceIds.length"
                     :title="selectedResourceIds.length ? '指定的技能或插件将在下一轮加载' : steerOpen ? '立即将补充要求发给当前智能体' : '当前任务无法接收转向，可以加入队列'"
                     @click="queueDraft(true)">立即转向</button>
                 </template>
+                <button v-if="dictationModel" type="button" class="composer-control composer-microphone"
+                  :class="{ recording: dictationState === 'recording' }"
+                  :aria-label="dictationState === 'recording' ? '停止录音并转写' : '语音输入'"
+                  :title="dictationState === 'recording' ? '停止录音并转写' : '语音输入'"
+                  :disabled="loading || pending || ['requesting', 'transcribing'].includes(dictationState)"
+                  @click="dictationState === 'recording' ? stopDictation() : startDictation(dictationModel)">
+                  <Square v-if="dictationState === 'recording'" :size="14" fill="currentColor" aria-hidden="true" />
+                  <Mic v-else :size="17" aria-hidden="true" />
+                </button>
                 <button
                   v-if="busy"
                   type="button"
@@ -885,6 +911,19 @@
               />
             </datalist>
             <p class="muted">接口未实现模型列表时，可手动填写模型名称。</p>
+            <label>
+              <FormFieldLabel :required="false" help="兼容网关请按默认模型实际支持的思考参数选择">思考参数协议</FormFieldLabel>
+              <select v-model="draft.reasoning_profile">
+                <option value="">自动</option>
+                <option value="openai">OpenAI Chat Completions</option>
+                <option value="deepseek">DeepSeek 思考模式</option>
+              </select>
+            </label>
+            <label>
+              <FormFieldLabel :required="false" help="填写同一接口支持的转写模型，仅用于本机语音输入">转写模型</FormFieldLabel>
+              <input v-model="draft.transcription_model" maxlength="160" autocomplete="off" spellcheck="false"
+                placeholder="如 gpt-transcribe" />
+            </label>
             <label class="check-label">
               <input v-model="draft.enabled" type="checkbox" />
               启用提供方
@@ -1143,7 +1182,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   Activity, ArrowUp, Bell, BookOpen, Brain, Cable, Check, ChevronDown, CircleHelp,
-  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, PanelLeftClose, PanelLeftOpen, PanelRightOpen, Pencil,
+  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, Mic, PanelLeftClose, PanelLeftOpen, PanelRightOpen, Pencil,
   Plus, Presentation, Puzzle, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, ShieldOff,
   Square, SquarePen, SquareTerminal, Trash2, X
 } from '@lucide/vue';
@@ -1153,6 +1192,7 @@ import AgentSubtasks from './AgentSubtasks.vue';
 import AgentComposerAdd from './AgentComposerAdd.vue';
 import AgentUsage from './AgentUsage.vue';
 import AgentFilePreview from './AgentFilePreview.vue';
+import AgentActivity from './AgentActivity.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import {
   computed,
@@ -1166,6 +1206,7 @@ import {
 import menuGuides from '../../shared/operation-guides.json';
 import { renderAgentMarkdown, resolveAgentMarkdownUrl } from '../../shared/agentMarkdown';
 import { useWindowAppearance } from './useWindowAppearance';
+import { useAgentDictation } from './useAgentDictation';
 const mainNavigation = [
   { id: 'plugins', label: '插件', icon: Puzzle },
   { id: 'tasks', label: '定时任务', icon: Clock3 },
@@ -1245,6 +1286,16 @@ const renderedHistory = computed(() => history.value.map(message => ({
 })));
 const activeMarkdown = computed(() => renderAgentMarkdown(activeText.value, scope.value?.origin));
 const liveSubtasks = ref([]);
+const liveActivity = ref([]);
+const reasoningEffort = ref('');
+const personalReasoning = ref(null);
+const effortLabels = { none: '关闭思考', minimal: '极低思考', low: '低思考', medium: '中等思考', high: '高思考', xhigh: '超高思考', max: '最高思考' };
+const dictationLabels = { requesting: '正在请求麦克风权限', recording: '正在录音', transcribing: '正在转写' };
+const { state: dictationState, error: dictationError, start: startDictation, stop: stopDictation, cancel: cancelDictation } = useAgentDictation(request, transcript => {
+  const addition = `${prompt.value && !/\s$/.test(prompt.value) ? '\n' : ''}${transcript}`;
+  prompt.value = (prompt.value + addition).slice(0, 12000);
+  nextTick(() => promptInput.value?.focus());
+});
 const error = ref(''),
   notice = ref(''),
   toolStatus = ref('');
@@ -1431,6 +1482,15 @@ async function openOperation(item) {
   try { await request('open-operation', { operation_id: item.operation_id }); }
   catch (reason) { error.value = reason.message; }
 }
+function openActivityReceipt(id) {
+  const operation = operations.value.find(item => item.operation_id === id);
+  if (operation) return openOperation(operation);
+}
+
+function focusApproval() {
+  approvalExpanded.value = true;
+  nextTick(() => approvalDetails.value?.focus());
+}
 
 async function copyOperation(item) {
   const url = receiptUrl(item);
@@ -1456,6 +1516,35 @@ const filteredConversations = computed(() =>
 const enabledProfiles = computed(() =>
   profiles.value.filter((item) => item.enabled)
 );
+const selectedProfile = computed(() => enabledProfiles.value.find(item => item.id === source.value));
+const reasoningKey = computed(() => selectedProfile.value && model.value.trim()
+  ? JSON.stringify([selectedProfile.value.id, selectedProfile.value.revision, model.value.trim()]) : '');
+const reasoningLevels = computed(() => {
+  const levels = source.value === 'school' ? school.value.reasoning_levels
+    : personalReasoning.value?.key === reasoningKey.value ? personalReasoning.value.levels : [];
+  return (levels || []).filter(level => Object.hasOwn(effortLabels, level));
+});
+const effectiveEffort = computed(() => reasoningLevels.value.includes(reasoningEffort.value) ? reasoningEffort.value : '');
+const dictationModel = computed(() => {
+  const config = source.value === 'school' ? school.value : selectedProfile.value;
+  return config?.enabled && config.transcription_model && config.revision && workspace.active_conversation_id
+    ? { mode: source.value === 'school' ? 'school' : 'personal', profile_id: config.id, revision: config.revision } : null;
+});
+watch(reasoningKey, (key, _, cleanup) => {
+  if (!key) return;
+  const [profileId, , modelId] = JSON.parse(key);
+  const timer = setTimeout(async () => {
+    try {
+      const result = await request('model-capabilities', { profile_id: profileId, model: modelId }, 'model-capabilities');
+      if (result && key === reasoningKey.value) personalReasoning.value = { key, levels: result.reasoning_levels };
+    } catch { /* 未取得模型能力时使用模型默认值。 */ }
+  }, 180);
+  cleanup(() => { clearTimeout(timer); cancelChannel('model-capabilities'); });
+});
+watch(() => JSON.stringify([dictationModel.value, workspace.active_conversation_id, model.value]), () => {
+  cancelDictation();
+  dictationError.value = '';
+});
 const selectedConflictCount = computed(
   () =>
     conflicts.value.filter((item) =>
@@ -1621,6 +1710,8 @@ function clearDraft() {
   editingItem.value = null;
 }
 function wipe() {
+  cancelDictation();
+  dictationError.value = '';
   generation++;
   modelGeneration++;
   chatModelGeneration++;
@@ -1647,6 +1738,9 @@ function wipe() {
   selectedResourceIds.value = [];
   workMode.value = 'chat';
   accessMode.value = 'confirm';
+  reasoningEffort.value = '';
+  personalReasoning.value = null;
+  liveActivity.value = [];
   closeMenu();
   liveUsage.value = null;
   liveGoal.value = null;
@@ -1756,7 +1850,7 @@ function applyWorkspace(value, select = false) {
   const nextId = text(data.active_conversation_id);
   const transitioned = nextId !== previousId;
   if (transitioned && previousId) {
-    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, resourceIds: selectedResourceIds.value, mode: workMode.value, access: accessMode.value });
+    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, resourceIds: selectedResourceIds.value, mode: workMode.value, access: accessMode.value, effort: reasoningEffort.value });
   }
   Object.assign(workspace, {
     active_conversation_id: nextId,
@@ -1787,11 +1881,13 @@ function applyWorkspace(value, select = false) {
     liveUsage.value = null;
     liveGoal.value = null;
     liveSubtasks.value = [];
+    liveActivity.value = [];
   }
   if (select || transitioned) {
     history.value = readHistory(activeConversation.value?.history);
     if (activeConversation.value) {
       workMode.value = (transitioned && promptDrafts.get(nextId)?.mode) || activeConversation.value.work_mode || 'chat';
+      reasoningEffort.value = promptDrafts.get(nextId)?.effort ?? activeConversation.value.reasoning_effort ?? '';
       source.value =
         activeConversation.value.mode === 'personal'
           ? activeConversation.value.profile_id || 'legacy'
@@ -1855,7 +1951,8 @@ function applyProfiles(value) {
 }
 function applySchool(value) {
   if (!value || typeof value !== 'object') return;
-  school.value = { enabled: value.enabled === true, model: text(value.model) };
+  school.value = { enabled: value.enabled === true, model: text(value.model), revision: text(value.revision),
+    reasoning_levels: Array.isArray(value.reasoning_levels) ? value.reasoning_levels : [], transcription_model: text(value.transcription_model) };
   if (source.value === 'school') model.value = school.value.model;
 }
 function applyToolConnection(value) {
@@ -1980,6 +2077,7 @@ function applyBootstrap(value) {
   steering.value = run?.steering || [];
   steerOpen.value = run?.steer_open === true;
   liveSubtasks.value = run?.subtasks || [];
+  liveActivity.value = run?.status === 'running' && Array.isArray(run.activity) ? run.activity : [];
   liveUsage.value = run?.usage || null;
   liveGoal.value = run?.goal || null;
   applyOperationState(run || value);
@@ -1993,10 +2091,7 @@ function applyBootstrap(value) {
       value.tools_status ||
       value.tool_status
   );
-  activeText.value =
-    run && ['running', 'error', 'cancelled'].includes(run.status)
-      ? text(run.text)
-      : '';
+  activeText.value = run?.status === 'running' ? text(run.text) : '';
   if (value.memory_error) error.value = text(value.memory_error);
   else if (run?.status === 'error')
     error.value = text(run.error) || '任务执行失败。';
@@ -2173,6 +2268,8 @@ function openEditor(type, item = null) {
       name: item?.name || '',
       endpoint: item?.endpoint || '',
       model: item?.model || '',
+      reasoning_profile: item?.reasoning_profile || '',
+      transcription_model: item?.transcription_model || '',
       api_key: '',
       clear_key: false
     });
@@ -2232,6 +2329,8 @@ function profilePayload() {
     enabled: draft.enabled,
     endpoint: draft.endpoint.trim(),
     model: draft.model.trim(),
+    reasoning_profile: draft.reasoning_profile,
+    transcription_model: draft.transcription_model.trim(),
     api_key: draft.api_key || '',
     clear_key: draft.clear_key === true
   };
@@ -2643,6 +2742,7 @@ async function send(newGoal = false, queued = null) {
       mode: source.value === 'school' ? 'school' : 'personal',
       ...(source.value !== 'school' ? { profile_id: source.value } : {}),
       model: model.value.trim(),
+      reasoning_effort: effectiveEffort.value,
       work_mode: workMode.value,
       access_mode: accessMode.value,
       resume_goal: resume,
@@ -2663,6 +2763,7 @@ async function send(newGoal = false, queued = null) {
       accessMode.value = queued.access_mode;
       source.value = queued.mode === 'school' ? 'school' : queued.profile_id;
       model.value = queued.model;
+      reasoningEffort.value = queued.reasoning_effort || '';
     } else {
       prompt.value = '';
       attachments.value = [];
@@ -2674,6 +2775,7 @@ async function send(newGoal = false, queued = null) {
     liveUsage.value = null;
     liveGoal.value = null;
     liveSubtasks.value = [];
+    liveActivity.value = [];
     toolStatus.value = text(value.tools_status || value.tool_status);
     runId.value = value.run_id;
     pollError.value = '';
@@ -2700,6 +2802,8 @@ async function poll() {
   polling = true;
   const id = runId.value;
   const version = generation;
+  const list = messageList.value;
+  const following = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 72;
   try {
     const value = await request('poll', { run_id: id });
     if (!value || id !== runId.value || version !== generation) return;
@@ -2717,6 +2821,7 @@ async function poll() {
     liveUsage.value = value.usage || null;
     liveGoal.value = value.goal || null;
     liveSubtasks.value = value.subtasks || [];
+    liveActivity.value = Array.isArray(value.activity) ? value.activity : [];
     activeText.value = text(value.text);
     toolStatus.value = text(value.tools_status || value.tool_status);
     if (value.status === 'running') schedulePoll();
@@ -2730,6 +2835,7 @@ async function poll() {
           { role: 'assistant', text: activeText.value }
         ].slice(-60);
       activeText.value = '';
+      liveActivity.value = [];
       if (value.status === 'error')
         error.value = text(value.error) || '任务执行失败。';
       if (value.status === 'cancelled')
@@ -2752,7 +2858,7 @@ async function poll() {
         resumeQueueIfReady();
       }
     } else throw new Error('客户端返回的任务状态无效。');
-    scrollMessages();
+    if (following) scrollMessages();
   } catch (reason) {
     if (disposed || id !== runId.value || version !== generation) return;
     if (busy.value) {

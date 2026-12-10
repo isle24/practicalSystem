@@ -323,6 +323,38 @@ h3 {
   background: transparent;
 }
 .message .copy-reply:hover { color: inherit; background: var(--sidebar); }
+.agent-activity { display: grid; min-width: 0; gap: 4px; margin: 0 0 8px; }
+.agent-activity-step { min-width: 0; color: var(--muted); }
+.agent-activity-step > summary {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 7px 3px 0;
+  border-radius: 5px;
+  list-style: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-activity-step > summary::-webkit-details-marker { display: none; }
+.agent-activity-step > summary:hover { color: inherit; background: var(--sidebar); }
+.agent-activity-step > summary svg { flex: none; }
+.agent-activity-step[open] .agent-activity-chevron { transform: rotate(90deg); }
+.agent-activity-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-activity-state { flex: none; font-variant-numeric: tabular-nums; }
+.agent-activity-state[data-state='waiting'] { color: var(--caution); }
+.agent-activity-state:is([data-state='failed'], [data-state='denied']) { color: var(--error); }
+.message .agent-activity-thinking, .agent-activity-detail {
+  margin: 2px 0 5px 20px;
+  padding: 4px 12px;
+  border-inline-start: 1px solid var(--border);
+  font-size: 12px;
+}
+.message .agent-activity-thinking { max-height: 220px; overflow: auto; overscroll-behavior: contain; }
+.agent-activity-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.agent-activity-detail button { border: 0; background: transparent; color: inherit; text-decoration: underline; padding: 3px 4px; }
 .agent-markdown {
   min-width: 0;
   max-width: 100%;
@@ -476,6 +508,12 @@ h3 {
 }
 .run-controls .full-access { color: var(--caution); }
 .composer .composer-model-trigger { width: max-content; max-inline-size: min(100%, 228px); }
+.composer-effort { max-width: 114px; }
+.composer .composer-microphone { flex: 0 0 34px; display: grid; place-items: center; padding: 0; }
+.composer .composer-microphone.recording { color: var(--error); background: var(--error-bg); }
+.agent-dictation-status { display: flex; align-items: center; gap: 10px; margin: 0 7px 5px; color: var(--muted); font-size: 12px; }
+.agent-dictation-status [role='alert'] { color: var(--error); }
+.agent-dictation-status button { border: 0; background: transparent; color: inherit; padding: 2px 4px; }
 .composer .composer-send {
   display: inline-grid;
   place-items: center;
@@ -922,6 +960,8 @@ h3 {
   .item-heading { align-items: flex-start; }
   .item-card { padding: 14px; }
   .composer-model-picker { right: -38px; }
+  .composer-right { flex-wrap: wrap; }
+  .composer .composer-model-trigger { max-inline-size: min(100%, 140px); }
   .composer-menu[data-agent-menu="access"] > .composer-popover { left: max(-74px, -15vw); width: min(260px, 64vw); }
   .plugin-controls { margin-left: 0; }
 }

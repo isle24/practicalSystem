@@ -7,6 +7,7 @@ use tokio_util::sync::CancellationToken;
 pub(crate) struct View {
     window: WebviewWindow,
     pub closed: CancellationToken,
+    pub dictation: Mutex<Option<(u64, CancellationToken)>>,
     pub office_files: Mutex<HashMap<String, crate::agent_files::ConversationFiles>>,
     pending: Mutex<Option<Pending>>,
 }
@@ -145,6 +146,7 @@ impl View {
         Self {
             window,
             closed: CancellationToken::new(),
+            dictation: Mutex::new(None),
             office_files: Mutex::default(),
             pending: Mutex::new(None),
         }

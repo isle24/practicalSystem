@@ -272,6 +272,26 @@ pub fn normalize(scope: &Value, stored: Value) -> Value {
     data
 }
 
+pub fn history_for_scope(history: &Value, scope: &Value) -> Value {
+    let mut history = history.as_array().cloned().unwrap_or_default();
+    history.retain_mut(|item| {
+        let Some(message) = item.as_object_mut() else {
+            return true;
+        };
+        let owner = message.remove("activity_scope");
+        if owner.as_ref() != Some(scope) {
+            message.remove("activity");
+            message.remove("activity_run_id");
+            message.remove("activity_contains_reply");
+            if owner.is_some() && message.contains_key("run_status") {
+                return false;
+            }
+        }
+        true
+    });
+    json!(history)
+}
+
 pub fn view(data: &Value) -> Value {
     let mut visible = data.clone();
     if let Some(object) = visible.as_object_mut() {
@@ -281,6 +301,7 @@ pub fn view(data: &Value) -> Value {
     }
     if let Some(items) = visible["conversations"].as_array_mut() {
         for item in items {
+            item["history"] = history_for_scope(&item["history"], &data["scope"]);
             let show_project = item["project_scope"] == data["scope"];
             let same_execution_scope = item["execution_scope"] == data["scope"];
             let show_files = show_project && item["id"] == data["active_conversation_id"];

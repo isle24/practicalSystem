@@ -1418,6 +1418,7 @@ pub async fn agent_request(
             | "queue-message"
             | "remove-queued"
             | "steer"
+            | "cancel-transcription"
             | "pending-confirmation"
             | "decide-confirmation"
     ) {
@@ -1436,6 +1437,8 @@ pub async fn agent_request(
                 | "save"
                 | "delete-profile"
                 | "models"
+                | "model-capabilities"
+                | "transcribe"
                 | "probe"
                 | "workspace"
                 | "workspace-edit"
@@ -1471,6 +1474,7 @@ pub async fn agent_request(
         | "reconnect"
         | "restart-business-task" => 180,
         "models" | "probe" => 45,
+        "transcribe" => 55,
         _ => 30,
     };
     let result = tokio::select! {

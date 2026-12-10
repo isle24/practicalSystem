@@ -31,6 +31,8 @@ impl Drop for Store {
 
 pub fn summary(item: &Value) -> Value {
     json!({"id":item["id"],"name":item["name"],"endpoint":item["endpoint"],"model":item["model"],
+        "transcription_model":item["transcription_model"],
+        "reasoning_profile":item["reasoning_profile"],
         "enabled":item["enabled"]==true,"has_key":item["api_key"].as_str().is_some_and(|key|!key.is_empty()),
         "revision":item["revision"],"cloud_revision":item["cloud_revision"],
         "pending_sync":item["revision"]!=item["synced_revision"]})
@@ -63,6 +65,8 @@ fn update_revision(item: &mut Value, previous: Option<&Value>) {
                 && old["endpoint"] == item["endpoint"]
                 && old["api_key"] == item["api_key"]
                 && old["model"] == item["model"]
+                && old["reasoning_profile"].as_str().unwrap_or("")
+                    == item["reasoning_profile"].as_str().unwrap_or("")
         })
         .map(context_revision)
         .filter(|id| !id.is_empty())
@@ -74,6 +78,15 @@ fn update_revision(item: &mut Value, previous: Option<&Value>) {
 fn validate_config(value: &Value) -> Result<(), String> {
     let endpoint = text(value, "endpoint", 500)?;
     let model = text(value, "model", 160)?;
+    if value.get("transcription_model").is_some() {
+        text(value, "transcription_model", 160)?;
+    }
+    if value
+        .get("reasoning_profile")
+        .is_some_and(|profile| !matches!(profile.as_str(), Some("" | "openai" | "deepseek")))
+    {
+        return Err("思考参数协议无效".into());
+    }
     let key = value["api_key"].as_str().ok_or("模型密钥格式无效")?;
     if key.len() > 2048 || key.chars().any(char::is_control) {
         return Err("模型密钥格式或长度无效".into());
@@ -201,6 +214,12 @@ impl Store {
         }
         item["endpoint"] = json!(text(input, "endpoint", 500)?);
         item["model"] = json!(text(input, "model", 160)?);
+        if input.get("transcription_model").is_some() {
+            item["transcription_model"] = json!(text(input, "transcription_model", 160)?);
+        }
+        if let Some(profile) = input.get("reasoning_profile") {
+            item["reasoning_profile"] = profile.clone();
+        }
         let mut key = text(input, "api_key", 2048)?;
         let clear = input["clear_key"].as_bool().unwrap_or(false);
         if !clear
@@ -305,7 +324,18 @@ impl Store {
         let mut item = json!({"id":id,"name":cloud["name"],"endpoint":cloud["endpoint"],"model":cloud["model"],
             "enabled":cloud["enabled"],"api_key":cloud["api_key"],"cloud_id":remote_id,"cloud_revision":cloud["revision"],
             "cloud_attempted":true,"deleted":false});
-        update_revision(&mut item, self.find(&id));
+        let previous = self.find(&id);
+        if let Some(local) = previous.filter(|local| local["endpoint"] == item["endpoint"]) {
+            if let Some(model) = local.get("transcription_model") {
+                item["transcription_model"] = model.clone();
+            }
+            if local["model"] == item["model"] {
+                if let Some(profile) = local.get("reasoning_profile") {
+                    item["reasoning_profile"] = profile.clone();
+                }
+            }
+        }
+        update_revision(&mut item, previous);
         item["synced_revision"] = item["revision"].clone();
         if remote_id == "legacy" {
             item["cloud_id"] = json!("");

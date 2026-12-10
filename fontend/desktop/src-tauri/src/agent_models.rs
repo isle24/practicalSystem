@@ -1,8 +1,76 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{error::Error, io::ErrorKind, sync::OnceLock, time::Duration};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use zeroize::Zeroize;
+
+mod stream;
+
+pub enum Progress<'a> {
+    Buffered,
+    Text(&'a str, bool),
+    Thinking(&'a str, bool, bool),
+}
+
+pub(super) use stream::public_text as public_progress;
+
+pub fn reasoning_levels(endpoint: &str, model: &str, profile: &str) -> &'static [&'static str] {
+    match profile {
+        "openai" => return &["low", "medium", "high"],
+        "deepseek" if model == "deepseek-v4-pro" => return &["high", "max"],
+        "deepseek" => return &["low", "high", "max"],
+        _ => (),
+    }
+    let Ok(target) = self::endpoint(endpoint) else {
+        return &[];
+    };
+    let matches = |name: &str| {
+        model == name
+            || model
+                .strip_prefix(name)
+                .is_some_and(|suffix| suffix.starts_with("-20") && suffix.len() == 11)
+    };
+    match target.host_str() {
+        Some("api.deepseek.com") if model == "deepseek-v4-pro" => &["high", "max"],
+        Some("api.deepseek.com") if matches!(model, "deepseek-flash" | "deepseek-v4-flash") => {
+            &["low", "high", "max"]
+        }
+        Some("api.openai.com")
+            if ["gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano"]
+                .into_iter()
+                .any(matches) =>
+        {
+            &["none", "low", "medium", "high", "xhigh"]
+        }
+        Some("api.openai.com") if matches("gpt-5.1") => &["none", "low", "medium", "high"],
+        Some("api.openai.com")
+            if ["gpt-5", "gpt-5-mini", "gpt-5-nano"]
+                .into_iter()
+                .any(matches) =>
+        {
+            &["minimal", "low", "medium", "high"]
+        }
+        Some("api.openai.com") if ["o3", "o3-mini", "o4-mini"].into_iter().any(matches) => {
+            &["low", "medium", "high"]
+        }
+        _ => &[],
+    }
+}
+
+pub fn deepseek_reasoning(endpoint: &str, model: &str, profile: &str) -> bool {
+    profile == "deepseek"
+        || (profile.is_empty()
+            && matches!(
+                model,
+                "deepseek-flash"
+                    | "deepseek-v4-flash"
+                    | "deepseek-v4-pro"
+                    | "deepseek-reasoner"
+                    | "deepseek-chat"
+            )
+            && self::endpoint(endpoint).is_ok_and(|url| url.host_str() == Some("api.deepseek.com")))
+}
 
 pub fn endpoint(value: &str) -> Result<Url, String> {
     if value.len() > 500 || value.chars().any(char::is_control) || value.contains('\\') {
@@ -41,6 +109,10 @@ impl Failure {
 
     pub fn reply(&self) -> Value {
         json!({"type":"rpc_result","error":true,"error_code":self.code,"http_status":self.status})
+    }
+
+    pub fn unsupported_stream(&self) -> bool {
+        self.code == "stream_unsupported"
     }
 
     fn message(&self) -> String {
@@ -123,6 +195,7 @@ fn http_failure(status: u16, value: &Value, models: bool) -> Failure {
                 .or_else(|| value["error"]["type"].as_str())
                 .unwrap_or("");
             match (status, kind) {
+                (_, "stream_interrupted") => "stream_interrupted",
                 (400 | 404 | 422, "model_not_found" | "invalid_model" | "model_not_supported") => {
                     "model_not_found"
                 }
@@ -135,6 +208,7 @@ fn http_failure(status: u16, value: &Value, models: bool) -> Failure {
                     "tools" | "functions" => "tools_rejected",
                     "tool_choice" | "function_call" => "tool_choice_rejected",
                     "max_tokens" | "max_completion_tokens" => "output_tokens_rejected",
+                    "stream" => "stream_unsupported",
                     "messages" => "messages_rejected",
                     _ => "request_invalid",
                 },
@@ -205,6 +279,11 @@ pub fn redact(value: &mut Value, key: &str) -> bool {
 pub fn redact_messages(messages: &mut Value, key: &str) {
     if let Some(items) = messages.as_array_mut() {
         for message in items {
+            for field in ["reasoning_content", "reasoningContent"] {
+                if let Some(text) = message.get_mut(field) {
+                    redact(text, key);
+                }
+            }
             if let Some(content) = message.get_mut("content") {
                 if let Some(parts) = content.as_array_mut() {
                     for part in parts {
@@ -239,6 +318,7 @@ pub async fn complete(
     config: &Value,
     body: &Value,
     cancel: &CancellationToken,
+    mut progress: impl FnMut(Progress<'_>),
 ) -> Result<Value, Failure> {
     let target = endpoint(config["endpoint"].as_str().unwrap_or(""))
         .map_err(|_| Failure::new("configuration"))?;
@@ -257,12 +337,18 @@ pub async fn complete(
     let input = body
         .as_object()
         .ok_or_else(|| Failure::new("request_invalid"))?;
-    if input
-        .keys()
-        .any(|key| !["messages", "tools", "tool_choice", "max_tokens"].contains(&key.as_str()))
-        || body["messages"]
-            .as_array()
-            .is_none_or(|items| items.is_empty() || items.len() > 64)
+    if input.keys().any(|key| {
+        ![
+            "messages",
+            "tools",
+            "tool_choice",
+            "max_tokens",
+            "reasoning_effort",
+        ]
+        .contains(&key.as_str())
+    }) || body["messages"]
+        .as_array()
+        .is_none_or(|items| items.is_empty() || items.len() > 64)
         || body
             .get("tools")
             .is_some_and(|tools| tools.as_array().is_none_or(|items| items.len() > 32))
@@ -285,6 +371,21 @@ pub async fn complete(
         return Err(Failure::new("payload_too_large"));
     }
     let mut request = body.clone();
+    let profile = config["reasoning_profile"].as_str().unwrap_or("");
+    let levels = reasoning_levels(target.as_str(), model, profile);
+    if let Some(effort) = body.get("reasoning_effort") {
+        if effort.as_str().is_none_or(|value| !levels.contains(&value)) {
+            return Err(Failure::new("request_invalid"));
+        }
+        if deepseek_reasoning(target.as_str(), model, profile) {
+            request["thinking"] = json!({"type":"enabled"});
+        }
+    }
+    if target.host_str() == Some("api.openai.com") && !levels.is_empty() {
+        if let Some(tokens) = request.as_object_mut().unwrap().remove("max_tokens") {
+            request["max_completion_tokens"] = tokens;
+        }
+    }
     redact_messages(&mut request["messages"], key);
     if let Some(tools) = request.get_mut("tools").and_then(Value::as_array_mut) {
         for tool in tools {
@@ -305,75 +406,222 @@ pub async fn complete(
         }
     }
     request["model"] = json!(model);
-    request["stream"] = json!(false);
+    request["stream"] = json!(true);
+    if matches!(
+        target.host_str(),
+        Some("api.openai.com" | "api.deepseek.com")
+    ) {
+        request["stream_options"] = json!({"include_usage":true});
+    }
     let operation = async {
-        let response = client(180)?
-            .post(target)
-            .bearer_auth(key)
-            .json(&request)
-            .send()
-            .await
-            .map_err(|reason| connection_failure(&reason, https))?;
-        let response = response_json(response, 4 * 1024 * 1024, false).await?;
-        let choice = response["choices"]
-            .as_array()
-            .and_then(|items| items.first())
-            .ok_or_else(|| Failure::new("response_protocol"))?;
-        let message = &choice["message"];
-        if !message.is_object() {
-            return Err(Failure::new("response_protocol"));
-        }
-        let mut value = json!({"choices":[{"message":{"role":message["role"],"content":message["content"],"tool_calls":message["tool_calls"]},"finish_reason":choice["finish_reason"]}]});
-        if let Some(usage) = response["usage"].as_object() {
-            let mut counts = serde_json::Map::new();
-            for field in [
-                "prompt_tokens",
-                "completion_tokens",
-                "total_tokens",
-                "prompt_cache_hit_tokens",
-                "prompt_cache_miss_tokens",
-            ] {
-                if let Some(count) = usage.get(field).and_then(Value::as_u64) {
-                    counts.insert(field.into(), json!(count));
+        let client = client(180)?;
+        loop {
+            let response = client
+                .post(target.clone())
+                .bearer_auth(key)
+                .header(
+                    reqwest::header::ACCEPT,
+                    "text/event-stream, application/json",
+                )
+                .json(&request)
+                .send()
+                .await
+                .map_err(|reason| connection_failure(&reason, https))?;
+            match receive(response, key, &mut progress).await {
+                Err(failure)
+                    if failure.code == "stream_unsupported" && request["stream"] == true =>
+                {
+                    request["stream"] = json!(false);
+                    request.as_object_mut().unwrap().remove("stream_options");
                 }
-            }
-            if let Some(cached) =
-                response["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64()
-            {
-                counts.insert(
-                    "prompt_tokens_details".into(),
-                    json!({"cached_tokens":cached}),
-                );
-            }
-            value["usage"] = Value::Object(counts);
-        }
-        redact(&mut value["choices"][0]["message"]["content"], key);
-        if let Some(calls) = value["choices"][0]["message"]["tool_calls"].as_array_mut() {
-            for call in calls {
-                let function = call
-                    .get_mut("function")
-                    .and_then(Value::as_object_mut)
-                    .ok_or_else(|| Failure::new("response_protocol"))?;
-                let arguments = function
-                    .get_mut("arguments")
-                    .filter(|value| value.is_string())
-                    .ok_or_else(|| Failure::new("response_protocol"))?;
-                redact(arguments, key);
+                result => return result,
             }
         }
-        if serde_json::to_vec(&value)
-            .map_err(|_| Failure::new("response_protocol"))?
-            .len()
-            > 4 * 1024 * 1024 - 1024
-        {
-            return Err(Failure::new("response_size"));
-        }
-        Ok(value)
     };
     tokio::select! { biased;
         _ = cancel.cancelled() => Err(Failure::new("cancelled")),
         result = operation => result,
     }
+}
+
+pub async fn receive(
+    response: reqwest::Response,
+    key: &str,
+    mut progress: impl FnMut(Progress<'_>),
+) -> Result<Value, Failure> {
+    let streaming = response.status().is_success()
+        && response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
+            });
+    let response = if streaming {
+        stream::read(response, key, &mut progress).await?
+    } else {
+        if response.status().is_success() {
+            progress(Progress::Buffered);
+        }
+        response_json(response, 4 * 1024 * 1024, false).await?
+    };
+    finish_reply(&response, key, progress)
+}
+
+pub fn finish_reply(
+    response: &Value,
+    key: &str,
+    mut progress: impl FnMut(Progress<'_>),
+) -> Result<Value, Failure> {
+    let value = normalize_completion(response, key)?;
+    let answer = &value["choices"][0]["message"];
+    for (field, summary) in [("reasoning_content", false), ("reasoning_summary", true)] {
+        if let Some(text) = answer[field].as_str().filter(|text| !text.is_empty()) {
+            progress(Progress::Thinking(text, summary, true));
+        }
+    }
+    if let Some(text) = answer["content"].as_str().filter(|text| !text.is_empty()) {
+        progress(Progress::Text(text, true));
+    }
+    Ok(value)
+}
+
+fn normalize_completion(response: &Value, key: &str) -> Result<Value, Failure> {
+    let choice = response["choices"]
+        .as_array()
+        .and_then(|items| items.first())
+        .ok_or_else(|| Failure::new("response_protocol"))?;
+    let message = &choice["message"];
+    if !message.is_object() {
+        return Err(Failure::new("response_protocol"));
+    }
+    let mut value = json!({"choices":[{"message":{"role":message["role"],"content":message["content"],"tool_calls":message["tool_calls"],"reasoning_content":message["reasoning_content"].as_str(),"reasoning_summary":message["reasoning_summary"].as_str()},"finish_reason":choice["finish_reason"]}]});
+    if let Some(usage) = response["usage"].as_object() {
+        let mut counts = serde_json::Map::new();
+        for field in [
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens",
+        ] {
+            if let Some(count) = usage.get(field).and_then(Value::as_u64) {
+                counts.insert(field.into(), json!(count));
+            }
+        }
+        if let Some(cached) = response["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64() {
+            counts.insert(
+                "prompt_tokens_details".into(),
+                json!({"cached_tokens":cached}),
+            );
+        }
+        value["usage"] = Value::Object(counts);
+    }
+    redact(&mut value["choices"][0]["message"]["content"], key);
+    redact(
+        &mut value["choices"][0]["message"]["reasoning_content"],
+        key,
+    );
+    redact(
+        &mut value["choices"][0]["message"]["reasoning_summary"],
+        key,
+    );
+    if let Some(calls) = value["choices"][0]["message"]["tool_calls"].as_array_mut() {
+        if !calls.is_empty()
+            && matches!(
+                choice["finish_reason"].as_str(),
+                Some("length" | "content_filter")
+            )
+        {
+            return Err(Failure::new("stream_interrupted"));
+        }
+        for call in calls {
+            if let Some(id) = call.get_mut("id") {
+                redact(id, key);
+            }
+            let function = call
+                .get_mut("function")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| Failure::new("response_protocol"))?;
+            let arguments = function
+                .get_mut("arguments")
+                .filter(|value| value.is_string())
+                .ok_or_else(|| Failure::new("response_protocol"))?;
+            redact(arguments, key);
+        }
+    }
+    if serde_json::to_vec(&value)
+        .map_err(|_| Failure::new("response_protocol"))?
+        .len()
+        > 4 * 1024 * 1024 - 1024
+    {
+        return Err(Failure::new("response_size"));
+    }
+    Ok(value)
+}
+
+pub fn audio(input: &Value) -> Result<(&str, Vec<u8>, &'static str), String> {
+    let mime = input["mime"].as_str().unwrap_or("");
+    let bytes = STANDARD
+        .decode(input["audio"].as_str().unwrap_or(""))
+        .map_err(|_| "录音格式无效")?;
+    let extension = match mime {
+        "audio/webm" if bytes.starts_with(b"\x1a\x45\xdf\xa3") => "webm",
+        "audio/mp4" if bytes.get(4..8) == Some(b"ftyp") => "m4a",
+        "audio/ogg" if bytes.starts_with(b"OggS") => "ogg",
+        "audio/wav" if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") => "wav",
+        _ => return Err("录音格式无效".into()),
+    };
+    if bytes.len() > 1024 * 1024 {
+        return Err("录音超过 1 MiB，请缩短后重试".into());
+    }
+    Ok((mime, bytes, extension))
+}
+
+pub async fn transcribe(
+    config: &Value,
+    mime: &str,
+    bytes: Vec<u8>,
+    extension: &str,
+) -> Result<Value, String> {
+    let mut target = endpoint(config["endpoint"].as_str().unwrap_or(""))?;
+    let base = target
+        .path()
+        .strip_suffix("/chat/completions")
+        .unwrap_or("");
+    target.set_path(&format!("{base}/audio/transcriptions"));
+    let model = config["transcription_model"]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .ok_or("当前提供方未配置转写模型")?;
+    let key = config["api_key"].as_str().unwrap_or("");
+    let file = reqwest::multipart::Part::bytes(bytes)
+        .file_name(format!("recording.{extension}"))
+        .mime_str(mime)
+        .map_err(|_| "录音格式不受支持")?;
+    let form = reqwest::multipart::Form::new()
+        .text("model", model.to_owned())
+        .part("file", file);
+    let response = client(45)
+        .map_err(|failure| failure.message())?
+        .post(target.clone())
+        .bearer_auth(key)
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|reason| connection_failure(&reason, target.scheme() == "https").message())?;
+    let value = response_json(response, 256 * 1024, false)
+        .await
+        .map_err(|failure| failure.message())?;
+    let text = value["text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or("转写服务没有返回文字")?;
+    Ok(json!({"text":stream::public_text(text, key, true)}))
 }
 
 pub async fn inspect(

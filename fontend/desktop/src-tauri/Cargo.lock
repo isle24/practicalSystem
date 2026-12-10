@@ -3537,7 +3537,7 @@ checksum = "439ee305def115ba05938db6eb1644ff94165c5ab5e9420d1c1bcedbba909391"
 
 [[package]]
 name = "practical-system-desktop"
-version = "0.3.82"
+version = "0.3.83"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -3914,6 +3914,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
