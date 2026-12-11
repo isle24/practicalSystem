@@ -967,6 +967,20 @@ img.app-glyph:not(.menu-artwork) {
   overflow: hidden;
 }
 
+.external-module-entry {
+  display: grid;
+  height: 100%;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px;
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+
+.external-module-entry p { margin: 0; }
+
 .profile-app {
   min-height: 0;
   height: 100%;

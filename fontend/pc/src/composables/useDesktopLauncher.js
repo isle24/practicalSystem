@@ -189,6 +189,7 @@ export function useDesktopLauncher(options) {
     launchableModuleIds,
     moduleShortcutKeys,
     favoriteDesktopShortcuts,
+    favoriteShortcutFromFavorite,
     visibleDesktopModules,
     launcherModules,
     orderedAllModules,

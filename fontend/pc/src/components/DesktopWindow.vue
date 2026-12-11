@@ -21,6 +21,7 @@
         <div v-if="$slots.actions" class="window-title-actions" @mousedown.stop @dblclick.stop>
           <slot name="actions" />
         </div>
+        <button v-if="tourEnabled" type="button" class="window-tour-help" title="查看操作指引" aria-label="查看操作指引" @mousedown.stop @dblclick.stop @click.stop="requestTour(true)">?</button>
       </div>
       <div class="window-controls" @dblclick.stop>
         <button class="window-control-minimize" title="最小化" aria-label="最小化" @mousedown.stop @click.stop="emit('minimize')"><Minus :size="14" /></button>
@@ -65,9 +66,10 @@ const props = defineProps({
   initiallyMaximized: Boolean,
   active: { type: Boolean, default: false },
   appearance: { type: String, default: 'windows' },
+  tourEnabled: Boolean,
 });
 
-const emit = defineEmits(['close', 'focus', 'minimize']);
+const emit = defineEmits(['close', 'focus', 'minimize', 'tour']);
 const handles = ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw'];
 const windowRef = ref(null);
 const frame = reactive({
@@ -83,6 +85,7 @@ const registration = useMaximizedWindow();
 watch(maximized, value => value ? registration.register() : registration.unregister(), { flush: 'sync' });
 const restoreFrame = ref(null);
 let workspaceObserver = null;
+let opening = Promise.resolve();
 
 const windowStyle = computed(() => ({
   left: `${frame.left}px`,
@@ -104,6 +107,14 @@ function focusWindow() {
   if (!props.active) {
     emit('focus');
   }
+}
+
+async function requestTour(force = false) {
+  if (!props.tourEnabled) return;
+  if (force) focusWindow();
+  const element = windowRef.value;
+  await opening;
+  if (element === windowRef.value && props.active) emit('tour', element, force);
 }
 
 function startResize(event, direction) {
@@ -273,10 +284,41 @@ onMounted(() => {
   if (props.initiallyMaximized) toggleMaximize();
   workspaceObserver = new ResizeObserver(fitToWorkspace);
   workspaceObserver.observe(windowRef.value.parentElement);
+  if (props.tourEnabled) {
+    opening = Promise.allSettled(windowRef.value.getAnimations()
+      .filter(animation => 'animationName' in animation)
+      .map(animation => animation.finished))
+      .then(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    if (props.active) requestTour();
+  }
 });
+
+watch(() => props.active, active => { if (active) requestTour(); }, { flush: 'post' });
 
 onBeforeUnmount(() => {
   stop();
   workspaceObserver?.disconnect();
 });
 </script>
+
+<style scoped>
+.window-tour-help {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 8px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.window-tour-help:hover { background: var(--surface); }
+.window-tour-help:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+</style>

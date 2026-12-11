@@ -19,6 +19,7 @@
         :href="item.href || '#'"
         class="side-item"
         :class="{ active: activeKey === item.key }"
+        :data-tour-panel="item.key"
         :aria-current="activeKey === item.key ? 'page' : undefined"
         :title="collapsed ? item.name : ''"
         :aria-label="item.name"

@@ -12,7 +12,7 @@ defineEmits(['select', 'refresh']);
     <header class="expense-workspace-head">
       <div v-if="!$slots['page-heading']" class="expense-workspace-title"><h2>经费管理</h2><p>{{ description }}</p></div>
       <nav v-if="tabs.length" class="expense-workspace-tabs" aria-label="经费办理">
-        <button v-for="[key,title] in tabs" :key="key" type="button" :aria-pressed="active === key" @click="$emit('select',key)">{{ title }}</button>
+        <button v-for="[key,title] in tabs" :key="key" type="button" :data-tour-panel="key" :aria-pressed="active === key" @click="$emit('select',key)">{{ title }}</button>
       </nav>
       <div v-if="showRefresh || $slots.actions" class="expense-workspace-actions">
         <button v-if="showRefresh" type="button" :disabled="refreshDisabled" @click="$emit('refresh')">刷新</button>

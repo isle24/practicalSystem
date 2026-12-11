@@ -20,7 +20,7 @@
             <p>{{ item.description || '暂无说明' }}</p>
             <small class="plugin-permission">{{ item.permission_description || '由学校管理员配置入口权限。' }}</small>
           </div>
-          <footer class="plugin-card-actions">
+          <footer class="plugin-card-actions" :data-tour="item.status !== 'disabled' ? 'plugin-open' : null">
             <BusinessRecordCheck :row="item" />
             <RowActionMenu :aria-label="`${item.name}的操作`">
               <el-button type="primary" :icon="ExternalLink" :disabled="item.status === 'disabled'" @click="open(item)">打开</el-button>

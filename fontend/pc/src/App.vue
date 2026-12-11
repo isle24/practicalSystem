@@ -176,9 +176,11 @@
         :initially-maximized="win.module.id === 'educationSync' && canViewEducationPlanInbox"
         :active="focusedWindowId === win.id"
         :appearance="desktopStyleMode"
+        :tour-enabled="Boolean(moduleTourKey(win.module))"
         @focus="focusWindow(win.id)"
         @minimize="minimizeWindow(win.id)"
         @close="closeWindow(win.id)"
+        @tour="(element, force) => startModuleTour(win, element, force)"
       >
         <template v-if="win.module.id !== 'profile'" #actions>
           <button type="button" class="window-guide-button" title="操作说明" @click="openGuide(win)">
@@ -187,7 +189,12 @@
           </button>
         </template>
 
-        <div v-if="win.module.id === 'profile'" class="profile-app">
+        <EmbeddedExternalPage v-if="win.externalItem" :item="win.externalItem" @close="win.externalItem = null" />
+        <div v-else-if="win.externalEntry" class="external-module-entry">
+          <p v-if="win.module.auth_mode === 'oidc'">将使用当前学校账号发起授权。</p>
+          <el-button type="primary" data-tour="external-open" @click="launchExternalModuleWindow(win)">打开{{ win.module.name }}</el-button>
+        </div>
+        <div v-else-if="win.module.id === 'profile'" class="profile-app">
           <ProfileSettingsLayout v-model="profileSection" :guide="operationGuideForWindow(win)" :desktop="isDesktopClient" :can-choose-wallpaper="localTheme.look.personalAllowed.value">
             <template #help>
               <el-button :icon="BookOpen" @click="openGuide(win)">操作说明</el-button>
@@ -2940,7 +2947,16 @@
                 </div>
 
                 <PluginPanel v-else-if="win.module.id === 'pluginCenter'" :can-manage="isSchoolConfigRole()" />
-                <FavoritePanel v-else-if="win.module.id === 'favorite'" :ref="panel => setFavoritePanelRef(win.id, panel)" :key="workspaceContextKey" :session-key="workspaceContextKey" :is-desktop="isFavoriteDesktop" :set-desktop="setFavoriteDesktopShortcut" @changed="refreshFavoriteShortcuts" />
+                <FavoritePanel
+                  v-else-if="win.module.id === 'favorite'"
+                  :ref="panel => setFavoritePanelRef(win.id, panel)"
+                  :key="workspaceContextKey"
+                  :session-key="workspaceContextKey"
+                  :is-desktop="isFavoriteDesktop"
+                  :set-desktop="setFavoriteDesktopShortcut"
+                  @changed="refreshFavoriteShortcuts"
+                  @open-module="(item, mode) => openModule(desktopLauncher.favoriteShortcutFromFavorite(item), { openMode: mode ?? item.open_mode ?? '' })"
+                />
                 <NotebookPanel page-heading="PageHeading" v-else-if="win.module.id === 'notebook'" :key="noteSessionKey" :ref="el => setNotebookRef(win.id, el)" :request="request" :session-key="noteSessionKey" />
                 <ReleaseNotesPanel page-heading="PageHeading" v-else-if="win.module.id === 'releaseNotes'" :request="request" />
                 <SchoolSettingsPanel v-else-if="win.module.id === 'config' && win.panel === 'schoolAppearance' && canManageConfig" :super-admin="permissionState.context.role_type === 'super_admin' && !permissionState.context.sso_impersonated" @updated="applyLoginPageData" />
@@ -4494,7 +4510,7 @@
     <WechatBindingGate :show="wechatShow" :state="wechatBinding.state" :status="wechatStatus" :account-name="operatorName" :role-name="roleText" :in-wechat="wechatBinding.inWechat" :binding-url="wechatBindingUrl" :dismissible="!wechatBlocked" @start="wechatBinding.start" @bind="wechatBinding.bind" @recheck="wechatBinding.recheck" @copy="wechatBinding.copyLink" @close="wechatBinding.close" @logout="submitLogout" />
     <OperationDialog :visible="Boolean(currentExternalItem)" title="外部网页" @close="currentExternalItem = null"><EmbeddedExternalPage v-if="currentExternalItem" :item="currentExternalItem" @close="currentExternalItem = null" /></OperationDialog>
     <DesktopUpdateStatus />
-    <ReleaseNotice v-if="isLoggedIn && !wechatBlocked" :key="noteSessionKey" :request="request" :session-key="noteSessionKey" :suppressed="desktopLauncherState.visible" @open="openModule(modules.find(item => item.id === 'releaseNotes'))" />
+    <ReleaseNotice v-if="isLoggedIn && !wechatBlocked" :key="noteSessionKey" :request="request" :session-key="noteSessionKey" :suppressed="desktopLauncherState.visible || Boolean(moduleTour)" @open="openModule(modules.find(item => item.id === 'releaseNotes'))" />
     <Teleport to="body">
       <div v-if="passwordRecoveryVisible && !desktopIsLocked" class="password-recovery-mask" role="dialog" aria-modal="true" aria-label="找回密码" @keydown.esc.prevent="passwordRecoveryVisible = false" @click.self="passwordRecoveryVisible = false">
         <PasswordRecovery :request="request" :public-origin="publicSchoolOrigin" @close="passwordRecoveryVisible = false" @done="passwordRecovered" />
@@ -4502,6 +4518,14 @@
     </Teleport>
   </div>
   <DesktopLockScreen v-if="desktopLock.supported && desktopIsLocked" :lock="desktopLockDisplay" :public-origin="publicSchoolOrigin" />
+  <ModuleOnboardingTour
+    v-if="moduleTour"
+    :key="moduleTour.windowId"
+    :steps="moduleTour.steps"
+    :window-element="moduleTour.element"
+    @finish="finishModuleTour"
+    @dismiss="moduleTour = null"
+  />
   </el-config-provider>
 </template>
 
@@ -4557,7 +4581,7 @@ import DesktopTitlebar from './components/DesktopTitlebar.vue';
 import WechatLogin from '../../shared/components/WechatLogin.vue';
 import IamLogin from '../../shared/components/IamLogin.vue';
 import EmbeddedExternalPage from './components/EmbeddedExternalPage.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
 import { TABLE_WIDTH_SCOPE } from './utils/tableWidths';
 import CourseScoreTable from './components/CourseScoreTable.vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -4614,6 +4638,8 @@ import {
   Workflow,
 } from '@lucide/vue';
 import DesktopWindow from './components/DesktopWindow.vue';
+import ModuleOnboardingTour from './components/ModuleOnboardingTour.vue';
+import { moduleTourKey, tourConfig } from './config/tourConfig';
 import FavoritePanel from './components/FavoritePanel.vue';
 import ReleaseManager from './components/ReleaseManager.vue';
 import DatabaseSchemaPanel from './components/DatabaseSchemaPanel.vue';
@@ -6304,6 +6330,12 @@ const favoriteDesktopShortcuts = desktopLauncher.favoriteDesktopShortcuts;
 const showGlobalSearchResults = computed(() => globalSearchKeyword.value && globalSearchResults.value.length > 0);
 const visibleWindows = computed(() => openWindows.filter(win => !win.minimized));
 const focusedWindow = computed(() => visibleWindows.value.find(win => win.id === focusedWindowId.value));
+const moduleTour = shallowRef(null);
+const completedModuleTours = new Set();
+const moduleTourAvailable = computed(() => isLoggedIn.value && !desktopIsLocked.value && !workspaceFrozen.value && !wechatBlocked.value);
+watch([focusedWindow, moduleTourAvailable], ([win, available]) => {
+  if (!available || win?.id !== moduleTour.value?.windowId) moduleTour.value = null;
+});
 const taskbarWindows = computed(() => openWindows.filter(win => win.module.id !== 'message'
   && !(desktopStyleMode.value === 'mac' && visibleDesktopModules.value.some(module => module.id === win.module.id))));
 const canManageConfig = computed(() => hasPermission('config:manage') && ['super_admin', 'school_admin'].includes(permissionState.context.role_type));
@@ -8226,21 +8258,13 @@ function openGlobalSearchModule(module) {
 
 function openModule(module, options = {}) {
   if (wechatBlocked.value || workspaceFrozen.value || !module || !canShowModule(module)) return;
-  const mode = options.skipOpenPreference === true ? '' : desktopOpenPreferences.getMode(String(module.id));
-  if (module?.type === 'favoriteLink' && module.url) {
-    openExternalLink(module, mode || undefined).catch(error => ElMessage.error(error.message));
-    return;
-  }
+  const mode = options.openMode ?? (options.skipOpenPreference === true ? '' : desktopOpenPreferences.getMode(String(module.id)));
   const external = desktopModuleExternalUrl(module);
-  if (external) {
-    const targetMode = mode || 'browser';
-    if (targetMode === 'client' && external.origin === new URL(publicSchoolOrigin).origin) {
-      const local = new URL(external.href);
-      const base = new URL(window.location.origin);
-      local.host = base.host; local.protocol = base.protocol;
-      window.open(local.href, '_blank', 'noopener,noreferrer');
+  if ((module.type === 'favoriteLink' && module.url) || external) {
+    if (moduleTourKey(module)) {
+      openModuleWindow(module, { reuse: true, externalEntry: { href: external?.href || module.url, mode } });
     } else {
-      openExternalLink({ url: external.href }, targetMode).catch(error => ElMessage.error(error.message));
+      launchExternalModule(module, external, mode).catch(error => ElMessage.error(error.message));
     }
     return;
   }
@@ -8258,6 +8282,38 @@ function openModule(module, options = {}) {
     return;
   }
   openModuleWindow(module, { reuse: module.id !== 'notebook' });
+}
+
+async function launchExternalModule(module, external, mode, onCurrent) {
+  if (module.type === 'favoriteLink') return openExternalLink(module, mode || undefined, onCurrent);
+  const targetMode = mode || 'browser';
+  if (targetMode === 'client' && external.origin === new URL(publicSchoolOrigin).origin) {
+    const local = new URL(external.href);
+    const base = new URL(window.location.origin);
+    local.host = base.host;
+    local.protocol = base.protocol;
+    window.open(local.href, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  return openExternalLink({ url: external.href }, targetMode, onCurrent);
+}
+
+function launchExternalModuleWindow(win) {
+  if (!moduleTourAvailable.value) return;
+  const entry = win.externalEntry;
+  const module = win.module.source === 'menu'
+    ? allLaunchableModules.value.find(item => item.id === win.module.id)
+    : win.module;
+  const url = desktopModuleExternalUrl(module);
+  if (!module || !canShowModule(module) || (module.type !== 'favoriteLink' && !url)) {
+    ElMessage.error('学校应用入口已不可用');
+    return;
+  }
+  const workspace = workspaceContextKey.value;
+  const current = () => win.externalEntry === entry && workspace === workspaceContextKey.value && openWindows.includes(win);
+  launchExternalModule(module, url, entry.mode, item => {
+    if (current()) win.externalItem = item;
+  }).catch(error => { if (current()) ElMessage.error(error.message); });
 }
 
 const educationSyncResultModules = {
@@ -8446,7 +8502,7 @@ function openLauncherModule(module) {
 function handleDesktopSearchShortcut(event) {
   if (event.defaultPrevented || event.isComposing || event.repeat || !(event.metaKey || event.ctrlKey) || event.altKey
     || event.shiftKey || event.key.toLowerCase() !== 'k' || !isCampusOs.value || !isLoggedIn.value
-    || desktopIsLocked.value || workspaceFrozen.value || desktopLauncherState.visible
+    || desktopIsLocked.value || workspaceFrozen.value || desktopLauncherState.visible || moduleTour.value
     || !document.querySelector('.desktop-shell-campus-os')) return;
   const dialogs = document.querySelectorAll('body > .operation-mask, .el-overlay-dialog[aria-modal="true"]');
   if (document.body.classList.contains('el-popup-parent--hidden') || [...dialogs].some(dialog => dialog.getClientRects().length)) return;
@@ -8937,6 +8993,13 @@ function openModuleWindow(module, options = {}) {
   if (existing) {
     existing.minimized = false;
     focusWindow(existing.id);
+    if (options.externalEntry) {
+      existing.module = module;
+      if (existing.externalEntry?.href !== options.externalEntry.href || existing.externalEntry?.mode !== options.externalEntry.mode) {
+        existing.externalEntry = options.externalEntry;
+        existing.externalItem = null;
+      }
+    }
     if (module.id === 'config') existing.panel = normalizeConfigPanel(existing.panel);
     if (module.id === 'companyManage') existing.panel = normalizeBaseManagementPanel(existing.panel);
     return;
@@ -8947,6 +9010,7 @@ function openModuleWindow(module, options = {}) {
   const win = {
     id: `${module.id}-${Date.now()}`,
     module,
+    externalEntry: options.externalEntry,
     panel: defaultPanelForModule(module),
     minimized: false,
     left: frame.left,
@@ -8958,6 +9022,34 @@ function openModuleWindow(module, options = {}) {
   openWindows.push(win);
   focusedWindowId.value = win.id;
   if (module.id === 'companyManage') win.panel = normalizeBaseManagementPanel(win.panel);
+}
+
+function startModuleTour(win, element, force) {
+  if (!moduleTourAvailable.value || focusedWindow.value?.id !== win.id) return;
+  const moduleKey = moduleTourKey(win.module);
+  if (!moduleKey) return;
+
+  const storageKey = `sxxt_tour_completed_${moduleKey}`;
+  if (!force) {
+    if (moduleTour.value || completedModuleTours.has(storageKey)) return;
+    try { if (localStorage.getItem(storageKey) === '1') return; } catch {}
+  }
+  const config = tourConfig[moduleKey];
+  const steps = typeof config === 'function'
+    ? config({
+      internshipPanelName: internshipRolePanelName,
+      settingsPanels: configSidebarItemsForCurrentRole(),
+      canViewExpenses: hasPermission('expense:view'),
+    })
+    : config;
+  if (steps.length) moduleTour.value = { windowId: win.id, steps, element, storageKey };
+}
+
+function finishModuleTour() {
+  const { storageKey } = moduleTour.value;
+  try { localStorage.setItem(storageKey, '1'); }
+  catch { completedModuleTours.add(storageKey); }
+  moduleTour.value = null;
 }
 
 function defaultWindowFrame(index = 0) {
@@ -9802,6 +9894,11 @@ function menuModuleChildren(menuId) {
 }
 
 function openMenuModuleChild(item) {
+  const module = menuModuleItems.value.find(entry => entry.menuId === item.id);
+  if (module && moduleTourKey(module)) {
+    openModule(module);
+    return;
+  }
   if (item?.url) {
     window.open(backendUrl(item.url), '_blank', 'noopener,noreferrer');
     return;

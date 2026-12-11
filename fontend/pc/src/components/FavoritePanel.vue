@@ -50,6 +50,7 @@ import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { request, backendUrl } from '../api/client';
 import { isExternalLinkOpening, openExternalLink } from '../utils/externalLinks';
+import { externalModuleTourKey } from '../config/tourConfig';
 import AppIcon from '../../../shared/components/AppIcon.vue';
 import IconUpload from './IconUpload.vue';
 import OperationDialog from './OperationDialog.vue';
@@ -61,7 +62,7 @@ const embeddedItem = ref(null);
 const credentialItem = ref(null);
 const { enabled: directListDelete } = useBusinessRecords('favorite.item');
 const props = defineProps({ sessionKey: { type: String, required: true }, isDesktop: { type: Function, required: true }, setDesktop: { type: Function, required: true } });
-const emit = defineEmits(['changed']);
+const emit = defineEmits(['changed', 'open-module']);
 const items = ref([]), keyword = ref(''), scope = ref(''), error = ref('');
 const scopeLabels = { personal: '个人收藏', school: '学校共享', college: '学院共享', accounts: '指定人员' };
 const shareScopes = ref(['personal']);
@@ -168,6 +169,10 @@ function targetSignature(row) { return JSON.stringify([row.college_ids || [], ro
 async function open(row, mode) {
   const context = sourceContext();
   if (!currentContext(context)) return;
+  if (row.url && externalModuleTourKey(row.title)) {
+    if (row.can_open !== false) emit('open-module', row, mode);
+    return;
+  }
   try { await openExternalLink(row, mode, item => { if (currentContext(context)) embeddedItem.value = item; }); }
   catch (reason) { if (currentContext(context)) ElMessage.error(reason.message); }
 }

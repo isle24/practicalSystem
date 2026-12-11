@@ -21,7 +21,7 @@ const current = computed(() => tabs.value.find(tab => tab.id === props.modelValu
     <aside class="profile-navigation">
       <div class="profile-navigation-title">个人设置</div>
       <nav aria-label="个人设置分类">
-        <button v-for="tab in tabs" :key="tab.id" type="button" :class="{ active: current.id === tab.id }" :aria-current="current.id === tab.id ? 'page' : undefined" @click="emit('update:modelValue', tab.id)">
+        <button v-for="tab in tabs" :key="tab.id" type="button" :data-tour-panel="tab.id" :class="{ active: current.id === tab.id }" :aria-current="current.id === tab.id ? 'page' : undefined" @click="emit('update:modelValue', tab.id)">
           <AppIcon :menu-key="tab.id" :icon="tab.icon" :size="20" />
           <span>{{ tab.label }}</span>
         </button>
