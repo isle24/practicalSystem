@@ -27,7 +27,7 @@ export function implementationProjectOptions(options, form, isStudent) {
     const reason = Number(project.implementation_id) && Number(project.implementation_id) !== Number(form.id)
       ? '已有实施申请' : !form.id && project.practice_mode === 'distributed' && !isStudent ? '须由学生本人发起' : '';
     return { ...project, value: project.id, disabled: Boolean(reason),
-      label: [project.practice_mode === 'distributed' ? '分散' : '集中', project.title].join(' · ') + (reason ? `（${reason}）` : '') };
+      label: [project.practice_mode === 'distributed' ? '分散' : '集中', project.title, project.academic_year].filter(Boolean).join(' · ') + (reason ? `（${reason}）` : '') };
   });
   if (form.id && form.project_id && !projects.some(item => Number(item.id) === Number(form.project_id))) {
     projects.push({ id: form.project_id, value: form.project_id, label: form.project_title || '原项目', practice_mode: form.practice_mode, disabled: true });

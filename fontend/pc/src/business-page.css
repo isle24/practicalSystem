@@ -77,6 +77,21 @@
 .business-page-actions > button:not(.el-button):is(:hover, .active) { color: var(--primary-ink); border-color: var(--primary-border); }
 .business-page-actions > button:disabled { opacity: .6; cursor: default; }
 .business-page-header > .operation-route { grid-column: 1; }
+.business-page-header:not(:has(> .operation-route)) > .business-page-actions { grid-row: 1; }
+.operation-mask:has(> .expense-guide-drawer) {
+  padding: 0;
+  justify-items: end;
+  grid-template-rows: minmax(0, 1fr);
+  backdrop-filter: none;
+}
+.operation-dialog.expense-guide-drawer {
+  width: min(500px, 100vw);
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  animation: none;
+}
+.expense-guide-drawer .guide-content { align-content: start; }
 .business-page-header:has(.operation-route-details[open]) > .operation-route { grid-column: 1 / -1; }
 .business-page-header:has(.operation-route-details[open]) > .business-page-actions { grid-row: 1; }
 .business-page :is(.internship-panel, .admin-panel, .internship-overview-work, .practice-overview-work, .message-center-panel, .menu-module-card) { gap: 12px; }

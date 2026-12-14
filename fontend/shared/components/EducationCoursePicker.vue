@@ -6,7 +6,7 @@ import SearchableChoice from './SearchableChoice.vue';
 const props = defineProps({
   modelValue: { type: String, default: '' }, selected: Object, depId: [Number, String],
   fetchCourses: { type: Function, required: true }, label: { type: String, default: '课程代码' },
-  disabled: Boolean, required: Boolean, purpose: { type: String, default: 'plan' },
+  disabled: Boolean, required: Boolean, validationMessage: String, purpose: { type: String, default: 'plan' },
 });
 const emit = defineEmits(['update:modelValue', 'select']);
 const fieldId = useId(), picker = ref(null), rows = ref([]), saved = ref(null);
@@ -83,11 +83,14 @@ onBeforeUnmount(cancel);
     <label :for="fieldId"><FormFieldLabel :required="required">{{ label }}</FormFieldLabel></label>
     <SearchableChoice :id="fieldId" ref="picker" :model-value="modelValue" :selected-label="selectedLabel" :options="options" :label="label"
       placeholder="输入课程代码或名称选择" :disabled="disabled" :required="required" :loading="loading" :error="error" :has-more="hasMore"
+      :validation-error-id="validationMessage ? fieldId + '-error' : undefined"
       empty-text="没有匹配的教学计划或同步课程，请核对搜索条件和教务数据。" more-text="加载更多课程"
       @search="search" @more="load" @retry="load" @close="cancel" @update:model-value="select" />
+    <small v-if="validationMessage" :id="fieldId + '-error'" class="education-course-error" role="alert">{{ validationMessage }}</small>
   </div>
 </template>
 
 <style scoped>
 .education-course-choice { display: grid; min-width: 0; align-content: start; gap: 5px; font-size: 14px; }
+.education-course-error { color: var(--course-error, #b4233a); font-size: 12px; }
 </style>

@@ -133,7 +133,7 @@ function searchTeachers(keyword = '') {
   searchTimer = window.setTimeout(async () => {
     searching.value = true;
     try {
-      const result = await fetchTeacherSyncTeachers({ keyword: String(keyword || '').trim(), page: 1, page_size: 50 });
+      const result = await fetchTeacherSyncTeachers({ keyword: String(keyword || '').trim(), page: 1, page_size: 10 });
       if (sequence === searchSequence) {
         teacherOptions.value = result.items || [];
       }

@@ -1,0 +1,39 @@
+.expense-ledger-panel { display: grid; align-content: start; gap: 12px; min-width: 0; font-size: 13px; }
+.expense-ledger-panel h3,.expense-ledger-panel h4 { margin: 0; color: inherit; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.expense-ledger-block { min-width: 0; border: 1px solid var(--expense-line); border-radius: 8px; background: var(--expense-surface); }
+.expense-ledger-head,.expense-ledger-toolbar,.expense-ledger-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.expense-ledger-head { justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--expense-line); }
+.expense-ledger-head > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.expense-ledger-toolbar { align-items: end; padding: 10px 12px; border: 1px solid var(--expense-line); border-radius: 8px; background: var(--expense-subtle); }
+.expense-ledger-block > .expense-excel { margin: 8px 12px; }
+.expense-ledger-subtle,.expense-ledger-head span,.expense-ledger-status { color: var(--expense-muted); font-size: 12px; }
+.expense-ledger-status { margin: 0; padding: 8px 12px; background: var(--expense-subtle); border-inline-start: 3px solid var(--expense-blue); overflow-wrap: anywhere; }
+.expense-ledger-head button,.expense-ledger-actions button,.expense-ledger-button { min-height: 30px; max-width: 100%; box-sizing: border-box; padding: 4px 10px; border: 1px solid var(--expense-line); border-radius: 6px; background: var(--expense-surface); color: var(--expense-text); font: inherit; line-height: 1.4; cursor: pointer; }
+.expense-ledger-panel button.primary { color: var(--ui-primary-contrast); background: var(--ui-primary); border-color: var(--ui-primary); }
+.expense-ledger-panel button:disabled { opacity:.5; cursor: default; }
+.expense-ledger-panel :focus-visible { outline: 2px solid var(--expense-blue); outline-offset: 1px; }
+.expense-ledger-filter,.expense-ledger-fields > label { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: 13px; }
+.expense-ledger-filter { min-width: 145px; color: var(--expense-muted); }
+.expense-ledger-filter select,.expense-ledger-fields > label > :is(input,select,textarea),.expense-ledger-number { min-height: 34px; box-sizing: border-box; max-width: 100%; min-width: 0; width: 100%; padding: 5px 8px; font: inherit; color: var(--expense-text); border: 1px solid var(--expense-line); border-radius: 6px; background: var(--expense-surface); }
+.expense-ledger-number { text-align: right; }
+.expense-ledger-form { display: grid; gap: 12px; padding:12px; min-width: 0; background: var(--expense-subtle); }
+.expense-ledger-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 12px; min-width: 0; }
+.expense-ledger-fields > .wide { grid-column: span 2; }
+.expense-ledger-form > footer { justify-content: flex-end; }
+.expense-ledger-link { padding: 4px 0; border: 0; background: transparent; color: var(--expense-blue); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.expense-ledger-summary { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 10px 12px; background: var(--expense-subtle); }
+.expense-ledger-summary dt { font-size: 12px; color: var(--expense-muted); }
+.expense-ledger-summary dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; font-weight: 600; }
+.expense-ledger-negative { color: var(--app-danger,var(--danger,#ad343d)); }
+@container expense (max-width: 620px) {
+  .expense-ledger-toolbar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+  .expense-ledger-filter { min-width: 0; }
+  .expense-ledger-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .expense-ledger-fields > .wide { grid-column: 1 / -1; }
+  .expense-ledger-filter select,.expense-ledger-fields > label > :is(input,select,textarea),.expense-ledger-number { min-height: 44px; font-size: 16px; }
+  .expense-ledger-actions button,.expense-ledger-head button,.expense-ledger-button,.expense-ledger-link { min-height: 44px; }
+  .expense-ledger-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@container expense (max-width: 360px) {
+  .expense-ledger-fields { grid-template-columns: minmax(0,1fr); }
+}

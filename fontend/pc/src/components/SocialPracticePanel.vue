@@ -41,7 +41,7 @@
       </PageHeading>
       <div class="social-stat-filters">
         <el-select v-model="state.filters.grade_id" clearable filterable placeholder="请选择年级"><el-option v-for="item in state.options.grades" :key="item.grade_id" :label="item.grade_name" :value="item.grade_id" /></el-select>
-        <el-select v-model="state.filters.dep_id" clearable filterable placeholder="请选择学院"><el-option v-for="item in state.options.departments" :key="item.dep_id" :label="item.dep_name" :value="item.dep_id" /></el-select>
+        <el-select v-model="state.filters.dep_id" clearable filterable placeholder="请选择学院"><el-option v-for="item in listDepartments(state.options, 'social_practice')" :key="item.dep_id" :label="item.dep_name" :value="item.dep_id" /></el-select>
         <el-button type="primary" @click="loadStatistics">查询</el-button>
       </div>
       <div class="social-overview-grid social-stat-summary"><article v-for="item in statisticCards" :key="item.key"><span class="social-overview-icon" :class="item.tone"><component :is="item.icon" :size="17" /></span><div><small>{{ item.label }}</small><strong>{{ state.statistics.summary?.[item.key] || 0 }}</strong></div></article></div>
@@ -174,7 +174,8 @@
     >
       <form ref="formElement" class="social-practice-form" :class="{ 'social-editor-form': structuredForm, 'social-project-form': state.form.resource === 'project' }" @submit.prevent>
         <SocialLegacyCourseBinding v-if="state.form.resource === 'plan' && state.form.id && !(state.form.course_fields && 'education_source' in state.form.course_fields)" :key="state.form.id" :form="state.form" :fetch-courses="fetchSocialPracticePlanCourses" :save-plan="saveSocialPractice" @busy="state.saving = $event" />
-        <SocialCoursePlanFields v-if="state.form.resource === 'plan' && state.form.course_fields" :form="state.form" :options="state.options" :fetch-courses="fetchSocialPracticePlanCourses" />
+        <SocialCoursePlanFields v-if="state.form.resource === 'plan' && state.form.course_fields" ref="coursePlanFields"
+          :form="state.form" :options="state.options" :busy="state.saving" :fetch-courses="fetchSocialPracticePlanCourses" />
         <template v-else-if="state.form.resource === 'plan'">
           <label class="span-2"><FormFieldLabel required help="保存草稿时也须填写，最多 180 字">计划名称</FormFieldLabel><input :disabled="!!state.form.education_course_key || state.form.education_course_locked" v-model="state.form.title" maxlength="180" placeholder="请输入社会实践计划名称"></label>
           <label><FormFieldLabel required help="保存时必填；须选择已启用年级">年级</FormFieldLabel><el-select v-model="state.form.grade_id" filterable placeholder="请选择年级" @change="normalizePlanScopes"><el-option v-for="item in state.options.grades" :key="item.grade_id" :label="item.grade_name" :value="item.grade_id" /></el-select></label>
@@ -223,7 +224,7 @@
         </template>
 
         <SocialProjectFields v-else-if="state.form.resource === 'project'" :form="state.form" :options="state.options" :is-student="isStudent"
-          :plan="selectedProjectPlan" :plan-name="state.form.plan_id ? linkedProjectPlanName : ''" :original-lead="projectPlan.original?.lead"
+          :plan="selectedProjectPlan" :plan-name="state.form.plan_id ? linkedProjectPlanName : ''" :fetch-options="fetchSocialPracticeOptions" :fetch-students="fetchSocialPracticeEligibleStudents" :original-lead="projectPlan.original?.lead"
           :plan-ready="projectPlanReady" :plan-message="projectPlanMessage" :plan-issue="Boolean(projectPlan.error || (state.form.plan_id && !selectedProjectPlanEligibility.canCreate))"
           :checking="state.saving || projectPlan.checking" @recheck="validateProjectPlan">
           <template #plan-select>
@@ -242,7 +243,7 @@
           <label><FormFieldLabel required help="保存时必填；须选择当前账号可访问的计划">所属计划</FormFieldLabel><el-select-v2 v-model="state.form.plan_id" filterable placeholder="请选择计划" :disabled="Boolean(state.form.id)" @change="changeDeclarationPlan" :options="editablePlans" :props="{ label: 'display_name', value: 'id' }" /></label>
           <label><FormFieldLabel required >原申报类型</FormFieldLabel><output>{{ state.form.declaration_type === 'team' ? '团队申报' : '个人申报' }}</output></label>
           <label v-if="state.form.declaration_type === 'team'"><FormFieldLabel required help="请选择分别提交或共同提交">团队提交</FormFieldLabel><el-select v-model="state.form.team_submit_mode" placeholder="请选择团队提交方式"><el-option label="分别提交" value="individual" /><el-option label="共同提交" value="shared" /></el-select></label>
-          <label v-if="!state.form.assigned_teacher_id"><FormFieldLabel :required="false" help="保存草稿可不选；提交前须已选择或由管理员分配教师。管理员分配模式下请勿自行选择">指导教师</FormFieldLabel><el-select-v2 v-model="state.form.selected_teacher_id" filterable placeholder="请选择指导教师" :options="teacherSelectOptions" /></label>
+          <label v-if="!state.form.assigned_teacher_id"><FormFieldLabel :required="false" help="保存草稿可不选；提交前须已选择或由管理员分配教师。管理员分配模式下请勿自行选择">指导教师</FormFieldLabel><SocialTeacherChoice v-model="state.form.selected_teacher_id" :fetch-options="fetchSocialPracticeOptions" /></label>
           <p v-else class="social-project-note">指导教师已分配为 {{ state.form.assigned_teacher_name }}。</p>
           <label v-if="state.form.declaration_type === 'team'" class="span-2">
             <FormFieldLabel submit-required help="至少选择一名其他成员，提交前须确认加入">团队成员</FormFieldLabel>
@@ -459,7 +460,7 @@
     <OperationDialog :visible="state.dialog.type === 'assignTeachers'" title="分配指导教师" :busy="state.saving" @close="closeDialog">
       <div class="social-assignment-form">
         <div v-for="(item, index) in state.assignment.teachers" :key="index" class="social-inline-row teacher-row">
-          <label><FormFieldLabel required help="保留本行时必选，教师不能重复">教师</FormFieldLabel><el-select-v2 v-model="item.teacher_id" filterable placeholder="请选择教师" :options="teacherSelectOptions" /></label>
+          <label><FormFieldLabel required help="保留本行时必选，教师不能重复">教师</FormFieldLabel><SocialTeacherChoice v-model="item.teacher_id" :fetch-options="fetchSocialPracticeOptions" required project :selected="item.original" :excluded="state.assignment.teachers.map(row => row.teacher_id)" /></label>
           <label><FormFieldLabel required help="配置中须恰有一名负责人">教师角色</FormFieldLabel><el-select v-model="item.teacher_role" placeholder="请选择教师角色"><el-option label="负责人" value="leader" /><el-option label="指导教师" value="guide" /></el-select></label>
           <label><FormFieldLabel :required="false" help="0 表示不限制分配人数">指导容量</FormFieldLabel><el-input-number v-model="item.capacity" :min="0" :max="10000" /></label>
           <el-button link type="danger" @click="state.assignment.teachers.splice(index, 1)">移除</el-button>
@@ -485,7 +486,7 @@
 
     <OperationDialog :visible="state.dialog.type === 'assignDeclarationTeacher'" title="分配分散项目指导教师" :busy="state.saving" @close="closeDialog">
       <div class="social-assignment-form">
-        <label class="social-assignment-field"><FormFieldLabel required help="须选择已启用且有权限访问的教师">指导教师</FormFieldLabel><el-select-v2 v-model="state.assignment.declarationTeacherId" filterable placeholder="请选择指导教师" :options="teacherSelectOptions" /></label>
+        <label class="social-assignment-field"><FormFieldLabel required help="须选择已启用且有权限访问的教师">指导教师</FormFieldLabel><SocialTeacherChoice v-model="state.assignment.declarationTeacherId" :fetch-options="fetchSocialPracticeOptions" required /></label>
         <small class="social-assignment-hint">分配后教师需要在确认期限内确认，申报审核会使用最新的确认结果。</small>
       </div>
       <template #footer><el-button @click="closeDialog">取消</el-button><el-button type="primary" :loading="state.saving" @click="submitDeclarationTeacherAssignment">保存分配</el-button></template>
@@ -502,7 +503,7 @@
 
     <OperationDialog :visible="state.dialog.type === 'teacherReselect'" title="重新选择指导教师" :busy="state.saving" @close="closeDialog">
       <div class="social-assignment-form">
-        <label class="social-assignment-field"><FormFieldLabel required help="须选择已启用且有权限访问的教师">指导教师</FormFieldLabel><el-select-v2 v-model="state.assignment.declarationTeacherId" filterable placeholder="请选择其他指导教师" :options="teacherSelectOptions" /></label>
+        <label class="social-assignment-field"><FormFieldLabel required help="须选择已启用且有权限访问的教师">指导教师</FormFieldLabel><SocialTeacherChoice v-model="state.assignment.declarationTeacherId" :fetch-options="fetchSocialPracticeOptions" required /></label>
         <small class="social-assignment-hint">仅在教师拒绝后可重新选择，确认超时由管理员分配，次数受计划配置限制。</small>
       </div>
       <template #footer><el-button @click="closeDialog">取消</el-button><el-button type="primary" :loading="state.saving" @click="submitTeacherReselect">提交选择</el-button></template>
@@ -545,9 +546,9 @@ import SocialPracticeNavigation from '../../../shared/components/SocialPracticeN
 import SocialCoursePlanFields from '../../../shared/components/SocialCoursePlanFields.vue';
 import SocialLegacyCourseBinding from '../../../shared/components/SocialLegacyCourseBinding.vue';
 import SocialImplementationFields from '../../../shared/components/SocialImplementationFields.vue';
-import { newSocialCoursePlan, socialCoursePlanError } from '../../../shared/socialCoursePlan';
+import { newSocialCoursePlan } from '../../../shared/socialCoursePlan';
 import { implementationProjectOptions, pairedTeacherSummary, projectImplementationProgress, useSocialPracticeNavigation } from '../../../shared/socialPracticeProjects';
-import { socialPracticeTeacherName } from '../../../shared/socialPracticeTeacherName';
+import SocialTeacherChoice from '../../../shared/components/SocialTeacherChoice.vue';
 import SocialProjectFields from '../../../shared/components/SocialProjectFields.vue';
 import SocialProjectContent from '../../../shared/components/SocialProjectContent.vue';
 import SocialPracticeInsuranceChoice from '../../../shared/components/SocialPracticeInsuranceChoice.vue';
@@ -563,7 +564,7 @@ import { creditRecognized, historicalCompletion, isHistoricalPractice, practiceG
 import { useSocialPracticeStudentOptions } from '../../../shared/useSocialPracticeStudentOptions';
 import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { filterAcademicClasses, filterAcademicProfessions } from '../../../shared/academicCascade';
+import { filterAcademicClasses, filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
 import { loadSocialPracticeListData, participantCourseFilters } from '../../../shared/socialPracticeList';
 import { ElMessage, ElMessageBox, ElSelectV2 } from 'element-plus';
 import {
@@ -634,7 +635,7 @@ const props = defineProps({
 });
 
 const panelDefinitions = {
-  plans: { resource: 'plan', title: '计划管理', description: '选择教务课程或手工填写计划，核对开课院系、授课对象和审批状态。', hint: '新增时可选择教务课程或手工填写，核对授课范围后提交审核，通过后发布。', columns: planColumns() },
+  plans: { resource: 'plan', title: '计划管理', description: '选择教务课程或手工填写计划，核对课程信息和审批状态。', hint: '核对课程信息后提交审核，审核通过后发布。已发布的计划可创建多个项目。', columns: planColumns() },
   centralized: { resource: 'project', title: '集中项目', description: '填写项目资料，查看实施审批进度。', columns: projectColumns() },
   implementations: { resource: 'implementation', title: '实施申请', description: '填写实施与经费资料，查看审批进度和集中项目报名记录。', columns: implementationColumns() },
   participants: { resource: 'participant', title: '报名情况', description: '按所属计划、项目、学生和指导教师查看实际配对。', columns: participantColumns() },
@@ -675,6 +676,7 @@ const materialFileInput = ref(null);
 const structuredForm = computed(() => ['project', 'implementation'].includes(state.form.resource) || (state.form.resource === 'plan' && Boolean(state.form.course_fields)));
 const implementationBudgetBlock = ref('');
 const formElement = ref(null);
+const coursePlanFields = ref(null);
 const courseEditor = ref(null);
 const courseEditorBusy = ref(false);
 const materialConfig = reactive({ project: null, loading: false });
@@ -703,7 +705,6 @@ const visibleAssignmentParticipants = computed(() => state.assignment.participan
 const visibleDetailParticipants = computed(() => (state.detail.participants || []).slice((detailParticipantPage.value - 1) * detailPageSize, detailParticipantPage.value * detailPageSize));
 const visibleDetailMembers = computed(() => (state.detail.members || []).slice((detailMemberPage.value - 1) * detailPageSize, detailMemberPage.value * detailPageSize));
 const visiblePlanImportItems = computed(() => state.planImport.items.slice((planImportPage.value - 1) * detailPageSize, planImportPage.value * detailPageSize));
-const teacherSelectOptions = computed(() => state.options.teachers.map(item => ({ label: [socialPracticeTeacherName(item.teacher_name) || '姓名待核实', item.teacher_num].filter(Boolean).join(' / '), value: item.teacher_id })));
 const studentSelectOptions = computed(() => studentOptions.items.map(item => ({ label: `${item.name} / ${item.student_num}`, value: Number(item.student_id) })));
 const assignmentTeacherSelectOptions = computed(() => state.assignment.teachers.map(item => ({ label: item.teacher_name || teacherName(item.teacher_id), value: item.teacher_id })));
 
@@ -809,7 +810,7 @@ const statisticCards = [{ key: 'plan_count', label: '计划总数', icon: Route,
 const listFilters = computed(() => [
   ...(panelResource.value === 'participant' ? participantCourseFilters : []),
   { key: 'grade_id', label: '年级', type: 'select', options: state.options.grades.map(item => ({ label: item.grade_name, value: item.grade_id })) },
-  { key: 'dep_id', label: '学院', type: 'select', options: state.options.departments.map(item => ({ label: item.dep_name, value: item.dep_id })) },
+  { key: 'dep_id', label: '学院', type: 'select', options: listDepartments(state.options, 'social_practice').map(item => ({ label: item.dep_name, value: item.dep_id })) },
   { key: 'profession_id', label: '专业', type: 'select', options: filterAcademicProfessions(state.options, state.filters).map(item => ({ label: item.profession_name, value: item.profession_id })) },
   { key: 'status', label: '状态', type: 'select', options: statusOptions },
   { key: 'keyword', label: '关键词', type: 'input', placeholder: '名称、学生、教师或内容' },
@@ -943,9 +944,10 @@ async function validateProjectPlan() {
   if (form.resource !== 'project' || !planId) return false;
   projectPlan.checking = true;
   try {
-    const latest = await fetchSocialPracticeOptions({ purpose: 'project_plans' });
+    const latest = await fetchSocialPracticeOptions({ purpose: 'project_plans', plan_id: planId });
     if (!current()) return false;
-    state.options.project_plans = latest.project_plans || [];
+    const match = (latest.project_plans || []).filter(item => Number(item.id) === Number(planId));
+    state.options.project_plans = projectPlans.value.flatMap(item => Number(item.id) === Number(planId) ? match : [item]);
     const eligibility = socialPracticeProjectPlanEligibility(selectedProjectPlan.value);
     projectPlan.checkedId = planId;
     if (!eligibility.canCreate) ElMessage.warning(eligibility.reason);
@@ -959,16 +961,18 @@ async function validateProjectPlan() {
 }
 
 /** 读取社会实践基础选项。 */
-async function ensureOptions(force = false) {
+async function ensureOptions(force = false, projectForm = false) {
   if (!force && state.options.loaded) return true;
   if (!force && optionsPromise) return optionsPromise;
   const request = ++optionsRequest;
   const context = generation;
   const promise = (async () => {
-    const data = await fetchSocialPracticeOptions();
+    const data = await fetchSocialPracticeOptions({
+      remote_teachers: 1, include_filters: state.options.filtersLoaded ? 0 : 1, purpose: projectForm ? 'project_form' : undefined,
+    });
     if (disposed || context !== generation || request !== optionsRequest) return false;
-    state.options = { ...emptyOptions(), ...data, projects: (data.projects || []).filter(project => !isHistoricalPractice(project)), loaded: true, filtersLoaded: true };
-    if (!state.filters.grade_id) state.filters.grade_id = data.current_grade_id || null;
+    state.options = { ...state.options, ...data, projects: (data.projects || []).filter(project => !isHistoricalPractice(project)), loaded: !projectForm, filtersLoaded: true };
+    if (!state.filters.grade_id) state.filters.grade_id = state.options.current_grade_id || null;
     return true;
   })();
   optionsPromise = promise;
@@ -1152,9 +1156,11 @@ async function openCreate(targetProject = null, targetResource = 'implementation
   const current = () => !disposed && context === generation && operation === readRequest;
   resetProjectPlan();
   try {
-    if (!await ensureOptions(['project', 'implementation'].includes(resource)) || !current()) return;
+    const hasPlanOptions = resource === 'plan' && state.options.filtersLoaded && planApprovalReady.value;
+    if (!hasPlanOptions && !await ensureOptions(['project', 'implementation'].includes(resource), resource === 'project')) return;
+    if (!current()) return;
     if (!requirePlanApprovalEngine(resource)) return;
-    state.form = resource === 'plan' ? { resource, id: null, ...newSocialCoursePlan(state.options) } : emptyForm(resource);
+    state.form = resource === 'plan' ? { resource, id: null, ...newSocialCoursePlan() } : emptyForm(resource);
     if (resource === 'project') Object.assign(state.form, { practice_mode: projectMode.value, capacity: projectMode.value === 'distributed' ? 1 : null });
     if (targetProject?.id) {
       state.form.project_id = targetProject.id;
@@ -1182,7 +1188,7 @@ async function openEdit(row) {
   const current = () => !disposed && context === generation && operation === readRequest;
   resetProjectPlan();
   try {
-    if (!await ensureOptions(['project', 'implementation'].includes(resource)) || !current()) return;
+    if (!await ensureOptions(['project', 'implementation'].includes(resource), resource === 'project') || !current()) return;
     if (!requirePlanApprovalEngine(resource)) return;
     let detail = row;
     if (workflowResources.includes(resource)) detail = await fetchSocialPracticeDetail(resource, row.id);
@@ -1237,8 +1243,7 @@ async function saveForm(submit, startImplementation = false) {
   if (submit && resource === 'implementation' && implementationBudgetBlock.value) { ElMessage.warning(implementationBudgetBlock.value); return; }
   if (resource === 'implementation' && Array.from(String(form.content || '').replace(/\s/gu, '')).length < 200) { ElMessage.warning('实施方案至少填写 200 个非空白字符'); return; }
   if (resource === 'plan' && form.course_fields) {
-    const error = socialCoursePlanError(form);
-    if (error) { ElMessage.warning(error); return; }
+    if (!coursePlanFields.value.validate()) return;
   } else if (resource === 'plan') {
     const invalid = planDateFields.value.find(field => field.error || (submit && !form[field.key]));
     if (invalid) {
@@ -1311,15 +1316,7 @@ async function handleRowAction({ action, row }) {
     if (document) return queueExport(document.payload);
     return;
   }
-  const operation = ++readRequest;
-  if (['assignTeachers', 'assignDeclarationTeacher', 'teacherReselect'].includes(action)) {
-    try {
-      if (!await ensureOptions() || operation !== readRequest) return;
-    } catch (error) {
-      if (operation === readRequest) ElMessage.error(error.message);
-      return;
-    }
-  }
+  readRequest++;
   if (action === 'view') return openDetail(row);
   if (action === 'timeline') return openTimeline(row);
   if (action === 'projectMaterial') return openCreate(row, 'material');
@@ -1565,13 +1562,13 @@ async function openTeacherAssignment(row) {
   const context = generation;
   const detail = await fetchSocialPracticeDetail('project', row.id);
   if (disposed || context !== generation || operation !== readRequest) return;
-  state.assignment = { projectId: row.id, teachers: detail.teachers?.length ? detail.teachers.map(item => ({ teacher_id: item.teacher_id, teacher_role: item.teacher_role, capacity: Number(item.capacity || 0) })) : [{ teacher_id: null, teacher_role: 'leader', capacity: Number(row.capacity || 0) }], participants: detail.participants || [] };
+  state.assignment = { projectId: row.id, teachers: detail.teachers?.length ? detail.teachers.map(item => ({ original: item, teacher_id: item.teacher_id, teacher_role: item.teacher_role, capacity: Number(item.capacity || 0) })) : [{ teacher_id: null, teacher_role: 'leader', capacity: Number(row.capacity || 0) }], participants: detail.participants || [] };
   state.dialog = { type: 'assignTeachers', title: '分配指导教师', row: { ...row, resource: 'project' } };
 }
 
 /** 保存项目教师分配。 */
 async function submitTeacherAssignment() {
-  await runAssignment(async () => assignSocialPracticeTeachers({ project_id: state.assignment.projectId, teachers: state.assignment.teachers }), '教师分配已保存');
+  await runAssignment(async () => assignSocialPracticeTeachers({ project_id: state.assignment.projectId, teachers: state.assignment.teachers.map(({ teacher_id, teacher_role, capacity }) => ({ teacher_id, teacher_role, capacity })) }), '教师分配已保存');
 }
 
 /** 打开项目学生分配。 */
@@ -1979,7 +1976,7 @@ async function loadFormProject(existing = {}) {
 
 /** 将详情数据转换为编辑表单。 */
 function formFromRow(resource, row) {
-  if (resource === 'plan' && row.course_fields) return { resource, id: row.id, ...newSocialCoursePlan(state.options), title: row.title, code: row.code, education_course_key: row.education_course_key ?? null, education_course_locked: row.education_course_locked, organizer_dep_id: row.organizer_dep_id, course_fields: row.course_fields };
+  if (resource === 'plan' && row.course_fields) return { resource, id: row.id, ...newSocialCoursePlan(), title: row.title, code: row.code, education_course_key: row.education_course_key ?? null, education_course_locked: row.education_course_locked, organizer_dep_id: row.organizer_dep_id, course_fields: row.course_fields };
   const form = emptyForm(resource);
   if (resource === 'plan') Object.assign(form, { code: row.code || '', education_course_key: row.education_course_key ?? null, education_course_locked: row.education_course_locked });
   if (resource === 'implementation') form.show_legacy_requirements = Boolean(row.venue_requirement || row.material_requirement);
@@ -1991,7 +1988,14 @@ function formFromRow(resource, row) {
     form.requirements = (row.requirements || []).map(item => ({ ...item, required_flag: item.required_flag === 'true' }));
     form.score_rules = (row.score_rules || []).map(item => ({ ...item, weight: Number(item.weight), max_score: Number(item.max_score) }));
   }
-  if (resource === 'project') form.insurance_enabled = Number(row.insurance_enabled || 0);
+  if (resource === 'project') {
+    form.insurance_enabled = Number(row.insurance_enabled || 0);
+    if (row.enrollment_student_count != null) {
+      form.audience_mode = 'student';
+      form.retained_students = Math.max(0, Number(row.enrollment_student_count) - form.enrollment_students.length);
+      form.enrollment_profession_ids = [];
+    }
+  }
   if (resource === 'declaration') form.member_student_ids = (row.members || []).filter(item => item.member_role !== 'leader').map(item => Number(item.student_id));
   if (resource === 'score' || resource === 'material') form.student_id = Number(form.student_id) || null;
   if (resource === 'material') {
@@ -2019,6 +2023,11 @@ function normalizeFormPayload(form) {
     delete payload.owner_student_name;
     delete payload.owner_student_num;
     delete payload.teachers;
+    payload.enrollment_student_ids = payload.audience_mode === 'student' ? payload.enrollment_students.map(row => Number(row.student_id)) : null;
+    delete payload.retained_students;
+    delete payload.audience_mode;
+    delete payload.enrollment_students;
+    delete payload.implementation_id;
   }
   delete payload.assigned_teacher_id;
   delete payload.assigned_teacher_name;
@@ -2029,7 +2038,7 @@ function normalizeFormPayload(form) {
 function emptyForm(resource) {
   const common = { resource, id: null };
   if (resource === 'plan') return { ...common, title: '', code: '', grade_id: null, organizer_dep_id: null, credit: 0, source_type: 'manual', participation_mode: 'mandatory', teacher_match_mode: 'mixed', teacher_confirm_hours: 48, max_reselect_count: 2, default_team_submit_mode: 'individual', register_start_at: '', register_end_at: '', practice_start_at: '', practice_end_at: '', result_deadline_at: '', score_deadline_at: '', description: '', scopes: [{ scope_type: 'school', dep_id: null, profession_id: null, class_id: null }], requirements: defaultRequirements(), score_rules: defaultScoreRules() };
-  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', insurance_enabled: 0, owner_student_id: null, owner_student_name: '', owner_student_num: '', teachers: [], organizer_dep_ids: [], enrollment_grade_ids: [], enrollment_profession_ids: [], teacher_ids: [], organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', content_html: null, objective: '', location: '', start_at: '', end_at: '', capacity: null };
+  if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', insurance_enabled: 0, owner_student_id: null, owner_student_name: '', owner_student_num: '', teachers: [], organizer_dep_ids: [], enrollment_grade_ids: [], enrollment_profession_ids: [], enrollment_students: [], audience_mode: 'profession', academic_year: '', implementation_id: null, teacher_ids: [], organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', content_html: null, objective: '', location: '', start_at: '', end_at: '', capacity: null };
   if (resource === 'implementation') return { ...common, project_id: null, title: '', content: '', budget_amount: 0, material_requirement: '', venue_requirement: '', application_form: {}, attachments: [], project_title: '', practice_mode: '', can_submit_implementation: false };
   if (resource === 'declaration') return { ...common, plan_id: null, declaration_type: 'individual', team_submit_mode: 'individual', title: '', content: '', objective: '', expected_duration: '', expected_result: '', location: '', selected_teacher_id: null, assigned_teacher_id: null, assigned_teacher_name: '', member_student_ids: [] };
   if (resource === 'material') return { ...common, plan_id: null, project_id: null, declaration_id: null, student_id: state.options.students[0]?.student_id || null, material_type: 'practice_report', submit_scope: 'student', title: '', content: '', file_ids: [], attachments: [] };
@@ -2054,7 +2063,7 @@ function emptyOptions() {
 }
 
 function planColumns() { return [{ prop: 'title', label: '计划名称', minWidth: 220, required: true }, { prop: 'grade_name', label: '年级', width: 110, formatter: practiceGradeName }, { prop: 'organizer_dep_name', label: '组织学院', minWidth: 150 }, { prop: 'credit', label: '学分', width: 80 }, { prop: 'participation_mode', label: '参与方式', width: 100, formatter: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'practice_start_at', label: '实践开始', width: 160 }, { prop: 'practice_end_at', label: '实践结束', width: 160 }]; }
-function projectColumns() { return [{ prop: 'title', label: '项目名称', minWidth: 220, required: true }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'activity_type', label: '实践类型', minWidth: 110 }, { prop: 'guide_names', label: '指导教师', minWidth: 140, formatter: row => row.guide_names || row.leader_teacher_name || '待分配' }, { prop: 'grade_name', label: '年级', width: 110, formatter: practiceGradeName }, { prop: 'organizer_dep_names', label: '组织单位', minWidth: 140, formatter: row => row.organizer_dep_names || row.organizer_dep_name }, { prop: 'location', label: '地点', minWidth: 160 }, { prop: 'teacher_count', label: '教师数', width: 90 }, { prop: 'participant_count', label: '学生数', width: 90 }, { prop: 'capacity', label: '所需人数', width: 80 }, { prop: 'implementation_status', label: '实施申请', minWidth: 125, formatter: projectImplementationProgress }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }]; }
+function projectColumns() { return [{ prop: 'title', label: '项目名称', minWidth: 220, required: true }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'academic_year', label: '学年', minWidth: 110 }, { prop: 'activity_type', label: '实践类型', minWidth: 110 }, { prop: 'guide_names', label: '指导教师', minWidth: 140, formatter: row => row.guide_names || row.leader_teacher_name || '待分配' }, { prop: 'grade_name', label: '年级', width: 110, formatter: row => row.enrollment_grade_names || practiceGradeName(row) }, { prop: 'organizer_dep_names', label: '组织单位', minWidth: 140, formatter: row => row.organizer_dep_names || row.organizer_dep_name }, { prop: 'location', label: '地点', minWidth: 160 }, { prop: 'teacher_count', label: '教师数', width: 90 }, { prop: 'participant_count', label: '学生数', width: 90 }, { prop: 'capacity', label: '所需人数', width: 80 }, { prop: 'implementation_status', label: '实施申请', minWidth: 125, formatter: projectImplementationProgress }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }]; }
 function implementationColumns() { return [{ prop: 'title', label: '实施申请', minWidth: 220, required: true }, { prop: 'project_title', label: '所属项目', minWidth: 200 }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'budget_amount', label: '预算', width: 110 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
 function participantColumns() {
   return [
@@ -2076,7 +2085,7 @@ function archiveColumns() { return [{ prop: 'student_name', label: '学生', wid
 function detailFields(resource) {
   const common = [{ key: 'title', label: '名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '实践项目' }, { key: 'grade_name', label: '年级', format: practiceGradeName }, { key: 'student_name', label: '学生' }, { key: 'teacher_name', label: '指导教师' }, { key: 'location', label: '地点' }, { key: 'status', label: '状态', format: recordStatusText }, { key: 'created_at', label: '创建时间' }, { key: 'updated_at', label: '更新时间' }];
   if (resource === 'implementation') return [{ key: 'title', label: '申请名称' }, { key: 'plan_title', label: '所属计划' }, { key: 'project_title', label: '所属项目' }, { key: 'applicant_name', label: '申请人' }, ...[['venue_requirement', '原场地要求'], ['material_requirement', '原材料要求']].filter(([key]) => state.detail[key]).map(([key, label]) => ({ key, label })), { key: 'status', label: '办理状态', format: recordStatusText }, { key: 'submitted_at', label: '提交时间' }];
-  if (resource === 'project') return [...common, { key: 'implementation_status', label: '实施进度', format: projectImplementationProgress }, ...[['owner_student_name', '项目学生'], ['organizer_dep_names', '组织单位'], ['activity_type', '实践类型'], ['capacity', '学生人数'], ['guide_names', '指导教师'], ['guide_nums', '指导教师工号'], ['enrollment_grade_names', '面向年级'], ['enrollment_profession_names', '面向专业'], ['start_at', '实践开始时间'], ['end_at', '实践结束时间']].map(([key, label]) => ({ key, label }))];
+  if (resource === 'project') return [...common, { key: 'implementation_status', label: '实施进度', format: projectImplementationProgress }, ...[['owner_student_name', '项目学生'], ['organizer_dep_names', '组织单位'], ['activity_type', '实践类型'], ['capacity', '学生人数'], ['guide_names', '指导教师'], ['guide_nums', '指导教师工号'], ['academic_year', '学年'], ['enrollment_grade_names', '面向年级'], state.detail.enrollment_student_count != null ? ['enrollment_student_count', '面向个人（人数）'] : ['enrollment_profession_names', '面向专业'], ['start_at', '实践开始时间'], ['end_at', '实践结束时间']].map(([key, label]) => ({ key, label }))];
   if (resource === 'score') return [
     { key: 'student_name', label: '学生' }, { key: 'project_title', label: '实践项目' },
     { key: 'final_score', label: '总评', format: row => row.historical_grade ?? row.final_score },

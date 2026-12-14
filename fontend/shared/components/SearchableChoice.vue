@@ -5,7 +5,7 @@ import { Check, ChevronDown } from '@lucide/vue';
 const props = defineProps({
   id: String, label: { type: String, required: true }, modelValue: [String, Number], selectedLabel: String,
   options: { type: Array, default: () => [] }, placeholder: { type: String, default: '输入关键词搜索或选择' },
-  disabled: Boolean, required: Boolean, loading: Boolean, error: String, hasMore: Boolean,
+  disabled: Boolean, required: Boolean, loading: Boolean, error: String, validationErrorId: String, hasMore: Boolean,
   emptyText: { type: String, default: '没有匹配的选项' }, moreText: { type: String, default: '加载更多' },
 });
 const emit = defineEmits(['update:modelValue', 'search', 'more', 'retry', 'close']);
@@ -97,13 +97,29 @@ function place() {
 watch(open, (visible, _, cleanup) => {
   if (!visible) return;
   if (nativePopover) panel.value.showPopover();
+  place();
   let frame;
-  const followAnchor = () => { place(); frame = requestAnimationFrame(followAnchor); };
-  followAnchor();
+  const followAnchor = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; place(); });
+  };
+  const observer = new ResizeObserver(followAnchor);
+  observer.observe(input.value);
+  window.addEventListener('scroll', followAnchor, true);
+  window.addEventListener('resize', followAnchor);
+  window.visualViewport?.addEventListener('scroll', followAnchor);
+  window.visualViewport?.addEventListener('resize', followAnchor);
+  document.addEventListener('transitionend', followAnchor, true);
   const outside = event => { if (event.target !== input.value && !panel.value?.contains(event.target)) close(); };
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('focusin', outside, true);
   cleanup(() => {
+    observer.disconnect();
+    window.removeEventListener('scroll', followAnchor, true);
+    window.removeEventListener('resize', followAnchor);
+    window.visualViewport?.removeEventListener('scroll', followAnchor);
+    window.visualViewport?.removeEventListener('resize', followAnchor);
+    document.removeEventListener('transitionend', followAnchor, true);
     cancelAnimationFrame(frame);
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('focusin', outside, true);
@@ -119,7 +135,8 @@ defineExpose({ close });
     <input :id="id || uid" ref="input" v-model="text" class="search-choice-input" type="text" role="combobox"
       aria-autocomplete="list" aria-haspopup="listbox" :aria-label="label" :aria-expanded="open" :aria-controls="open ? listId : undefined"
       :aria-activedescendant="open && activeIndex >= 0 ? listId + '-' + activeIndex : undefined"
-      :aria-required="required" :aria-invalid="invalid && required && !hasValue && !disabled || undefined"
+      :aria-required="required" :aria-invalid="Boolean(validationErrorId) || (invalid && required && !hasValue && !disabled) || undefined"
+      :aria-describedby="validationErrorId"
       :required="required && !hasValue" :disabled="disabled" :title="valueLabel || undefined"
       :placeholder="open && valueLabel ? valueLabel : placeholder" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"
       @focus="show()" @click="show()" @beforeinput="!open && $event.target.select()" @keydown="navigate" @invalid="invalid = true">
@@ -163,6 +180,7 @@ defineExpose({ close });
 }
 .search-choice-input::placeholder { color: var(--choice-muted); opacity: 1; }
 .search-choice > .search-choice-input:focus { outline: 2px solid color-mix(in srgb, var(--choice-accent) 22%, transparent); outline-offset: 1px; border-color: var(--choice-accent); }
+.search-choice > .search-choice-input[aria-invalid="true"] { border-color: var(--course-error, var(--danger, var(--app-danger, #ad3347))); }
 .search-choice > .search-choice-input:disabled { color: var(--choice-muted); background: var(--app-surface-muted, var(--surface-2, var(--choice-paper))); cursor: not-allowed; opacity: 1; }
 .search-choice-chevron { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--choice-muted); pointer-events: none; }
 .search-choice-input[aria-expanded=true] + .search-choice-chevron { transform: translateY(-50%) rotate(180deg); }

@@ -407,7 +407,7 @@
             @select="panel => activateWindowPanel(win, panel)"
           />
 
-          <BusinessPage class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)">
+          <BusinessPage class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)" :inline-guide="win.module.id !== 'expenseManage'">
             <el-alert
               v-if="permissionState.error"
               type="warning"
@@ -2292,7 +2292,7 @@
                           </el-select>
                         </label>
                         <label class="data-list-filter-field">
-                          <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.dep_id" class="filter-select" clearable filterable placeholder="请选择学院" @change="refreshPracticeScheduleBoard(win.module.id)" :options="practiceModuleState(win.module.id).options.departments" :props="{ label: 'dep_name', value: 'dep_id' }" />
+                          <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.dep_id" class="filter-select" clearable filterable placeholder="请选择学院" @change="refreshPracticeScheduleBoard(win.module.id)" :options="listDepartments(practiceModuleState(win.module.id).options, 'practice')" :props="{ label: 'dep_name', value: 'dep_id' }" />
                         </label>
                         <label class="data-list-filter-field">
                           <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.profession_id" class="filter-select" clearable filterable placeholder="请选择专业" @change="refreshPracticeScheduleBoard(win.module.id)" :options="practiceScheduleProfessionOptions(win.module.id)" :props="{ label: 'profession_name', value: 'profession_id' }" />
@@ -2691,6 +2691,7 @@
                     <el-button :icon="RefreshCw" :loading="archiveStateForWindow(win).loading" @click="loadArchiveItems(archiveTypeForWindow(win), archiveStateForWindow(win).pagination.page)">
                       刷新
                     </el-button>
+                    <DepartmentFilterSettings v-if="archiveTypeForWindow(win) === 'department'" :key="workspaceContextKey" @saved="invalidateDepartmentFilters" />
                     <el-button :icon="Plus" :loading="archiveEditorLoading(win)" @click="openArchiveDialog(win)">
                       新增
                     </el-button>
@@ -2720,6 +2721,14 @@
                           :placeholder="archiveKeywordPlaceholder(archiveTypeForWindow(win))"
                           @keyup.enter="loadArchiveItems(archiveTypeForWindow(win), 1)"
                         >
+                      </label>
+                      <label v-if="archiveTypeForWindow(win) === 'department'" :class="{ 'filter-active': archiveStates.department.filters.filter_teaching !== 'all' }">
+                        <span>教学单位</span>
+                        <el-select v-model="archiveStates.department.filters.filter_teaching" class="filter-select" @change="loadArchiveItems('department', 1)">
+                          <el-option value="all" label="全部" />
+                          <el-option value="true" label="是" />
+                          <el-option value="false" label="否" />
+                        </el-select>
                       </label>
                       <label :class="{ 'filter-active': archiveStateForWindow(win).filters.filter_flag !== 'all' }">
                         <span>状态</span>
@@ -2934,7 +2943,7 @@
                 </div>
 
                 <div v-else-if="win.module.id === 'expenseManage'" class="module-content-panel">
-                  <ExpensePanel :can-budget="hasPermission('expense:budget:view')" :key="workspaceContextKey" :request="request" :backend-url="backendUrl" :account-id="businessAccountId" :open-inbox-item="expenseInboxSelection" :can-view="hasPermission('expense:view')" :can-create="hasPermission('expense:manage')" :can-export="hasPermission('expense:export')" @close-inbox-item="expenseInboxSelection = null" />
+                  <ExpensePanel :can-manage-budget="hasPermission('expense:budget:manage')" :can-budget="hasPermission('expense:budget:view')" :key="[workspaceContextKey,schoolDemo.selection].join(':')" :request="request" :backend-url="backendUrl" :account-id="businessAccountId" :open-inbox-item="expenseInboxSelection" :can-view="hasPermission('expense:view')" :can-create="hasPermission('expense:manage')" :can-export="hasPermission('expense:export')" @close-inbox-item="expenseInboxSelection = null" />
                 </div>
 
                 <div v-else-if="win.module.id === 'exportTask'" class="module-content-panel">
@@ -4294,7 +4303,9 @@
     <OperationDialog
       :visible="guideState.visible"
       :title="guideState.title"
-      dialog-class="guide-dialog"
+      :dialog-class="['guide-dialog', { 'expense-guide-drawer': guideState.drawer }]"
+      :resizable="!guideState.drawer"
+      :maximizable="!guideState.drawer"
       @close="closeGuide"
     >
         <div class="guide-content rich-content">
@@ -4535,18 +4546,15 @@ import BusinessCardList from '../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../shared/components/BusinessRecordCheck.vue';
 import { BUSINESS_RECORD_SESSION, internshipResource, isSchoolWideAdminRole, practiceResource } from '../../shared/businessRecords';
 import { useWechatBinding } from '../../shared/useWechatBinding';
-import { filterAcademicClasses, filterAcademicProfessions } from '../../shared/academicCascade.js';
+import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listDepartments } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
 import { closeFilePreview, previewFile } from '../../shared/filePreview';
 import PreviewCacheSettings from './components/PreviewCacheSettings.vue';
 import ClientDownloadButton from './components/ClientDownloadButton.vue';
-import SchoolSettingsPanel from './components/SchoolSettingsPanel.vue';
 import CliPolicyPanel from './components/cli/CliPolicyPanel.vue';
 import CliAccessEntry from './components/cli/CliAccessEntry.vue';
 import CliSessionList from './components/cli/CliSessionList.vue';
 import CliOperationEntry from './components/cli/CliOperationEntry.vue';
-import SsoClientPanel from './components/SsoClientPanel.vue';
-import WorkflowSettingsPanel from './components/WorkflowSettingsPanel.vue';
 import RemoteAccountSelect from './components/RemoteAccountSelect.vue';
 import MessageChannelSettings from './components/MessageChannelSettings.vue';
 import WallpaperLibrary from './components/WallpaperLibrary.vue';
@@ -4559,7 +4567,6 @@ import BusinessPage from './components/BusinessPage.vue';
 import WorkflowInbox from '../../shared/components/WorkflowInbox.vue';
 import RowActionMenu from '../../shared/components/RowActionMenu.vue';
 import InternshipInsuranceRegistration from '../../shared/components/InternshipInsuranceRegistration.vue';
-import ExpensePanel from './components/ExpensePanel.vue';
 import { hasMaximizedWindow } from './composables/useMaximizedWindows';
 import { useNativeWindowState } from './composables/useNativeWindowState';
 import { useLocalTheme } from './composables/useLocalTheme';
@@ -4642,15 +4649,11 @@ import ModuleOnboardingTour from './components/ModuleOnboardingTour.vue';
 import { moduleTourKey, tourConfig } from './config/tourConfig';
 import FavoritePanel from './components/FavoritePanel.vue';
 import ReleaseManager from './components/ReleaseManager.vue';
-import DatabaseSchemaPanel from './components/DatabaseSchemaPanel.vue';
-import BaseVisitPanel from './components/BaseVisitPanel.vue';
-import BaseVisitRecordPanel from './components/BaseVisitRecordPanel.vue';
 import DesktopUpdateStatus from '../../shared/components/DesktopUpdateStatus.vue';
 import ReleaseNotesPanel from '../../shared/components/ReleaseNotesPanel.vue';
 import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import { useLoginCaptcha } from '../../shared/composables/useLoginCaptcha';
-import AssistantPanel from '../../shared/components/AssistantPanel.vue';
 import { useRealtimeMessages } from '../../shared/useRealtimeMessages';
 import ReleaseNotice from '../../shared/components/ReleaseNotice.vue';
 import NotebookPanel from '../../shared/components/NotebookPanel.vue';
@@ -4665,11 +4668,6 @@ import DataListPanel from './components/DataListPanel.vue';
 import RemoteAcademicSelect from './components/RemoteAcademicSelect.vue';
 import PracticePeriodManager from './components/PracticePeriodManager.vue';
 import PracticeScheduleBoard from './components/PracticeScheduleBoard.vue';
-import DocCenter from './components/DocCenter.vue';
-import EducationPlanSyncPanel from './components/EducationPlanSyncPanel.vue';
-import EducationDataSyncPanel from './components/EducationDataSyncPanel.vue';
-import IamSettingsPanel from './components/IamSettingsPanel.vue';
-import EduDataPanel from './components/EduDataPanel.vue';
 import AccountImportDialog from './components/AccountImportDialog.vue';
 import ProfessionImportDialog from './components/ProfessionImportDialog.vue';
 import EnterpriseEvaluationPanel from './components/EnterpriseEvaluationPanel.vue';
@@ -4681,17 +4679,14 @@ import InternshipArchiveRequirementDialog from './components/InternshipArchiveRe
 import InternshipBaseForm from './components/InternshipBaseForm.vue';
 import InternshipImplementationDetail from './components/InternshipImplementationDetail.vue';
 import InternshipPlanDetail from './components/InternshipPlanDetail.vue';
-import InternshipStudentChangePanel from './components/InternshipStudentChangePanel.vue';
 import MenuEditDialog from './components/MenuEditDialog.vue';
 import ModuleCollection from './components/ModuleCollection.vue';
 import ModuleSidebar from './components/ModuleSidebar.vue';
 import OperationDialog from './components/OperationDialog.vue';
-import PluginPanel from './components/PluginPanel.vue';
+import DepartmentFilterSettings from './components/DepartmentFilterSettings.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
-import SocialPracticePanel from './components/SocialPracticePanel.vue';
 import TeachingPlanCenter from './components/TeachingPlanCenter.vue';
 import StudentOwnPanel from './components/StudentOwnPanel.vue';
-import TemplateLibrary from './components/TemplateLibrary.vue';
 import { DEFAULT_DESKTOP_MODULE_IDS, useDesktopLauncher } from './composables/useDesktopLauncher';
 import { usePermissions } from './composables/usePermissions';
 import { buildLaunchableMenuModules, mergeLaunchableModules as mergeMenuModules } from './utils/menuModules';
@@ -4854,6 +4849,25 @@ import {
   deleteMessageTemplate,
   unbindAdminWechat,
 } from './api/system';
+import { asyncPanel } from '../../shared/asyncPanel';
+
+const SocialPracticePanel = asyncPanel(() => import('./components/SocialPracticePanel.vue'));
+const WorkflowSettingsPanel = asyncPanel(() => import('./components/WorkflowSettingsPanel.vue'));
+const ExpensePanel = asyncPanel(() => import('./components/ExpensePanel.vue'));
+const BaseVisitPanel = asyncPanel(() => import('./components/BaseVisitPanel.vue'));
+const BaseVisitRecordPanel = asyncPanel(() => import('./components/BaseVisitRecordPanel.vue'));
+const EducationPlanSyncPanel = asyncPanel(() => import('./components/EducationPlanSyncPanel.vue'));
+const EducationDataSyncPanel = asyncPanel(() => import('./components/EducationDataSyncPanel.vue'));
+const EduDataPanel = asyncPanel(() => import('./components/EduDataPanel.vue'));
+const InternshipStudentChangePanel = asyncPanel(() => import('./components/InternshipStudentChangePanel.vue'));
+const TemplateLibrary = asyncPanel(() => import('./components/TemplateLibrary.vue'));
+const DocCenter = asyncPanel(() => import('./components/DocCenter.vue'));
+const DatabaseSchemaPanel = asyncPanel(() => import('./components/DatabaseSchemaPanel.vue'));
+const SchoolSettingsPanel = asyncPanel(() => import('./components/SchoolSettingsPanel.vue'));
+const SsoClientPanel = asyncPanel(() => import('./components/SsoClientPanel.vue'));
+const IamSettingsPanel = asyncPanel(() => import('./components/IamSettingsPanel.vue'));
+const PluginPanel = asyncPanel(() => import('./components/PluginPanel.vue'));
+const AssistantPanel = asyncPanel(() => import('../../shared/components/AssistantPanel.vue'));
 
 const { state: permissionState, hasPermission, load, invalidateLoad: invalidatePermissionLoad } = usePermissions();
 const desktopLock = useDesktopLock();
@@ -5132,6 +5146,7 @@ const desktopContextMenu = reactive({
 });
 const guideState = reactive({
   visible: false,
+  drawer: false,
   title: '',
   content: '',
   loading: false,
@@ -5729,6 +5744,7 @@ const archiveDefinitions = [
       { key: 'dep_name', label: '学院名称', required: true },
       { key: 'dep_short_name', label: '学院简称', required: false },
       { key: 'dep_code', label: '学院代码', required: false },
+      { key: 'is_teaching_unit', label: '是否为教学单位', options: 'boolean', required: false, help: '新增默认否。启用的教学单位会出现在普通列表的学院筛选中。' },
       { key: 'sort', label: '排序', inputType: 'number', required: false },
       { key: 'flag', label: '状态', options: 'flag', required: false },
     ],
@@ -6133,7 +6149,11 @@ const internshipState = reactive({
 });
 const internshipOptionsLoader = createScopedPanelLoader();
 const internshipOverviewLoader = createScopedPanelLoader();
-const internshipDefaultFilters = computed(defaultScopedFilters);
+const internshipDefaultFilters = computed(() => {
+  const filters = defaultScopedFilters();
+  normalizeFilterCascade(filters, internshipState.options, '', 'internship');
+  return filters;
+});
 
 const practiceState = reactive({
   practice: createPracticeModuleState(),
@@ -7260,7 +7280,7 @@ function internshipListFilters(listKey, adminKeys) {
   if (isTeacherRole.value) {
     return listKey === 'arrangements' ? [] : internshipFilters(['grade_id', 'student_keyword'], internshipState.filters[listKey] || {});
   }
-  return internshipFilters(adminKeys, internshipState.filters[listKey] || {});
+  return internshipFilters(adminKeys, internshipState.filters[listKey] || {}, listKey);
 }
 
 function internshipPlanFilters() {
@@ -8617,6 +8637,7 @@ async function openGuide(win) {
   const current = () => version === guideReadVersion && source === workspaceContextKey.value && !workspaceFrozen.value;
   const guide = operationGuideForWindow(win);
   const builtInContent = fallbackGuideContent(win, guide);
+  guideState.drawer = win.module.id === 'expenseManage';
   guideState.title = `${guide.title}操作说明`;
   guideState.content = builtInContent;
   guideState.message = '';
@@ -10824,6 +10845,7 @@ function createArchiveState(type) {
     filters: {
       keyword: '',
       filter_flag: 'all',
+      ...(type === 'department' ? { filter_teaching: 'all' } : {}),
     },
     pagination: {
       page: 1,
@@ -10877,6 +10899,7 @@ function archiveRequestParams(type, page = null) {
     page_size: state.pagination.page_size || 20,
     keyword: state.filters.keyword,
     filter_flag: state.filters.filter_flag || 'all',
+    ...(type === 'department' ? { filter_teaching: state.filters.filter_teaching } : {}),
   };
 }
 
@@ -10905,6 +10928,7 @@ function resetArchiveFilters(type) {
   const state = archiveStateByType(type);
   state.filters.keyword = '';
   state.filters.filter_flag = 'all';
+  if (type === 'department') state.filters.filter_teaching = 'all';
   state.pagination.page = 1;
   loadArchiveItems(type, 1);
 }
@@ -10925,7 +10949,7 @@ function emptyArchiveItem(type = 'department') {
       item[field.key] = 'enabled';
       return;
     }
-    if (field.key === 'is_current') {
+    if (field.key === 'is_current' || field.key === 'is_teaching_unit') {
       item[field.key] = 'false';
       return;
     }
@@ -11018,6 +11042,11 @@ async function loadArchiveItems(type = 'department', page = null) {
   }
 }
 
+function invalidateDepartmentFilters() {
+  internshipOptionsLoader.clear();
+  practiceOptionsLoader.clear();
+}
+
 async function saveArchiveConfig(type) {
   if (!canManageConfig.value) {
     return;
@@ -11041,6 +11070,7 @@ async function saveArchiveConfig(type) {
       ...archiveRequestParams(type, payload.id ? state.pagination.page : 1),
     });
     applyArchivePage(type, data);
+    if (type === 'department') invalidateDepartmentFilters();
     state.message = '已保存';
     state.dialogVisible = false;
     await loadAdminFoundation(true);
@@ -11068,6 +11098,7 @@ async function deleteArchiveConfig(type, row) {
     });
     state.editing = emptyArchiveItem(type);
     applyArchivePage(type, data);
+    if (type === 'department') invalidateDepartmentFilters();
     if (!state.items.length && (state.pagination.total || 0) > 0 && (state.pagination.page || 1) > 1) {
       applyArchivePage(type, await fetchArchiveList(type, archiveRequestParams(type, (state.pagination.page || 1) - 1)));
     }
@@ -12182,7 +12213,7 @@ function changePracticeModuleType(module, value, panel) {
 
 function refreshPracticeScheduleBoard(module) {
   const state = practiceModuleState(module);
-  normalizeFilterCascade(state.filters.schedules, state.options);
+  normalizeFilterCascade(state.filters.schedules, state.options, '', 'practice');
   loadPracticePanel(module, 'schedules', 1);
 }
 
@@ -12693,7 +12724,7 @@ function practiceFilterDefinitions(module, panel, keys) {
     module_type: () => ({ key: 'module_type', label: '类别', type: 'select', options: practiceReadModuleTypeOptions() }),
     keyword: () => ({ key: 'keyword', label: '关键词', placeholder: '标题、课程、学生、内容' }),
     grade_id: () => ({ key: 'grade_id', label: '年级', type: 'select', options: optionItems(options.grades, 'grade_id', 'grade_name') }),
-    dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(filterAcademicDepartments(options, values), 'dep_id', 'dep_name') }),
+    dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(listDepartments(options, departmentListKey('practice', panel)), 'dep_id', 'dep_name') }),
     profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(filterAcademicProfessions(options, values), 'profession_id', 'profession_name') }),
     class_id: () => ({ key: 'class_id', label: '班级', type: 'select', options: optionItems(filterAcademicClasses(options, values), 'class_id', 'class_name') }),
     plan_id: () => ({ key: 'plan_id', label: '教学计划', type: 'select', options: optionItems(filterAcademicItems(options.plans, values, ['grade_id', 'dep_id', 'profession_id', 'class_id']), 'id', 'title') }),
@@ -13195,7 +13226,7 @@ function setPracticeFilter(module, panel, event) {
   if (event.key === 'module_type') {
     state.module_type = values.module_type || 'all';
   }
-  normalizeFilterCascade(values, state.options, event.key);
+  normalizeFilterCascade(values, state.options, event.key, departmentListKey('practice', panel));
   for (const definition of practiceFilterDefinitions(module, panel, ['schedule_id', 'project_id'])) {
     if (hasFilterValue(values[definition.key]) && !definition.options.some(item => sameFilterValue(item.value, values[definition.key]))) {
       values[definition.key] = '';
@@ -13210,7 +13241,7 @@ function resetPracticeFilters(module, panel) {
     ...emptyPracticeFilters(),
     ...organizationScopeDefaults(state.options),
   };
-  normalizeFilterCascade(state.filters[panel], state.options);
+  normalizeFilterCascade(state.filters[panel], state.options, '', departmentListKey('practice', panel));
   loadPracticePanel(module, panel, 1);
 }
 
@@ -13227,7 +13258,7 @@ function loadPracticeOptions(module) {
       Object.keys(state.filters).forEach(panel => {
         state.filters[panel].module_type = moduleType;
         applyAcademicDefaults(state.filters[panel], defaults);
-        normalizeFilterCascade(state.filters[panel], state.options);
+        normalizeFilterCascade(state.filters[panel], state.options, '', departmentListKey('practice', panel));
       });
     },
   );
@@ -14089,7 +14120,8 @@ function hasFilterValue(value) {
   return value !== '' && value !== null && value !== undefined;
 }
 
-function internshipFilters(keys, values = {}, options = internshipState.options) {
+function internshipFilters(keys, values = {}, listKey = '') {
+  const options = internshipState.options;
   const visibleKeys = keys.filter(key => key !== 'semester'); // 暂时隐藏学期筛选，后续需要时恢复。
   const definitions = {
     keyword: () => ({ key: 'keyword', label: '关键词', placeholder: '学生、学号、教师、标题' }),
@@ -14104,7 +14136,7 @@ function internshipFilters(keys, values = {}, options = internshipState.options)
     category_id: () => ({ key: 'category_id', label: '实习类别', type: 'select', options: optionItems(options.internship_categories, 'id', 'name') }),
     grade_id: () => ({ key: 'grade_id', label: '年级', type: 'select', options: optionItems(options.grades, 'grade_id', 'grade_name') }),
     graduation_cohort_id: () => ({ key: 'graduation_cohort_id', label: '毕业届次', type: 'select', options: optionItems(options.graduation_cohorts, 'cohort_id', 'cohort_name') }),
-    dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(filterAcademicDepartments(options, values), 'dep_id', 'dep_name') }),
+    dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(listDepartments(options, departmentListKey('internship', listKey)), 'dep_id', 'dep_name') }),
     profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(filterAcademicProfessions(options, values), 'profession_id', 'profession_name') }),
     class_id: () => ({ key: 'class_id', label: '班级', type: 'select', options: optionItems(filterAcademicClasses(options, values), 'class_id', 'class_name') }),
     plan_id: () => ({ key: 'plan_id', label: '实习计划', type: 'select', options: optionItems(filterAcademicItems(options.plans, values, ['grade_id', 'dep_id', 'profession_id']), 'id', 'course_name') }),
@@ -14123,7 +14155,7 @@ function baseFlowFilters(listKey) {
   if (isStudentRole.value || isTeacherRole.value) {
     return [];
   }
-  return internshipFilters(['dep_id', 'base_id', 'status', 'keyword'], internshipState.filters[listKey]);
+  return internshipFilters(['dep_id', 'base_id', 'status', 'keyword'], internshipState.filters[listKey], listKey);
 }
 
 function baseManagementFlowConfig(listKey, flowType, filename) {
@@ -14230,7 +14262,7 @@ function findSelectedArrangement(values = {}, options = {}) {
   return (options.arrangements || []).find(item => sameFilterValue(item.id, values.arrangement_id)) || null;
 }
 
-function normalizeFilterCascade(values = {}, options = {}, changedKey = '') {
+function normalizeFilterCascade(values = {}, options = {}, changedKey = '', departmentKey = '') {
   const selectedPlan = findSelectedPlan(values, options);
   if (changedKey === 'plan_id' && selectedPlan) {
     ['grade_id', 'dep_id', 'profession_id', 'class_id'].forEach((key) => {
@@ -14279,6 +14311,8 @@ function normalizeFilterCascade(values = {}, options = {}, changedKey = '') {
     values.profession_id = '';
     values.class_id = '';
     values.plan_id = '';
+  } else if (departmentKey && hasFilterValue(values.dep_id) && !listDepartments(options, departmentKey).some(item => sameFilterValue(item.dep_id, values.dep_id))) {
+    values.dep_id = '';
   }
 
   if (hasFilterValue(values.profession_id)) {
@@ -14341,7 +14375,7 @@ function selectedStatInternshipCategory() {
 }
 
 function statDepartmentOptions() {
-  return optionItems(filterAcademicDepartments(statAcademicOptions(), statState.filters), 'dep_id', 'dep_name');
+  return optionItems(listDepartments(statAcademicOptions(), 'statistics'), 'dep_id', 'dep_name');
 }
 
 function statProfessionOptions() {
@@ -14367,7 +14401,7 @@ function normalizeStatCascade(changedKey = '') {
   if (!isPracticeScoreSheetReport()) {
     normalizeStatPlanScopeFilters(changedKey);
   }
-  normalizeFilterCascade(statState.filters, statAcademicOptions(), changedKey);
+  normalizeFilterCascade(statState.filters, statAcademicOptions(), changedKey, 'statistics');
   if (!isPracticeScoreSheetReport()) {
     normalizeStatPlanScopeFilters();
   }
@@ -14877,7 +14911,7 @@ function applyDefaultScopedFilters() {
         current[filterKey] = value;
       }
     });
-    normalizeFilterCascade(current, internshipState.options);
+    normalizeFilterCascade(current, internshipState.options, '', departmentListKey('internship', key));
     internshipState.filters[key] = current;
   });
   normalizePlanScopeFilters(internshipState.filters.plans);
@@ -15035,7 +15069,7 @@ function setInternshipFilter(listKey, event) {
   const values = internshipState.filters[listKey];
   internshipPanelRequests.delete(listKey);
   values[event.key] = event.value ?? '';
-  normalizeFilterCascade(values, internshipState.options, event.key);
+  normalizeFilterCascade(values, internshipState.options, event.key, departmentListKey('internship', listKey));
   if (listKey === 'plans') {
     normalizePlanScopeFilters(values, event.key);
   }
@@ -15053,7 +15087,7 @@ function resetInternshipFilters(listKey) {
   if (listKey === 'plans') {
     normalizePlanScopeFilters(internshipState.filters[listKey]);
   }
-  normalizeFilterCascade(internshipState.filters[listKey], internshipState.options);
+  normalizeFilterCascade(internshipState.filters[listKey], internshipState.options, '', departmentListKey('internship', listKey));
   loadInternshipPanel(listKey, 1);
 }
 

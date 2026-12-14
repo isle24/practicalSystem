@@ -163,7 +163,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { filterAcademicProfessions } from '../../../shared/academicCascade';
+import { filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Plus } from '@lucide/vue';
 import { ElMessage, ElMessageBox, ElSelectV2 } from 'element-plus';
 import {
@@ -257,7 +257,7 @@ const listFilters = computed(() => {
   return [
     selectFilter('category_id', '实习类别', props.options.internship_categories, 'id', 'name'),
     scopeFilter,
-    selectFilter('dep_id', '学院', props.options.departments, 'dep_id', 'dep_name'),
+    selectFilter('dep_id', '学院', listDepartments(props.options, 'internship'), 'dep_id', 'dep_name'),
     selectFilter('profession_id', '专业', filteredProfessions.value, 'profession_id', 'profession_name'),
     selectFilter('arrangement_id', '实习任务', filteredArrangements.value, 'id', 'title'),
     { key: 'status', label: '状态', type: 'select', options: statusOptions() },
@@ -403,6 +403,10 @@ function updateFilter({ key, value }) {
 
 function normalizeFilters() {
   let changed = false;
+  if (filters.dep_id && !listDepartments(props.options, 'internship').some(row => Number(row.dep_id) === Number(filters.dep_id))) {
+    filters.dep_id = '';
+    changed = true;
+  }
   if (filters.profession_id && !filteredProfessions.value.some(item => Number(item.profession_id) === Number(filters.profession_id))) {
     filters.profession_id = '';
     changed = true;

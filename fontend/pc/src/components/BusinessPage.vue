@@ -5,6 +5,7 @@ import OperationRoute from '../../../shared/components/OperationRoute.vue';
 const props = defineProps({
   guide: { type: Object, required: true },
   pageKey: { type: String, required: true },
+  inlineGuide: { type: Boolean, default: true },
   title: String,
   description: String,
 });
@@ -24,7 +25,7 @@ const description = computed(() => heading.value?.description || props.descripti
         <p :title="description">{{ description }}</p>
       </div>
       <div ref="actions" class="business-page-actions"><slot name="actions" /></div>
-      <OperationRoute :key="[pageKey, guide.key, heading?.viewKey].join('/')" embedded :entry="guide" :hint="heading?.hint" />
+      <OperationRoute v-if="inlineGuide" :key="[pageKey, guide.key, heading?.viewKey].join('/')" embedded :entry="guide" :hint="heading?.hint" />
     </header>
     <slot />
   </section>

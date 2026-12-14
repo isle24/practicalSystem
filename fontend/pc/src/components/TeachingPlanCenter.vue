@@ -92,7 +92,7 @@ function executeConfirmation(view) {
           <label><FormFieldLabel :required="false">学期</FormFieldLabel><el-select v-model="view.state.filters.semester" clearable placeholder="全部学期"><el-option value="1" label="第一学期" /><el-option value="2" label="第二学期" /></el-select></label>
           <label><FormFieldLabel :required="false">当前阶段</FormFieldLabel><el-select v-model="view.state.filters.stage" clearable placeholder="全部阶段"><el-option v-for="stage in view.stageOptions" :key="stage" :value="stage" :label="view.teachingPlanStage(stage)" /></el-select></label>
           <label><FormFieldLabel :required="false">分类</FormFieldLabel><el-select v-model="view.state.filters.classification" clearable placeholder="全部分类"><el-option v-for="item in view.types" :key="item.value" :value="item.value" :label="item.label" /></el-select></label>
-          <label v-if="view.departments.length > 1"><FormFieldLabel :required="false">归属学院</FormFieldLabel><el-select v-model="view.state.filters.owner_dep_id" clearable filterable placeholder="权限范围内全部学院"><el-option v-for="item in view.departments" :key="item.dep_id || item.id" :value="item.dep_id || item.id" :label="item.dep_name || item.name" /></el-select></label>
+          <label v-if="view.departments.length"><FormFieldLabel :required="false">归属学院</FormFieldLabel><el-select v-model="view.state.filters.owner_dep_id" clearable filterable placeholder="权限范围内全部学院"><el-option v-for="item in view.departments" :key="item.dep_id || item.id" :value="item.dep_id || item.id" :label="item.dep_name || item.name" /></el-select></label>
           <el-button native-type="submit" type="primary" :icon="Search" :disabled="view.state.busy" :loading="view.state.loading">查询</el-button>
         </form>
         <div class="pc-center-table">

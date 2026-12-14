@@ -13,11 +13,12 @@ const emit = defineEmits(['uploading','budget-blocked']);
 const uploading = ref(false), uploadError = ref('');
 const legacyTerm = ref(''), id = useId();
 const fields = computed(() => props.form.application_form || {});
+const projectYear = computed(() => props.project?.academic_year || props.form.project_academic_year);
 const isPersonal = computed(() => (props.project?.practice_mode || props.form.practice_mode) === 'distributed');
 const course = computed(() => props.plan?.course_fields || props.plan || {});
 const defaults = computed(() => ({
   unit_name: props.project?.organizer_dep_name || props.plan?.organizer_dep_name || props.form.organizer_dep_name,
-  academic_term: [course.value.academic_year, course.value.semester].filter(Boolean).join(' '),
+  academic_term: projectYear.value || [course.value.academic_year, course.value.semester].filter(Boolean).join(' '),
   course_name: props.plan?.title || props.project?.plan_title || props.form.plan_title,
   credit: course.value.practice_credit ?? props.plan?.credit,
   activity_type: props.project?.activity_type,
@@ -31,12 +32,14 @@ const facts = computed(() => [
   ['组织形式', fields.value.organization_mode || defaults.value.organization_mode],
 ]);
 const years = computed(() => [...new Set([fields.value.academic_year,...(props.options?.academic_years || [])].filter(Boolean))].sort().reverse());
+const holidayLabels = { winter: '寒假', summer: '暑假' };
+const holiday = computed(() => ({ 1: 'winter', 2: 'summer' })[fields.value.semester]);
 const proposalLength = computed(() => Array.from(String(props.form.content || '').replace(/\s/gu, '')).length);
 const columns = [['profession','专业'],['grade','年级'],['week','周次'],['weekday','星期'],['location','地点'],['time','时间'],['leader','带队']];
 const totalStudents = computed(() => isPersonal.value ? 1 : (fields.value.arrangements?.reduce((n, row) => n + (Number(row.count) || 0), 0) || fields.value.total_students || props.project?.capacity));
 const invalidAmount = computed(() => (fields.value.expenses || []).some(row => row.amount !== '' && row.amount != null && !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(row.amount))));
 const totalBudget = computed(() => fields.value.expenses?.length ? (fields.value.expenses.reduce((sum, item) => sum + Math.round((Number(item.amount) || 0) * 100), 0) / 100).toFixed(2) : (props.readonly ? props.form.budget_amount ?? '0.00' : '0.00'));
-watch(() => [props.form, props.form.project_id, props.options?.current_academic_term], ([form]) => {
+watch(() => [props.form, props.form.project_id, props.options?.current_academic_term, projectYear.value], ([form]) => {
   if (props.readonly || !form.project_id) return;
   form.application_form ||= {};
   const f = form.application_form;
@@ -48,7 +51,9 @@ watch(() => [props.form, props.form.project_id, props.options?.current_academic_
   legacyTerm.value = raw && (!priorYear || !priorTerm) ? raw : '';
   const current = props.options?.current_academic_term || {};
   f.academic_year ||= priorYear ? priorYear[1]+'-'+priorYear[2] : raw ? '' : current.academic_year || '';
+  if (projectYear.value) f.academic_year = projectYear.value;
   f.semester ||= priorTerm ? (['1','一','秋'].includes(priorTerm[1]||priorTerm[2])?'1':'2') : raw ? '' : current.semester || '';
+  f.holiday ||= '';
   form.attachments ||= [];
 }, { immediate: true });
 function addArrangement() {
@@ -101,15 +106,23 @@ async function addFiles(event) {
           <div v-for="[label, value] in facts" :key="label"><dt>{{ label }}</dt><dd>{{ value ?? '—' }}</dd></div>
         </dl>
         <div class="impl-grid impl-academic">
-          <label v-if="readonly" class="impl-field"><FormFieldLabel>学年学期</FormFieldLabel><output>{{ fields.academic_term || defaults.academic_term || '—' }}</output></label>
+          <template v-if="readonly">
+            <label class="impl-field"><FormFieldLabel>学年学期</FormFieldLabel><output>{{ fields.academic_term || defaults.academic_term || '—' }}</output></label>
+            <label class="impl-field"><FormFieldLabel>寒暑假</FormFieldLabel><output>{{ holidayLabels[fields.holiday] || '—' }}</output></label>
+          </template>
           <template v-else>
             <label class="impl-field">
               <FormFieldLabel required>学年</FormFieldLabel>
-              <span class="impl-select"><select v-model="fields.academic_year" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined"><option disabled value="">请选择学年</option><option v-for="y in years" :key="y" :value="y">{{ y }} 学年</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
+              <output v-if="projectYear">{{ projectYear }} 学年</output>
+              <span v-else class="impl-select"><select v-model="fields.academic_year" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined"><option disabled value="">请选择学年</option><option v-for="y in years" :key="y" :value="y">{{ y }} 学年</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
             </label>
             <label class="impl-field">
               <FormFieldLabel required>学期</FormFieldLabel>
-              <span class="impl-select"><select v-model="fields.semester" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined"><option disabled value="">请选择学期</option><option value="1">第一学期</option><option value="2">第二学期</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
+              <span class="impl-select"><select v-model="fields.semester" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined" @change="fields.holiday = ''"><option disabled value="">请选择学期</option><option value="1">第一学期</option><option value="2">第二学期</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
+            </label>
+            <label class="impl-field">
+              <FormFieldLabel :required="false">寒暑假</FormFieldLabel>
+              <span class="impl-select"><select v-model="fields.holiday" :disabled="!holiday"><option value="">{{ holiday ? '请选择' : '请先选择学期' }}</option><option v-if="holiday" :value="holiday">{{ holidayLabels[holiday] }}</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
             </label>
             <p v-if="legacyTerm" :id="id + '-term-help'" class="impl-wide impl-note">原学年学期为“{{ legacyTerm }}”，请选择对应的学年和学期。</p>
           </template>
@@ -222,7 +235,7 @@ async function addFiles(event) {
 .implementation-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 16px; margin: 0; padding: 10px 12px; border: 1px solid var(--impl-line); border-radius: var(--impl-radius); background: var(--impl-subtle); }
 @container implementation (min-width: 740px) {
   .implementation-facts { grid-template-columns: repeat(5,minmax(0,1fr)); }
-  .impl-grid.impl-academic { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .impl-grid.impl-academic { grid-template-columns: repeat(5,minmax(0,1fr)); }
 }
 .implementation-facts > div { display: grid; gap: 2px; min-width: 0; align-content: start; }
 .implementation-facts dt, .impl-help, .impl-count, .impl-total { color: var(--impl-muted); font-size: 12px; line-height: 1.5; }

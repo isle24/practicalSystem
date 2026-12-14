@@ -108,7 +108,7 @@ async function searchClients(keyword = '') {
   if (!currentContext(context)) return;
   clientLoading.value = true;
   try {
-    const data = await contextRequest(context, `/sso-client/options?${new URLSearchParams({ keyword, page_size: 100 })}`);
+    const data = await contextRequest(context, `/sso-client/options?${new URLSearchParams({ keyword, page_size: 10 })}`);
     if (!currentContext(context) || ticket !== clientSequence) return;
     const selected = clientOptions.value.find(item => item.id === form.value.sso_client_id);
     clientOptions.value = selected && !data.items.some(item => item.id === selected.id) ? [selected, ...data.items] : data.items;

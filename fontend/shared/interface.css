@@ -1,5 +1,30 @@
 @import "./motion.css";
 
+.module-load-state {
+  padding: 24px 16px;
+  color: var(--app-text-secondary, var(--muted, #627083));
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
+}
+.module-load-state[role="alert"] { color: var(--app-danger, var(--danger, #ba3248)); }
+
+:where(label > .form-field-label + :is(input:not([type]), input[type="text"], input[type="search"], input[type="tel"], input[type="email"], input[type="number"], select, textarea):not([class])) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--app-touch-size, var(--control-height, 34px));
+  padding: 6px 10px;
+  border: 1px solid var(--app-line, var(--line, #cbd4de));
+  border-radius: var(--control-radius, var(--app-radius-sm, 8px));
+  background-color: var(--app-surface, var(--surface, #fff));
+  color: var(--app-text, var(--text, #202b3a));
+  font: inherit;
+}
+:where(label > .form-field-label + :is(input:not([type]), input[type="text"], input[type="search"], input[type="tel"], input[type="email"], input[type="number"], select, textarea):not([class]):focus-visible) {
+  outline: 2px solid color-mix(in srgb, var(--app-primary, var(--primary, #165dff)) 42%, transparent);
+  outline-offset: 1px;
+}
+
 :where(:root[data-ui-style] *) { corner-shape: squircle; }
 :where(:root[data-ui-style] *)::before,
 :where(:root[data-ui-style] *)::after { corner-shape: inherit; }

@@ -104,7 +104,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { filterAcademicProfessions } from '../../../shared/academicCascade';
+import { filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Copy, Plus, Settings, Trash2 } from '@lucide/vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import {
@@ -144,7 +144,7 @@ const ruleTotal = computed(() => ruleForm.items.reduce((total, item) => total + 
 const detailCriteria = computed(() => Array.isArray(detail.item.criteria_json) ? detail.item.criteria_json : []);
 const listFilters = computed(() => [
   selectFilter('graduation_cohort_id', '毕业届次', props.options.graduation_cohorts, 'cohort_id', 'cohort_name'),
-  selectFilter('dep_id', '学院', props.options.departments, 'dep_id', 'dep_name'),
+  selectFilter('dep_id', '学院', listDepartments(props.options, 'internship'), 'dep_id', 'dep_name'),
   selectFilter('profession_id', '专业', filteredProfessions.value, 'profession_id', 'profession_name'),
   selectFilter('arrangement_id', '实习任务', graduationArrangements.value, 'id', 'title'),
   { key: 'evaluation_status', label: '评价状态', type: 'select', options: [{ value: 'pending', label: '待评价' }, { value: 'submitted', label: '已评价' }] },
@@ -255,6 +255,10 @@ function updateFilter({ key, value }) {
 
 function normalizeFilters() {
   let changed = false;
+  if (filters.dep_id && !listDepartments(props.options, 'internship').some(row => Number(row.dep_id) === Number(filters.dep_id))) {
+    filters.dep_id = '';
+    changed = true;
+  }
   if (Array.isArray(props.options.professions) && filters.profession_id && !filteredProfessions.value.some(item => Number(item.profession_id) === Number(filters.profession_id))) {
     filters.profession_id = '';
     changed = true;

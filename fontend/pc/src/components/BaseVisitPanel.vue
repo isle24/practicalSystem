@@ -1,26 +1,39 @@
 <template>
   <section class="base-visit-panel">
-    <PageHeading title="基地巡查" :description="state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录'">
-      <el-button :loading="state.loading || state.optionsLoading" :disabled="busy" @click="refresh">刷新</el-button>
+    <PageHeading title="基地巡查" :description="state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录'"
+      :hint="calendar.mode === 'calendar' ? '选择日期查看当天事项，未定日期的安排在「待填时间」中。' : ''">
+      <el-segmented :model-value="calendar.mode" :options="visitModes" aria-label="巡查视图" :disabled="busy" @change="switchMode">
+        <template #default="{ item }"><span class="visit-mode"><component :is="item.icon" :size="15" />{{ item.label }}</span></template>
+      </el-segmented>
+      <el-button :loading="state.loading || state.optionsLoading || calendar.loading" :disabled="busy" @click="refresh">刷新</el-button>
       <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate">新增安排</el-button>
     </PageHeading>
     <el-alert v-if="state.message" :title="state.message" :type="state.error ? 'error' : 'success'" :closable="false" show-icon />
     <DataListPanel
+      :class="{ 'is-calendar': calendar.mode === 'calendar' }"
       :columns="columns"
       :filters="listFilters"
       :filter-values="state.filters"
-      :extra-filter-keys="['visit_date']"
+      :extra-filter-keys="calendar.mode === 'list' ? ['visit_date'] : []"
       :rows="state.rows" delete-resource="baseVisit.plan"
       :pagination="state.pagination"
-      :loading="state.loading"
+      :loading="calendar.mode === 'calendar' ? calendar.loading : state.loading"
       :storage-key="`practical:pc:columns:${sessionKey}:baseVisits`"
       @filter-change="setFilter"
       @search="loadList(1)"
       @reset="resetFilters"
       @page-change="loadList"
+      @row-click="openInCalendar"
     >
+      <template v-if="calendar.mode === 'calendar'" #alternate>
+        <BaseVisitCalendar :calendar="calendar" @locate="locate" @action="openDialog" @refresh="refresh" />
+      </template>
       <template #filters>
-        <label class="base-visit-date-filter"><span>走访日期</span><input v-model="state.filters.visit_date" type="date" aria-label="走访日期" @change="loadList(1)"></label>
+        <label v-if="calendar.mode === 'list'" class="base-visit-date-filter"><span>走访日期</span><input v-model="state.filters.visit_date" type="date" aria-label="走访日期" @change="loadList(1)"></label>
+        <label v-else class="base-visit-date-filter"><span>定位日期</span><input type="date" aria-label="定位日期" min="2000-01-01" max="2999-12-31" :value="calendar.pending ? '' : calendar.date" @change="event => event.target.value && event.target.validity.valid && locate({ visit_date: event.target.value })"></label>
+      </template>
+      <template #cell-base_name="{ row }">
+        <button type="button" class="visit-link" :title="row.visit_date || row.status === 'pending_time' ? '在日历中查看' : '查看详情'" @click.stop="openInCalendar(row)">{{ row.base_name }}</button>
       </template>
       <template #cell-conflict_count="{ row }">
         <el-tag v-if="Number(row.conflict_count) > 0" type="warning">{{ row.conflict_count }} 项人员时间冲突</el-tag>
@@ -58,7 +71,7 @@
             <dt>负责教师</dt><dd>{{ state.detail.item.teacher_name || '—' }}</dd>
             <dt>所在部门</dt><dd>{{ state.detail.item.teacher_department || '—' }}</dd>
             <dt>主管院长</dt><dd>{{ state.detail.item.supervisor_name ? accountLabel({ name: state.detail.item.supervisor_name, dep_name: state.detail.item.supervisor_department }) : displayAccountNames(state.detail.item.supervisor_id) }}</dd>
-            <dt>走访人员</dt><dd>{{ state.detail.item.participant_names || displayAccountNames(state.detail.item.participant_ids) }}</dd>
+            <dt>走访人员</dt><dd>{{ state.detail.item.participant_names?.join('、') || displayAccountNames(state.detail.item.participant_ids) }}</dd>
             <dt>联系人</dt><dd>{{ state.detail.item.contact_person || state.detail.item.contact_account_name ? accountLabel({ name: state.detail.item.contact_person || state.detail.item.contact_account_name, dep_name: state.detail.item.contact_department }) : '—' }}</dd>
             <dt>联系电话</dt><dd>{{ state.detail.item.contact_phone || '—' }}</dd>
             <dt>新闻链接</dt><dd><a v-if="safeExternalUrl(state.detail.item.news_url)" :href="safeExternalUrl(state.detail.item.news_url)" target="_blank" rel="noopener noreferrer">{{ state.detail.item.news_url }}</a><span v-else>—</span></dd>
@@ -171,6 +184,8 @@
 
 <script setup>
 import { useBusinessRecords } from '../../../shared/businessRecords';
+import BaseVisitCalendar from '../../../shared/components/BaseVisitCalendar.vue';
+import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from '../../../shared/baseVisitCalendar';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Plus, Upload } from '@lucide/vue';
@@ -197,7 +212,7 @@ const attachmentInput = ref(null);
 const busy = computed(() => state.saving || state.uploading);
 const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', record: state.detail?.record ? '修改走访记录' : '填写走访记录', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
 const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', record: '保存记录', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
-const statusOptions = [{ value: 'pending_time', label: '待填时间' }, { value: 'scheduled', label: '已安排' }, { value: 'completed', label: '已完成' }, { value: 'cancelled', label: '已取消' }];
+const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchBaseVisits, loadList);
 const recordTextFields = [{ key: 'content', label: '走访内容', maxlength: 20000 }, { key: 'problems', label: '发现问题', maxlength: 10000 }, { key: 'follow_up', label: '后续措施', maxlength: 10000 }];
 const columns = [
   { prop: 'base_name', label: '基地名称', minWidth: 180, required: true },
@@ -226,6 +241,7 @@ const supervisorOptions = computed(() => state.options.supervisors || participan
 const contactOptions = computed(() => state.options.contacts || supervisorOptions.value);
 const pending = new Map();
 const searchTimers = {};
+const optionVersions = {};
 let sessionVersion = 0;
 let dialogVersion = 0;
 
@@ -267,7 +283,7 @@ function displayAccountNames(ids, names = '') {
 }
 
 function scheduleText(item) {
-  if (!item.visit_date) return '待填时间';
+  if (!item.visit_date) return item.status === 'cancelled' ? '未设置时间' : '待填时间';
   const time = [item.start_time?.slice(0, 5), item.end_time?.slice(0, 5)].filter(Boolean).join('—');
   return [item.visit_date, time].filter(Boolean).join(' ');
 }
@@ -311,28 +327,28 @@ function isCurrent(key, ticket) {
 async function loadOptions(kind = '', keyword = '') {
   const key = `options:${kind}`;
   const ticket = beginRequest(key);
+  const versions = { ...optionVersions };
+  const applies = field => (kind === field || !kind) && versions[field] === optionVersions[field];
   const loadingKey = kind === 'base' ? 'baseLoading' : kind === 'teacher' ? 'teacherLoading' : 'optionsLoading';
   state[loadingKey] = true;
   try {
-    const params = kind ? { [`${kind}_keyword`]: keyword } : {};
+    const params = kind ? { kind, [kind + '_keyword']: keyword } : { kind: 'form' };
     const data = await fetchBaseVisitOptions(params, { signal: ticket.controller.signal });
     if (!isCurrent(key, ticket)) return;
     state.options.can_assign = data.can_assign === true;
     state.options.is_teacher = data.is_teacher === true;
-    if (!kind || kind === 'base') state.options.bases = data.bases || [];
-    if (!kind || kind === 'teacher') state.options.teachers = data.teachers || [];
-    if (!kind) {
-      state.options.participants = mergeOptions(data.participants || data.accounts || data.users || data.teachers || [], state.options.participants.filter(item => (state.form.participant_ids || []).map(Number).includes(personId(item))));
-      state.options.supervisors = mergeOptions(data.supervisors || data.admins || state.options.participants, state.options.supervisors.filter(item => Number(state.form.supervisor_id) === personId(item)));
-      state.options.contacts = mergeOptions(data.contacts || state.options.participants, state.options.contacts.filter(item => Number(state.form.contact_account_id) === personId(item)));
-    } else if (kind === 'participant') {
+    if (applies('base')) state.options.bases = data.bases || [];
+    if (kind === 'teacher') state.options.teachers = data.teachers || [];
+    if (applies('participant')) {
       state.options.participants = mergeOptions(data.participants || [], state.options.participants.filter(item => (state.form.participant_ids || []).map(Number).includes(personId(item))));
-    } else if (kind === 'supervisor') {
+    }
+    if (applies('supervisor')) {
       state.options.supervisors = mergeOptions(data.supervisors || [], state.options.supervisors.filter(item => Number(state.form.supervisor_id) === personId(item)));
-    } else if (kind === 'contact') {
+    }
+    if (applies('contact')) {
       state.options.contacts = mergeOptions(data.contacts || [], state.options.contacts.filter(item => Number(state.form.contact_account_id) === personId(item)));
     }
-    if (!kind) state.options.departments = data.departments || [];
+    if (kind === 'meta') state.options.departments = data.departments || [];
   } catch (error) {
     if (!isCurrent(key, ticket)) return;
     if (state.dialogMode) state.dialogError = error.message;
@@ -343,6 +359,7 @@ async function loadOptions(kind = '', keyword = '') {
 }
 
 function queueSearch(kind, keyword) {
+  optionVersions[kind] = (optionVersions[kind] || 0) + 1;
   window.clearTimeout(searchTimers[kind]);
   stopRequest(`options:${kind}`);
   state[kind === 'base' ? 'baseLoading' : kind === 'teacher' ? 'teacherLoading' : 'optionsLoading'] = true;
@@ -355,6 +372,7 @@ const searchSupervisors = keyword => queueSearch('supervisor', keyword);
 const searchContacts = keyword => queueSearch('contact', keyword);
 
 async function loadList(page = 1) {
+  if (queryCalendar(state.filters, page)) return;
   const ticket = beginRequest('list');
   state.loading = true;
   try {
@@ -371,6 +389,12 @@ async function loadList(page = 1) {
   }
 }
 
+function openInCalendar(row, column, event) {
+  if (column?.type === 'selection' || column?.label === '操作' || event?.target.closest('button,a,input,label')) return;
+  if (!row.visit_date && row.status !== 'pending_time') return openDialog('detail', row);
+  locate(row);
+}
+
 function setFilter({ key, value }) {
   state.filters[key] = value ?? '';
 }
@@ -383,7 +407,7 @@ function resetFilters() {
 function refresh() {
   state.message = '';
   state.error = false;
-  loadOptions();
+  loadOptions('meta');
   loadList(state.pagination.page);
 }
 
@@ -403,7 +427,7 @@ function selectContact(id) {
 }
 
 function cancelSearches() {
-  for (const kind of ['base', 'teacher', 'participant', 'supervisor', 'contact']) {
+  for (const kind of ['', 'base', 'teacher', 'participant', 'supervisor', 'contact']) {
     window.clearTimeout(searchTimers[kind]);
     stopRequest(`options:${kind}`);
   }
@@ -430,6 +454,7 @@ function openCreate() {
   closeDialog();
   state.form = { base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: null, contact_person: '', contact_phone: '', project_year: '', news_url: '', remark: '' };
   state.dialogMode = 'assign';
+  loadOptions();
 }
 
 async function openDialog(mode, item) {
@@ -449,6 +474,8 @@ async function openDialog(mode, item) {
     }
     state.form = formFor(mode, data);
     state.dialogMode = mode;
+    if (mode === 'assign') loadOptions();
+    if (mode === 'record') loadOptions('participant');
   } catch (error) {
     if (isCurrent('detail', ticket)) state.dialogError = error.message;
   } finally {
@@ -532,6 +559,7 @@ async function saveDialog(mode = state.dialogMode, item = state.detail?.item) {
     state.form = {};
     state.message = { assign: '走访安排已保存', schedule: '走访时间已保存', record: '走访记录已保存', cancel: '走访安排已取消' }[mode];
     state.error = false;
+    if (calendar.mode === 'calendar') locate(data.item);
     await loadList(state.pagination.page);
   } catch (error) {
     if (version === sessionVersion && currentDialog === dialogVersion) {
@@ -590,9 +618,10 @@ function invalidateSession() {
 
 watch(() => props.sessionKey, () => {
   invalidateSession();
+  resetCalendar();
   Object.assign(state, initialState());
   selectedBase.value = null;
-  loadOptions();
+  loadOptions('meta');
   loadList(1);
 }, { immediate: true, flush: 'sync' });
 
@@ -603,7 +632,15 @@ onBeforeUnmount(invalidateSession);
 .base-visit-panel { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; box-sizing: border-box; }
 .base-visit-date-filter, .base-visit-form small, .base-visit-files small { color: var(--muted); font-size: 12px; }
 .base-visit-panel > .data-list-panel { flex: 1; min-height: 0; }
-.base-visit-date-filter { display: flex; flex: 0 0 220px; width: 220px; max-width: 100%; align-items: center; gap: 8px; }
+.base-visit-panel > .data-list-panel.is-calendar { grid-template-rows: auto minmax(0, 1fr); background: var(--surface); }
+.is-calendar :deep(.data-list-toolbar) { display: flex; flex-wrap: wrap; gap: 8px; }
+.is-calendar :deep(.data-list-query) { flex: 1; }
+.is-calendar :deep(.data-list-query .data-list-filters) { flex: 0 1 700px; max-width: 100%; }
+.visit-mode { display: inline-flex; align-items: center; gap: 5px; }
+.base-visit-panel :deep(.el-table__row) { cursor: pointer; }
+.visit-link { border: 0; padding: 0; background: none; color: var(--primary-ink, var(--primary)); cursor: pointer; text-align: left; font: inherit; }
+.visit-link:hover { text-decoration: underline; }
+.base-visit-panel .base-visit-date-filter { display: flex; flex: 0 0 213px; width: 213px; max-width: 100%; align-items: center; gap: 8px; }
 .base-visit-date-filter > span { flex-shrink: 0; white-space: nowrap; }
 .base-visit-date-filter input { flex: 1; min-width: 0; height: var(--toolbar-control-height, 38px); border: 1px solid var(--line); border-radius: var(--control-radius); padding: 0 8px; color: var(--text); background: var(--surface); }
 :global(.operation-dialog.base-visit-dialog) { width: min(860px, calc(100vw - 48px)); }

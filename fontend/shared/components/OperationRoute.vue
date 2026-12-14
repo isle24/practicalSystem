@@ -11,6 +11,7 @@ const props = defineProps({
   navigate: { type: Function, default: null },
   compact: { type: Boolean, default: false },
   embedded: Boolean,
+  stepsOnly: Boolean,
   entry: Object,
   hint: String,
 });
@@ -48,18 +49,18 @@ function closeSteps(event) {
 
 <template>
   <section v-if="guide" class="operation-route" :class="{ 'operation-route-compact': compact, 'operation-route-embedded': embedded }" aria-label="页面操作参考">
-    <div v-if="!embedded" class="operation-route-heading">
+    <div v-if="!embedded && !stepsOnly" class="operation-route-heading">
       <span>当前页面</span><strong :title="compact ? pageTitle : undefined">{{ pageTitle }}</strong><small>操作参考</small>
     </div>
-    <p v-if="!embedded && guide.next?.length" class="operation-route-next" :title="compact ? guide.next[0] : undefined"><span>下一步</span>{{ guide.next[0] }}</p>
+    <p v-if="!embedded && !stepsOnly && guide.next?.length" class="operation-route-next" :title="compact ? guide.next[0] : undefined"><span>下一步</span>{{ guide.next[0] }}</p>
     <button v-if="canNavigate" class="operation-route-action" type="button" :disabled="navigating" @click="openNext">{{ nextAction.label }}</button>
     <p v-if="navigationError" class="operation-route-error" role="alert">{{ navigationError }}</p>
-    <details :key="guide.key" class="operation-route-details" @keydown.esc="closeSteps">
+    <component :is="stepsOnly ? 'div' : 'details'" :key="guide.key" class="operation-route-details" @keydown.esc="closeSteps">
       <summary v-if="embedded" class="operation-route-pill" :title="hintText">
         <span aria-hidden="true">ⓘ</span><span class="operation-route-hint">操作参考：{{ hintText }}</span>
         <span class="operation-route-expand">展开步骤 ▾</span><span class="operation-route-collapse">收起步骤 ▴</span>
       </summary>
-      <summary v-else>{{ compact ? '操作参考' : '操作步骤' }}</summary>
+      <summary v-else-if="!stepsOnly">{{ compact ? '操作参考' : '操作步骤' }}</summary>
       <div class="operation-route-steps" :tabindex="embedded ? 0 : undefined">
         <p v-if="guide.purpose">{{ guide.purpose }}</p>
         <ul v-if="guide.prerequisites?.length" class="operation-route-prerequisites">
@@ -81,7 +82,7 @@ function closeSteps(event) {
           <ul><li v-for="(item, index) in guide.next" :key="index">{{ item }}</li></ul>
         </div>
       </div>
-    </details>
+    </component>
   </section>
 </template>
 

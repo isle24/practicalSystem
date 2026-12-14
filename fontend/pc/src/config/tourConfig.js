@@ -133,7 +133,7 @@ export const tourConfig = {
     {
       target: '.expense-workspace-tabs',
       title: '切换经费办理事项',
-      description: '从顶部标签进入权限范围内的实践经费预算、申请列表或审批与抄送。',
+      description: '在「经费计划表」按课程编制费用，在「经费汇总」核对各学院额度。预算和审批可从相邻标签进入。',
     },
     {
       target: canViewExpenses ? '[data-tour-panel="applications"]' : '[data-tour-panel="approvals"]',

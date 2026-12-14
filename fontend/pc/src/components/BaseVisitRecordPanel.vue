@@ -94,8 +94,8 @@ async function options(kind, keyword = '', page = 1) {
   const ticket = begin(kind); state[`${kind}Loading`] = true;
   try {
     const data = kind === 'plan'
-      ? await fetchBaseVisits({ keyword, record_eligible: '1', page, page_size: 50 }, { signal: ticket.controller.signal })
-      : await fetchBaseVisitOptions({ [`${kind}_keyword`]: keyword }, { signal: ticket.controller.signal });
+      ? await fetchBaseVisits({ keyword, record_eligible: '1', page, page_size: 10 }, { signal: ticket.controller.signal })
+      : await fetchBaseVisitOptions({ kind, [`${kind}_keyword`]: keyword }, { signal: ticket.controller.signal });
     if (!current(kind, ticket)) return;
     if (kind === 'base') state.bases = merge(data.bases || [], state.bases.filter(base => Number(base.id) === state.form.base_id), 'id');
     if (kind === 'participant') state.people = merge(data.participants || [], state.people.filter(person => state.form.participant_ids?.includes(Number(person.account_id))), 'account_id');

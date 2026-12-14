@@ -1,11 +1,13 @@
 <script setup>
+import ExpensePlanRows from './ExpensePlanRows.vue';
+import { formatBudgetAmount } from '../expenseBudget';
 import SocialImplementationFields from './SocialImplementationFields.vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { workflowEntityLabels, workflowEventOutcome, workflowPlanFields, workflowSnapshot } from '../workflowPresentation';
 
 const props = defineProps({
-  collapseSnapshots: Boolean,
+  collapseSnapshots: Boolean, initialDecision: String, initialOpinion: String,
   reviewAllowed: { type: Boolean, default: true },
   entityType: { type: String, required: true },
   entityId: { type: [Number, String], required: true },
@@ -23,6 +25,7 @@ const message = ref('');
 const opinion = ref('');
 const decision = ref('');
 const signature = ref(null);
+const signatureLoadFailed = ref(false);
 const useSignature = ref(false);
 const current = computed(() => props.instanceId
   ? items.value.find(item => Number(item.id) === Number(props.instanceId)) || null
@@ -35,6 +38,18 @@ const pendingTask = computed(() => current.value?.status === 'wait' && current.v
 const staleRevision = computed(() => props.reviewAllowed && pendingTask.value && props.instanceRevision !== ''
   && String(current.value.revision) !== String(props.instanceRevision));
 const canReview = computed(() => props.reviewAllowed && pendingTask.value && !staleRevision.value);
+const reviewForm = ref(null);
+const signatureMissing = computed(() => canReview.value && activeNode.value?.signature_required && !signature.value);
+const nextAction = computed(() => {
+  if (staleRevision.value) return '进度已更新，请返回列表重新打开。';
+  if (current.value.status === 'modify' || current.value.status === 'cancelled') return '请返回原业务表单核对意见，修改后重新提交。';
+  if (current.value.status !== 'wait') return '本轮审批已完成。';
+  if (!canReview.value) return '等待当前节点审批人处理，可刷新查看进度。';
+  if (busy.value) return '正在核对办理信息…';
+  if (signatureLoadFailed.value && signatureMissing.value) return '未能读取本人签名，请刷新后再审批。';
+  if (signatureMissing.value) return '本节点要求本人签名，请在个人设置中保存签名后刷新。';
+  return activeNode.value?.signature_required ? '请核对提交内容，选择审批结果并确认本人签名。' : '请核对提交内容并选择审批结果。';
+});
 const isPlan = computed(() => ['internship_plan', 'lab_plan', 'training_plan', 'social_practice_plan'].includes(props.entityType));
 const planFields = computed(() => current.value && isPlan.value
   ? workflowPlanFields(workflowSnapshot(current.value)).filter(([label, value]) => value || ['计划名称', '课程', '学年学期', '提交内容'].includes(label))
@@ -82,9 +97,10 @@ async function reload() {
   const version = ++generation;
   items.value = [];
   signature.value = null;
+  signatureLoadFailed.value = false;
   useSignature.value = false;
-  opinion.value = '';
-  decision.value = '';
+  opinion.value = props.initialOpinion || '';
+  decision.value = props.initialDecision || '';
   busy.value = false;
   message.value = '';
   if (!props.entityId) return;
@@ -100,8 +116,11 @@ async function reload() {
       const result = await props.request('/signature/current');
       if (!disposed && version === generation) signature.value = result.signature;
     }
-  } catch (error) { if (!disposed && version === generation) message.value = error.message; }
-  finally { if (!disposed && version === generation) busy.value = false; }
+  } catch (error) {
+    if (disposed || version !== generation) return;
+    signatureLoadFailed.value = canReview.value;
+    message.value = error.message;
+  } finally { if (!disposed && version === generation) busy.value = false; }
 }
 async function review() {
   const action = decision.value;
@@ -131,7 +150,14 @@ defineExpose({ reload });
   <section class="workflow-history" :aria-busy="busy">
     <header><strong>审批流程</strong><button type="button" :disabled="busy" @click="reload">刷新</button></header>
     <p v-if="message" class="workflow-feedback" role="status">{{ message }}</p>
-    <p v-if="staleRevision" class="workflow-feedback" role="status">该待办的审批进度已变更，请返回列表刷新后重新打开。</p>
+    <div v-if="current" class="workflow-progress" :class="{ blocked: staleRevision || signatureMissing }" role="status">
+      <div>
+        <strong>{{ statusNames[current.status] || current.status }}<template v-if="current.status === 'wait' && activeNode"> · {{ activeNode.name }}</template></strong>
+        <span>第 {{ current.round }} 轮<template v-if="current.status === 'wait' && activeNode"> · 节点 {{ current.active_position }} / {{ current.nodes_json.length }}</template></span>
+        <p>{{ nextAction }}</p>
+      </div>
+      <button v-if="canReview && !signatureMissing" type="button" :disabled="busy" @click="reviewForm?.focus()">填写审批意见</button>
+    </div>
     <p v-if="!busy && !items.length && !message" class="workflow-muted">{{ instanceId ? '当前审批轮次已不可查看，请返回列表刷新。' : '尚未提交审批。请返回业务表单保存并提交。' }}</p>
     <section v-if="planFields.length" class="workflow-round">
       <strong>{{ workflowEntityLabels[entityType] }} · 第 {{ current.round }} 轮提交内容</strong>
@@ -146,9 +172,13 @@ defineExpose({ reload });
         </dl>
       </details>
     </section>
-    <p v-if="current" class="workflow-muted">当前状态：{{ statusNames[current.status] || current.status }}。{{ current.status === 'wait' ? (canReview ? '请选择审批结果；节点要求签名时，确认使用本人签名后提交。' : '等待当前节点审批人处理，可刷新查看进度。') : current.status === 'modify' || current.status === 'cancelled' ? '请返回原业务表单按意见修改，再重新提交审核。' : '本轮审批已完成；需调整内容时先在原业务中发起通过后修改。' }}</p>
     <article v-for="instance in items" :key="instance.id" class="workflow-round">
       <div class="workflow-round-title"><strong>第 {{ instance.round }} 轮</strong><span>{{ statusNames[instance.status] || instance.status }}</span><time>{{ instance.created_at }}</time></div>
+      <details v-if="entityType === 'practice_expense_plan'" :open="!collapseSnapshots && instance.id === current?.id">
+        <summary>查看本轮经费使用计划</summary>
+        <p>{{ workflowSnapshot(instance).dep_name }} · {{ workflowSnapshot(instance).academic_year }} 学年 · 第 {{ workflowSnapshot(instance).version_no }} 版 · 合计 {{ formatBudgetAmount(workflowSnapshot(instance).total_cents) }} 元</p>
+        <ExpensePlanRows :rows="workflowSnapshot(instance).rows || []" storage-key="expense-workflow-plan-lines" />
+      </details>
       <details v-if="entityType === 'social_practice_implementation'" :open="!collapseSnapshots && instance.id === current?.id">
         <summary>查看本轮提交的实施申请</summary>
         <dl class="workflow-snapshot">
@@ -170,21 +200,35 @@ defineExpose({ reload });
         <li v-for="event in visibleHistory(instance)" :key="event.id"><div><strong>{{ instance.nodes_json?.[Number(event.position) - 1]?.name || '流程' }} · {{ eventActor(instance, event) }} · {{ actionNames[event.action] || event.action }}</strong><time>{{ event.created_at }}</time></div><p v-if="workflowEventOutcome(instance, event)">{{ workflowEventOutcome(instance, event) }}</p><p v-if="event.opinion">{{ event.opinion }}</p><small v-if="event.signature_json">已签名 · 版本 {{ event.signature_json.version }} · {{ event.signature_json.signed_at }}</small></li>
       </ul>
     </article>
-    <form v-if="canReview" class="workflow-review" @submit.prevent="review">
+    <form v-if="canReview" ref="reviewForm" tabindex="-1" class="workflow-review" @submit.prevent="review">
       <fieldset :disabled="busy"><legend><FormFieldLabel :required="true">审批结果</FormFieldLabel></legend><label><input v-model="decision" type="radio" value="accept" /> 通过</label><label><input v-model="decision" type="radio" value="modify" /> 退回修改</label></fieldset>
       <label><FormFieldLabel :required="decision ? decision === 'modify' : undefined" :help="opinionHelp" :error="opinionError">审批意见</FormFieldLabel><textarea v-model="opinion" rows="3" :maxlength="opinionRule.max" :disabled="busy" placeholder="退回时必须填写意见" /></label>
       <div v-if="signature" class="workflow-signature-choice"><label><input v-model="useSignature" type="checkbox" :disabled="busy" /> <FormFieldLabel :required="Boolean(activeNode?.signature_required)">使用本人电子签名</FormFieldLabel></label><img :src="backendUrl(signature.url)" alt="本人电子签名" /></div>
-      <p v-else class="workflow-muted">{{ activeNode?.signature_required ? '本节点要求本人电子签名，请先在个人设置中保存签名，再刷新并确认用于本次审批。' : '尚未设置电子签名，可在个人设置中手写或扫码签名。' }}</p>
-      <div class="workflow-review-actions"><button class="workflow-accept" type="submit" :disabled="busy || !decision">{{ decision === 'accept' ? '确认通过' : decision === 'modify' ? '退回修改' : '请选择审批结果' }}</button></div>
+      <p v-else-if="signatureLoadFailed" class="workflow-muted">签名读取失败，请刷新后重试。</p>
+      <p v-else-if="!busy" class="workflow-muted">{{ activeNode?.signature_required ? '本节点要求本人电子签名，请先在个人设置中保存签名，再刷新并确认用于本次审批。' : '尚未设置电子签名，可在个人设置中手写或扫码签名。' }}</p>
+      <div class="workflow-review-actions"><button class="workflow-accept" type="submit" :disabled="busy || !decision || !!opinionError || (activeNode?.signature_required && (!signature || !useSignature))">{{ decision === 'accept' ? '确认通过' : decision === 'modify' ? '退回修改' : '请选择审批结果' }}</button></div>
     </form>
   </section>
 </template>
 
 <style scoped>
-.workflow-history { color: var(--text, #253248); font-size: 14px; }
+.workflow-history { min-width: 0; color: var(--text, #253248); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.workflow-progress { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; margin-top: 12px; background: var(--primary-soft); border-radius: var(--control-radius, var(--app-radius-sm, 6px)); }
+.workflow-progress > div { flex: 1 1 240px; min-width: 0; }
+.workflow-progress strong { color: var(--primary-ink, var(--primary)); margin-right: 10px; }
+.workflow-progress span { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.workflow-progress p { margin: 3px 0 0; }
+.workflow-progress.blocked { background: var(--ui-warning-soft); }
+.workflow-progress.blocked strong { color: var(--ui-warning); }
+.workflow-review:focus { outline: 2px solid var(--primary); outline-offset: 3px; }
+.workflow-review fieldset { min-width: 0; flex-wrap: wrap; }
+.workflow-review label { min-width: 0; }
+.workflow-review input { accent-color: var(--primary); }
+.workflow-review textarea { color: var(--text); background: var(--surface); font: inherit; resize: vertical; }
+.workflow-history summary { cursor: pointer; padding-block: 6px; color: var(--primary-ink, var(--primary)); }
 .workflow-history header,.workflow-round-title,.workflow-events li > div { display: flex; align-items: center; gap: 12px; }
 .workflow-history header strong { margin-right: auto; }
-.workflow-history button { border: 1px solid var(--line, #dbe1ea); border-radius: 5px; padding: 7px 14px; background: var(--surface, #fff); color: var(--text, #253248); cursor: pointer; font: inherit; }
+.workflow-history button { min-height: var(--app-touch-size, var(--control-height, 34px)); border: 1px solid var(--line, #dbe1ea); border-radius: var(--control-radius, var(--app-radius-sm, 6px)); padding: 7px 14px; background: var(--surface, #fff); color: var(--text, #253248); cursor: pointer; font: inherit; }
 .workflow-history button:disabled { opacity: .55; cursor: default; }
 .workflow-history button:hover:not(:disabled) { background: var(--surface-2, #eef4fd); }
 .workflow-round { margin-top: 16px; padding: 14px; border: 1px solid var(--line, #e2e7ef); border-radius: 8px; }
@@ -194,7 +238,7 @@ defineExpose({ reload });
 .workflow-snapshot dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-history time,.workflow-muted,.workflow-events small { font-size: 12px; color: var(--muted, #657185); }
 .workflow-nodes { padding-left: 20px; }
-.workflow-nodes li { padding: 8px; border-radius: 5px; }
+.workflow-nodes li { padding: 8px; border-radius: var(--control-radius, var(--app-radius-sm, 6px)); }
 .workflow-nodes li.active { background: var(--primary-soft, #eef4ff); color: var(--primary-ink, #245fac); }
 .workflow-nodes span { font-size: 12px; margin-left: 8px; }
 .workflow-nodes small { display: block; margin-top: 4px; }
@@ -203,12 +247,12 @@ defineExpose({ reload });
 .workflow-events li > div { flex-wrap: wrap; justify-content: space-between; }
 .workflow-events p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 .workflow-review { margin-top: 16px; display: grid; gap: 12px; }
-.workflow-review fieldset { display: flex; gap: 20px; border: 1px solid var(--line, #dbe1ea); border-radius: 5px; padding: 10px; }
-.workflow-review textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; border: 1px solid var(--line, #dbe1ea); border-radius: 5px; font: inherit; resize: vertical; color: var(--text, #253248); background: var(--surface, #fff); }
+.workflow-review fieldset { display: flex; gap: 20px; border: 1px solid var(--line, #dbe1ea); border-radius: var(--control-radius, var(--app-radius-sm, 6px)); padding: 10px; }
+.workflow-review textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; border: 1px solid var(--line, #dbe1ea); border-radius: var(--control-radius, var(--app-radius-sm, 6px)); font: inherit; resize: vertical; color: var(--text, #253248); background: var(--surface, #fff); }
 .workflow-signature-choice { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
 .workflow-signature-choice label { display: flex; align-items: center; gap: 6px; }
 .workflow-signature-choice img { width: 150px; height: 70px; object-fit: contain; background: #fff; border: 1px solid var(--line, #e2e7ef); }
 .workflow-review-actions { display: flex; gap: 10px; }
 .workflow-review-actions .workflow-accept { background: var(--primary, #285fae); color: var(--primary-contrast, #fff); }
-.workflow-feedback { background: var(--amber-soft, #fff7e8); color: var(--amber, #765415); padding: 10px; border-radius: 5px; }
+.workflow-feedback { background: var(--amber-soft, #fff7e8); color: var(--amber, #765415); padding: 10px; border-radius: var(--control-radius, var(--app-radius-sm, 6px)); }
 </style>

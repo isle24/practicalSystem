@@ -2,6 +2,20 @@ import { computed, isReactive } from 'vue';
 
 const linkedGradeIndexes = new WeakMap();
 
+export function departmentListKey(module, panel) {
+  if (['scores', 'courseScores'].includes(panel)) return module + '_score';
+  if (['bases', 'baseFlows', 'baseApplications', 'baseUsage'].includes(panel)) return 'base';
+  return module;
+}
+
+export function listDepartments(options, key) {
+  const rows = options?.departments ?? options?.colleges ?? [];
+  const filters = options?.department_filter_ids;
+  if (!key || !filters) return rows;
+  const ids = new Set((filters[key] ?? filters.default).map(Number));
+  return rows.filter(row => ids.has(Number(row.dep_id)));
+}
+
 function hasId(value) {
   return value !== '' && value !== null && value !== undefined && value !== 0 && value !== '0';
 }

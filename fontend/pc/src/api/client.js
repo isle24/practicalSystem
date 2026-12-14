@@ -3,7 +3,7 @@ import { schoolDemo, schoolDemoHeaders } from '../../../shared/schoolDemo';
 
 export const apiBase = import.meta.env.VITE_API_BASE || '/api';
 const exportTaskActions = new Set([
-  '/export/create', '/export/retry', '/expense/export',
+  '/export/create', '/export/retry', '/expense/export', '/practice-budget/excel-export',
   '/internship/export-base-word', '/internship/export-implementation-pdf',
   '/internship/export-practice-score-sheet', '/internship/export-statistics',
   '/practice/archive', '/practice/export-archive', '/internship/generate-archive-material',

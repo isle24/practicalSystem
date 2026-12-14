@@ -5,7 +5,7 @@ import { request } from '../api/client';
 const props = defineProps({ modelValue: { type: Array, default: () => [] }, type: { type: String, required: true }, disabled: Boolean });
 const emit = defineEmits(['update:modelValue']);
 const results = ref([]), selected = ref({}), loading = ref(false), error = ref(''), keyword = ref('');
-const pagination = ref({ page: 0, page_size: 30, total: 0 });
+const pagination = ref({ page: 0, page_size: 10, total: 0 });
 const ids = computed(() => props.modelValue.map(Number));
 const options = computed(() => [...new Map([...ids.value.map(id => selected.value[id] || { value: id, label: '正在读取已选目标' }), ...results.value].map(row => [row.value, row])).values()]);
 const hasMore = computed(() => pagination.value.page * pagination.value.page_size < pagination.value.total);
@@ -22,7 +22,7 @@ async function load(page = 1, ticket = sequence) {
   if (!alive || ticket !== sequence) return;
   loading.value = true; error.value = '';
   try {
-    const data = await fetchOptions({ keyword: keyword.value, page, page_size: 30 });
+    const data = await fetchOptions({ keyword: keyword.value, page, page_size: 10 });
     if (!alive || ticket !== sequence) return;
     results.value = page === 1 ? data.items.map(option) : [...results.value, ...data.items.map(option)];
     pagination.value = data.pagination;
@@ -43,7 +43,7 @@ watch(() => props.type, () => {
   sequence++; hydration++; clearTimeout(timer);
   controllers.forEach(controller => controller.abort());
   results.value = []; selected.value = {}; keyword.value = ''; error.value = ''; loading.value = false;
-  pagination.value = { page: 0, page_size: 30, total: 0 };
+  pagination.value = { page: 0, page_size: 10, total: 0 };
 }, { flush: 'sync' });
 watch(() => [props.type, ...ids.value], async () => {
   const ticket = ++hydration;

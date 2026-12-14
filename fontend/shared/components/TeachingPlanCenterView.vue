@@ -129,7 +129,7 @@ const presentation = computed(() => ({
         <label><span>学期</span><select v-model="state.filters.semester"><option value="">全部学期</option><option value="1">第一学期</option><option value="2">第二学期</option></select></label>
         <label><span>当前阶段</span><select v-model="state.filters.stage"><option value="">全部阶段</option><option v-for="stage in stageOptions" :key="stage" :value="stage">{{ teachingPlanStage(stage) }}</option></select></label>
         <label><span>分类</span><select v-model="state.filters.classification"><option value="">全部分类</option><option v-for="item in types" :key="item.value" :value="item.value">{{ item.label }}</option></select></label>
-        <label v-if="departments.length > 1"><span>归属学院</span><select v-model="state.filters.owner_dep_id"><option value="">权限范围内全部学院</option><option v-for="item in departments" :key="item.dep_id || item.id" :value="item.dep_id || item.id">{{ item.dep_name || item.name }}</option></select></label>
+        <label v-if="departments.length"><span>归属学院</span><select v-model="state.filters.owner_dep_id"><option value="">权限范围内全部学院</option><option v-for="item in departments" :key="item.dep_id || item.id" :value="item.dep_id || item.id">{{ item.dep_name || item.name }}</option></select></label>
         <button type="submit" class="primary" :disabled="state.loading || state.busy">查询</button>
       </form>
       <p v-if="state.loading" role="status">正在读取原始计划…</p>

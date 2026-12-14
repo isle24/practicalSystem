@@ -47,7 +47,7 @@ function search(keyword = '') {
   clearTimeout(timer); controller?.abort(); const version = ++sequence; loading.value = true;
   timer = setTimeout(async () => {
     controller = new AbortController();
-    try { const data = await fetchBaseCourses({ keyword }, { signal: controller.signal }); if (alive && version === sequence) { rows.value = data.items || []; hasMore.value = data.has_more; error.value = ''; } }
+    try { const data = await fetchBaseCourses({ keyword, compact: 1 }, { signal: controller.signal }); if (alive && version === sequence) { rows.value = data.items || []; hasMore.value = data.has_more; error.value = ''; } }
     catch (reason) { if (alive && version === sequence && reason.name !== 'AbortError') error.value = reason.message; }
     finally { if (alive && version === sequence) loading.value = false; }
   }, 250);
@@ -81,7 +81,7 @@ watch(() => props.modelValue.join(','), async () => {
   const missing = props.modelValue.filter(id => !known.has(Number(id)));
   hydrateController?.abort(); const version = ++hydrateSequence; if (!missing.length) return;
   hydrateController = new AbortController();
-  try { const data = await fetchBaseCourses({ ids: missing.join(',') }, { signal: hydrateController.signal }); if (alive && version === hydrateSequence) savedRows.value = [...savedRows.value, ...(data.items || [])]; }
+  try { const data = await fetchBaseCourses({ ids: missing.join(','), compact: 1 }, { signal: hydrateController.signal }); if (alive && version === hydrateSequence) savedRows.value = [...savedRows.value, ...(data.items || [])]; }
   catch (reason) { if (alive && version === hydrateSequence && reason.name !== 'AbortError') error.value = reason.message; }
 }, { immediate: true });
 onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort(); listController?.abort(); hydrateController?.abort(); });

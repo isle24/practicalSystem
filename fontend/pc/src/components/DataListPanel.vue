@@ -53,7 +53,7 @@
           </el-button>
         </div>
       </div>
-      <div class="data-list-actions">
+      <div v-if="!$slots.alternate" class="data-list-actions">
         <BusinessDeleteButton v-if="canDelete" :resource="deleteResource" :rows="selectedPageRecords" @deleted="afterDelete" />
         <PageHeading v-if="pageToolbar && $slots.toolbar"><slot name="toolbar" /></PageHeading>
         <div v-else-if="$slots.toolbar" class="data-list-toolbar-actions">
@@ -93,7 +93,8 @@
       </div>
     </div>
 
-    <el-table ref="recordsTable" :width-storage-key="storageKey" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged">
+    <slot name="alternate" />
+    <el-table v-show="!$slots.alternate" ref="recordsTable" :width-storage-key="storageKey" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged" @row-click="(row, column, event) => emit('row-click', row, column, event)">
       <el-table-column v-if="selectable || canDelete" :selectable="row => selectable || Boolean(businessRecordId(deleteResource, row))" type="selection" width="44" align="center" fixed="left" :reserve-selection="selectable && reserveSelection" />
       <el-table-column type="index" label="序号" width="66" fixed="left" align="center" :index="index => tableSequence(index, pagination)" />
       <el-table-column
@@ -129,7 +130,7 @@
       </el-table-column>
     </el-table>
 
-    <div class="data-list-pagination">
+    <div v-show="!$slots.alternate" class="data-list-pagination">
       <span>共 {{ pagination.total || 0 }} 条</span>
       <ListPagination
         size="small"
@@ -204,7 +205,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'search', 'selection-change']);
+const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'row-click', 'search', 'selection-change']);
 const { enabled: canDelete, session: deleteSession } = useBusinessRecords(computed(() => props.deleteResource));
 const recordsTable = ref(null);
 const selectedRecords = ref([]);

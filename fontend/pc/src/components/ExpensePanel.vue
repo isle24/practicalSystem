@@ -1,6 +1,10 @@
 <script setup>
 import { Plus, RefreshCw } from '@lucide/vue';
 import ExpenseWorkspace from '../../../shared/components/ExpenseWorkspace.vue';
+import ExpenseSubjectPanel from '../../../shared/components/ExpenseSubjectPanel.vue';
+import ExpensePlanPanel from '../../../shared/components/ExpensePlanPanel.vue';
+import ExpenseExcelTools from '../../../shared/components/ExpenseExcelTools.vue';
+import { budgetTabs, budgetDescriptions } from '../../../shared/expenseBudget';
 import PracticeBudgetPanel from '../../../shared/components/PracticeBudgetPanel.vue';
 import SearchableChoice from '../../../shared/components/SearchableChoice.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
@@ -11,16 +15,18 @@ import { workflowSnapshot } from '../../../shared/workflowPresentation';
 import ListPagination from './ListPagination.vue';
 import { uploadFile } from '../api/system';
 
-const props = defineProps({ request: { type: Function, required: true }, backendUrl: { type: Function, default: value => value }, accountId: { type: [Number, String], required: true }, openInboxItem: { type: Object, default: null }, canBudget: Boolean, canView: { type: Boolean, default: false }, canCreate: { type: Boolean, default: false }, canExport: { type: Boolean, default: false } });
+const props = defineProps({ request: { type: Function, required: true }, backendUrl: { type: Function, default: value => value }, accountId: { type: [Number, String], required: true }, openInboxItem: { type: Object, default: null }, canBudget: Boolean, canManageBudget: Boolean, canView: { type: Boolean, default: false }, canCreate: { type: Boolean, default: false }, canExport: { type: Boolean, default: false } });
 const emit = defineEmits(['close-inbox-item']);
 const rows = ref([]);
 const pagination = reactive({ page: 1, page_size: 20, total: 0 });
-const view = ref(props.canBudget ? 'budget' : props.canView ? 'applications' : 'approvals');
+const view = ref(props.canBudget ? 'college' : props.canView ? 'applications' : 'approvals');
 const budget = ref(null);
-const tabs = computed(() => [...(props.canBudget ? [['budget','实践经费预算']] : []), ...(props.canView ? [['applications','申请列表']] : []), ['approvals','审批与抄送']]);
-const description = computed(() => view.value === 'budget' ? '学院预算分配与课程经费 · 实习与社会实践共用额度，提交实施申请时预扣' : view.value === 'applications' ? '基地建设费用申请与办理进度' : '查看待办审批与抄送记录');
+const budgetPanels = {budget:PracticeBudgetPanel,subjects:ExpenseSubjectPanel,plan:ExpensePlanPanel,college:ExpensePlanPanel};
+const tabs = computed(() => [...(props.canBudget ? budgetTabs : []), ['approvals','审批与抄送']]);
+const activeTab = computed(() => ({ subjects: 'budget', applications: 'approvals' })[view.value] || view.value);
+const description = computed(() => budgetDescriptions[view.value] || (view.value === 'applications' ? '基地建设费用申请与办理进度' : '查看待办审批与抄送记录'));
 const options = reactive({ units: [], semesters: [], categories: [] });
-const baseOptions = reactive({ keyword: '', items: [], selected: null, page: 1, page_size: 20, total: 0, loading: false, message: '' });
+const baseOptions = reactive({ keyword: '', items: [], selected: null, page: 1, page_size: 10, formLoaded: false, hasMore: false, loading: false, message: '' });
 const baseFieldId = useId();
 const selected = ref(null);
 const selectedWorkflow = ref(null);
@@ -121,13 +127,19 @@ async function loadBases(page = 1) {
       base_keyword: baseOptions.keyword.trim(),
       base_page: page,
       base_page_size: baseOptions.page_size,
-      base_id: form.base_id || 0,
+      ...(baseOptions.formLoaded ? { purpose: 'base_search' } : { base_id: form.base_id || 0 }),
     });
     const data = await props.request(`/expense/options?${query}`);
     if (!current()) return;
     const { bases, base_pagination, selected_base, units, semesters, categories } = data;
-    Object.assign(options, { units, semesters, categories });
-    Object.assign(baseOptions, base_pagination, { items: page === 1 ? bases : [...baseOptions.items, ...bases], selected: selected_base });
+    if (!baseOptions.formLoaded) {
+      Object.assign(options, { units, semesters, categories });
+      baseOptions.selected = selected_base;
+      baseOptions.formLoaded = true;
+    }
+    baseOptions.page = base_pagination.page;
+    baseOptions.hasMore = base_pagination.has_more ?? page * baseOptions.page_size < base_pagination.total;
+    baseOptions.items = page === 1 ? bases : [...baseOptions.items, ...bases];
   } catch (error) {
     if (current()) baseOptions.message = error.message;
   } finally {
@@ -140,7 +152,7 @@ function searchBases(keyword) {
   baseOptions.keyword = keyword;
   clearTimeout(baseTimer);
   baseRevision++;
-  Object.assign(baseOptions, { page: 1, total: 0, items: [], loading: true, message: '' });
+  Object.assign(baseOptions, { page: 1, hasMore: false, items: [], loading: true, message: '' });
   baseTimer = setTimeout(loadBases, 250);
 }
 function closeEditor() {
@@ -151,7 +163,7 @@ function closeEditor() {
 function openCreate() {
   if (busy.value || !props.canCreate) return;
   Object.assign(form, emptyForm());
-  Object.assign(baseOptions, { keyword: '', items: [], selected: null, page: 1, total: 0 });
+  Object.assign(baseOptions, { keyword: '', items: [], selected: null, page: 1, formLoaded: false, hasMore: false });
   editorVisible.value = true;
   loadBases();
 }
@@ -165,7 +177,7 @@ async function openEdit(row) {
     if (!item || !canEdit(item)) { message.value = '当前申请已不可编辑，请刷新列表'; return false; }
     const ids = Array.isArray(item.attachment_ids) ? item.attachment_ids : JSON.parse(item.attachment_ids || '[]');
     Object.assign(form, emptyForm(), item, { items: (item.items || []).map(line => ({ project: line.project, amount: line.amount })), attachment_ids: ids, attachments: item.attachments || [] });
-    Object.assign(baseOptions, { keyword: '', items: [], selected: null, page: 1, total: 0 });
+    Object.assign(baseOptions, { keyword: '', items: [], selected: null, page: 1, formLoaded: false, hasMore: false });
     editorVisible.value = true;
     await loadBases();
     return Boolean(selectedBase.value);
@@ -240,7 +252,8 @@ function closeDetail() {
   emit('close-inbox-item');
 }
 function changeView(value) {
-  view.value = value;
+  if (view.value===value) return;
+  message.value=''; view.value = value;
   if (value === 'applications') load();
 }
 defineExpose({ load });
@@ -251,16 +264,20 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
 
 <template>
   <section class="expense-panel" :aria-busy="busy">
-    <ExpenseWorkspace :description="description" :tabs="tabs" :active="view" @select="changeView">
+    <ExpenseWorkspace :description="description" :tabs="tabs" :active="activeTab" @select="changeView">
       <template #page-heading>
         <PageHeading title="经费管理" :description="description" :view-key="view">
-          <el-button v-if="view !== 'approvals'" :icon="RefreshCw" :disabled="view === 'budget' ? !budget?.canRefresh : busy" @click="view === 'budget' ? budget?.refresh() : load()">刷新</el-button>
+          <el-button v-if="canBudget && activeTab === 'budget'" size="small" data-tour-panel="subjects" @click="changeView(view === 'subjects' ? 'budget' : 'subjects')">{{ view === 'subjects' ? '返回预算' : '预算科目对照表' }}</el-button>
+          <el-button v-if="canView && activeTab === 'approvals'" size="small" @click="changeView(view === 'applications' ? 'approvals' : 'applications')">{{ view === 'applications' ? '返回审批与抄送' : '申请列表' }}</el-button>
+          <el-button v-if="view !== 'approvals'" :icon="RefreshCw" :disabled="budgetPanels[view] ? !budget?.canRefresh : busy" @click="budgetPanels[view] ? budget?.refresh() : load()">刷新</el-button>
           <el-button v-if="view === 'applications' && canCreate" type="primary" :icon="Plus" :disabled="busy" @click="openCreate">新建申请</el-button>
         </PageHeading>
       </template>
     <p v-if="message" class="expense-message" role="status">{{ message }}</p>
-    <PracticeBudgetPanel ref="budget" v-if="view === 'budget' && canBudget" :request="request" />
+    <component :is="budgetPanels[view]" ref="budget" v-if="budgetPanels[view] && canBudget" :request="request" :account-id="accountId" :backend-url="backendUrl" :can-manage="canManageBudget"
+      v-bind="view === 'plan' || view === 'college' ? { collegeDetails: view === 'college' } : {}" @open-college="changeView('college')" />
     <template v-else-if="view === 'applications'">
+    <ExpenseExcelTools kind="applications" :request="request" :can-export="canExport" :can-import="canCreate" :disabled="busy" @imported="load(1)" />
     <el-table v-if="rows.length" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" height="100%" class="expense-table expense-list" width-storage-key="expense-list">
       <el-table-column prop="code" column-key="code" label="审批编号" min-width="140"><template #default="{ row }">{{ row.code || row.id }}</template></el-table-column>
       <el-table-column prop="title" column-key="title" label="基地" min-width="180"><template #default="{ row }">{{ row.title || row.name || '—' }}</template></el-table-column>
@@ -272,7 +289,7 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
     <p v-else-if="!busy && !message" class="expense-empty"><strong>暂无基地建设费用申请</strong><span v-if="canCreate">可从「新建申请」填写基地和费用明细</span></p>
     <ListPagination v-if="pagination.total" layout="total, prev, pager, next" :disabled="busy" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" />
     </template>
-    <WorkflowInbox v-else ref="inbox" entity-type="base_expense" :account-id="accountId" :request="request" :backend-url="backendUrl" @open-expense="openWorkflowExpense" />
+    <WorkflowInbox v-else ref="inbox" expense-filters :account-id="accountId" :request="request" :backend-url="backendUrl" @open-expense="openWorkflowExpense" />
     </ExpenseWorkspace>
     <Teleport to="body">
     <div v-if="editorVisible" class="expense-editor"><div class="expense-editor-card"><header><h3>{{ form.id ? '编辑费用申请' : '新建费用申请' }}</h3><button :disabled="busy" @click="closeEditor">关闭</button></header>
@@ -283,7 +300,7 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
         <label :for="baseFieldId"><FormFieldLabel required>基地</FormFieldLabel></label>
         <SearchableChoice :id="baseFieldId" label="基地" required :model-value="form.base_id || ''" :options="baseChoices"
           :selected-label="selectedBase?.name || (form.base_id ? form.title || '原申请基地' : '')" placeholder="输入基地名称、编号或学院选择"
-          :disabled="busy" :loading="baseOptions.loading" :error="baseOptions.message" :has-more="baseOptions.page * baseOptions.page_size < baseOptions.total"
+          :disabled="busy" :loading="baseOptions.loading" :error="baseOptions.message" :has-more="baseOptions.hasMore"
           empty-text="未找到符合条件的基地" more-text="加载更多基地" @search="searchBases" @more="loadBases(baseOptions.page + 1)"
           @retry="loadBases(baseOptions.items.length ? baseOptions.page + 1 : 1)" @update:model-value="selectBase" />
         <small v-if="form.base_id && !selectedBase && !baseOptions.loading && !baseOptions.message" role="status">当前基地不可用，请重新选择。</small>
@@ -296,8 +313,9 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
       <footer><button :disabled="busy || baseOptions.loading" @click="save(false)">保存草稿</button><button class="primary" :disabled="busy || baseOptions.loading" @click="save(true)">保存并提交</button></footer></div></div>
     <div v-if="selected" class="expense-detail-backdrop" @click.self="closeDetail">
       <article class="expense-detail">
-        <header><h3>费用申请详情</h3><button @click="closeDetail">关闭</button></header>
+        <header><h3>{{ selectedWorkflow?.entity_type==='practice_expense_plan' ? '经费使用计划审批' : '费用申请详情' }}</h3><button @click="closeDetail">关闭</button></header>
         <p v-if="selectedWorkflow" class="expense-muted">{{ selectedWorkflow.kind === 'cc' ? '抄送' : '审批待办' }} · 第 {{ selectedWorkflow.round }} 轮提交内容</p>
+        <template v-if="selectedWorkflow?.entity_type!=='practice_expense_plan'">
         <dl class="expense-detail-fields"><dt>审批编号</dt><dd>{{ selected.code || selected.id }}</dd><dt>申请人</dt><dd>{{ selected.submitter_name || `账号 ${selected.submitter_id || '—'}` }}</dd><dt>申请单位</dt><dd>{{ selected.name || '—' }}</dd><dt>基地名称</dt><dd>{{ selected.title || '—' }}</dd><dt>学年学期</dt><dd>{{ selected.semester || '—' }}</dd><dt>基地类型 / 类别</dt><dd>{{ selected.base_type || '—' }} / {{ selected.base_category || '—' }}</dd><dt>提交时间</dt><dd>{{ selected.submitted_at || selected.created_at || '—' }}</dd><dt>状态</dt><dd>{{ statusText(selected.workflow_status) }}</dd></dl>
         <el-table v-if="selected.items?.length" :data="selected.items" class="expense-table" width-storage-key="expense-item-detail">
           <el-table-column prop="project" column-key="project" label="建设项目" min-width="300" />
@@ -306,7 +324,8 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
         <p class="expense-detail-total">合计：{{ selected.total_amount || selected.amount || '0.00' }}（{{ selected.amount_upper || '—' }}）</p>
         <ul v-if="selected.attachments?.length" class="expense-attachments"><li v-for="file in selected.attachments" :key="file.file_id"><a :href="backendUrl(file.url)" target="_blank" rel="noopener noreferrer">{{ file.name }}</a></li></ul><p v-else class="expense-muted">无附件</p>
         <p class="expense-detail-remark">备注：{{ selected.remark || '无' }}</p>
-        <div class="expense-detail-history"><WorkflowHistory entity-type="base_expense" :entity-id="selected.id" :instance-id="selectedWorkflow?.instance_id" :instance-revision="selectedWorkflow?.revision" :task-id="selectedWorkflow?.task_id" :review-allowed="!selectedWorkflow || selectedWorkflow.kind === 'review'" :account-id="accountId" :request="request" :backend-url="backendUrl" @updated="onWorkflowUpdated" /></div>
+        </template>
+        <div class="expense-detail-history"><WorkflowHistory :entity-type="selectedWorkflow?.entity_type || 'base_expense'" :entity-id="selected.id" :instance-id="selectedWorkflow?.instance_id" :instance-revision="selectedWorkflow?.revision" :task-id="selectedWorkflow?.task_id" :review-allowed="!selectedWorkflow || selectedWorkflow.kind === 'review'" :account-id="accountId" :request="request" :backend-url="backendUrl" @updated="onWorkflowUpdated" /></div>
         <footer v-if="canExport && !selectedWorkflow"><button @click="exportItem(selected, 'docx')">导出 Word</button><button @click="exportItem(selected, 'pdf')">导出 PDF</button></footer>
       </article>
     </div>
@@ -325,9 +344,9 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
 <style scoped>
 .expense-line > label { min-width: 0; margin: 0; }
 .expense-panel { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--text); }
-.expense-panel :deep(.expense-workspace) { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 12px; border: 0; border-radius: 0; }
+.expense-panel :deep(.expense-workspace) { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; overflow: auto; gap: 16px; padding: 0 16px 16px; border: 0; border-radius: 8px; }
 .expense-panel :deep(.expense-workspace-head) { display: block; flex: none; padding: 0; border: 0; }
-.expense-panel :deep(.practice-budget) { flex: 1 1 0; min-height: 0; overflow: auto; }
+.expense-panel :deep(.expense-workspace > .expense-ledger-panel) { flex: 1 1 0; min-height: 0; overflow: auto; }
 .expense-panel .expense-list { flex: 1 0 102px; min-height: 102px; margin: 0; }
 .expense-panel .expense-empty { flex: 1 0 auto; }
 .expense-panel .list-pagination, .expense-panel .expense-message { flex: none; }
