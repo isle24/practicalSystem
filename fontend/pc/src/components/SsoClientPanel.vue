@@ -29,7 +29,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { ref, onBeforeUnmount, onMounted } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElDialog, ElMessage, ElMessageBox } from 'element-plus';
 import { request } from '../api/client';
 import { ssoMutation } from '../utils/ssoClient';
 const roles = [{ value: 'super_admin', label: '超级管理员' }, { value: 'school_admin', label: '学校管理员' }, { value: 'college_admin', label: '学院管理员' }, { value: 'profession_admin', label: '专业管理员' }, { value: 'teacher', label: '教师' }, { value: 'student', label: '学生' }, { value: 'enterprise', label: '企业' }];

@@ -253,6 +253,7 @@ async function openFile(row) {
   try {
     const ownTask = Number(row.user_id) === props.accountId;
     const result = await downloadExportTask(request, row, lifetime.signal, ownTask);
+    if (result?.delivery && !lifetime.signal.aborted) message.value = result.delivery;
     if (result?.reminder_acknowledged_at) {
       row.reminder_acknowledged_at = result.reminder_acknowledged_at;
       if (focused.task?.id === row.id) focused.task.reminder_acknowledged_at = result.reminder_acknowledged_at;

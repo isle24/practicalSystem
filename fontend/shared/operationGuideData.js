@@ -1,11 +1,20 @@
-import entries from './operation-guides.json';
+import { shallowRef } from 'vue';
 
-const guides = new Map(entries.map(entry => [entry.key, entry]));
+const guides = shallowRef(new Map());
+let loading;
+
+export function loadOperationGuides() {
+  return loading ??= import('./operation-guides.json').then(({ default: entries }) => {
+    guides.value = new Map(entries.map(entry => [entry.key, entry]));
+  }).catch(() => { loading = null; });
+}
 
 export function findOperationGuide(module, panel = '', parentPanel = '') {
-  return (panel && guides.get(`${module}.${panel}`))
-    || (parentPanel && guides.get(`${module}.${parentPanel}`))
-    || guides.get(module)
+  if (!module) return null;
+  loadOperationGuides();
+  return (panel && guides.value.get(`${module}.${panel}`))
+    || (parentPanel && guides.value.get(`${module}.${parentPanel}`))
+    || guides.value.get(module)
     || null;
 }
 
@@ -36,6 +45,7 @@ export function mobileOperationGuideContext({ tab, internshipPanel = '', interns
   } else if (tab === 'practice') {
     key = practicePanel ? `practice.${practicePanel}` : '';
   }
-  const guide = guides.get(key);
+  if (key) loadOperationGuides();
+  const guide = guides.value.get(key);
   return guide ? { module: guide.module, panel: guide.panel } : { module: '', panel: '' };
 }

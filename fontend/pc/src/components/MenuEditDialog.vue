@@ -114,6 +114,7 @@
 </template>
 
 <script setup>
+import { ElTreeSelect } from 'element-plus';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import IconConfigField from './IconConfigField.vue';
 import OperationDialog from './OperationDialog.vue';

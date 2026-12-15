@@ -40,7 +40,7 @@
           <label v-if="mode !== 'preview'" class="note-content-field"><FormFieldLabel v-if="!current.deleted_at" :required="false" help="支持 Markdown，正文最多 1MB">正文</FormFieldLabel><textarea ref="editor" v-model="current.content_md" :readonly="Boolean(current.deleted_at)" placeholder="开始记录…" aria-label="Markdown 内容" spellcheck="false" /></label>
           <article v-if="mode !== 'edit'" class="note-rendered" v-html="rendered" />
         </div>
-        <footer class="note-meta">{{ current.updated_at ? `最后保存 ${current.updated_at}` : '新笔记' }}<span v-if="dirty">编辑内容已暂存于本机</span><span v-if="!current.deleted_at && !current.title.trim()">标题留空时保存为“未命名笔记”</span></footer>
+        <footer class="note-meta">{{ current.updated_at ? `最后保存 ${current.updated_at}` : '新笔记' }}<span v-if="dirty && draftSaved">编辑内容已暂存于本机</span><span v-if="!current.deleted_at && !current.title.trim()">标题留空时保存为“未命名笔记”</span></footer>
       </template>
       <div v-else class="note-welcome"><NotebookPen :size="44" /><strong>{{ trash ? '回收站' : '记录此刻的想法' }}</strong><button v-if="!trash" class="note-new" @click="createNote">新建笔记</button></div>
     </main>
@@ -61,7 +61,7 @@ import { Plus, Search, ArrowRight, ChevronLeft, ChevronRight, Save, Trash2, Rota
 const { enabled: directListDelete } = useBusinessRecords('note.item');
 const props = defineProps({ pageHeading: String, request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
 const items = ref([]), keyword = ref(''), trash = ref(false), loading = ref(false), busy = ref(false), error = ref('');
-const current = ref(null), baseline = ref(''), mobileDetail = ref(false), mode = ref('edit'), editor = ref(null), notebook = ref(null);
+const current = ref(null), baseline = ref(null), mobileDetail = ref(false), mode = ref('edit'), editor = ref(null), notebook = ref(null);
 const pagination = ref({ page: 1, page_size: 20, total: 0 });
 const modes = [{ key: 'edit', name: '编辑' }, { key: 'preview', name: '预览' }, { key: 'split', name: '对照' }];
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
@@ -70,18 +70,28 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
   tokens[index].attrSet('rel', 'noopener noreferrer');
   return self.renderToken(tokens, index, options);
 };
-const rendered = computed(() => DOMPurify.sanitize(markdown.render(current.value?.content_md || ''), { FORBID_TAGS: ['img', 'iframe', 'form'], ADD_ATTR: ['target'] }));
-const snapshot = () => JSON.stringify([current.value?.title || '', current.value?.content_md || '']);
-const dirty = computed(() => Boolean(current.value && !current.value.deleted_at && snapshot() !== baseline.value));
+const previewText = ref('');
+watch(() => [mode.value, current.value?.uuid, current.value?.content_md], ([view, uuid, text], previous, onCleanup) => {
+  if (view === 'edit') { previewText.value = ''; return; }
+  if (view !== previous?.[0] || uuid !== previous?.[1]) { previewText.value = text || ''; return; }
+  const timer = setTimeout(() => { previewText.value = text || ''; }, 180);
+  onCleanup(() => clearTimeout(timer));
+});
+const rendered = computed(() => DOMPurify.sanitize(markdown.render(previewText.value), { FORBID_TAGS: ['img', 'iframe', 'form'], ADD_ATTR: ['target'] }));
+const snapshot = () => [current.value.title, current.value.content_md];
+const matches = saved => saved && current.value.title === saved[0] && current.value.content_md === saved[1];
+const dirty = computed(() => Boolean(current.value && !current.value.deleted_at && !matches(baseline.value)));
 const localDraft = claimNoteDraft(props.sessionKey);
 const recovery = ref(localDraft.draft);
-const draftKey = () => localDraft.key;
+const draftSaved = ref(false);
+let draftTimer = null;
+let draftDeadline = null;
 let listSequence = 0, disposed = false, autoSaveTimer = null;
 
 /** 获取分页摘要，不让旧请求覆盖新筛选。 */
 async function afterSelectedDelete({ ids }) {
   if (ids.includes(Number(current.value?.id))) {
-    current.value = null; baseline.value = ''; mobileDetail.value = false;
+    current.value = null; baseline.value = null; mobileDetail.value = false;
     localDraft.clear();
   }
   await load(1);
@@ -143,11 +153,12 @@ async function save() {
   try {
     const { item } = await props.request('/note/save', { method: 'POST', body: JSON.stringify(payload) });
     if (disposed) return true;
-    if (snapshot() === sent) { current.value = item; baseline.value = snapshot(); }
+    if (matches(sent)) { current.value = item; baseline.value = snapshot(); }
     else { current.value.id = item.id; current.value.revision = item.revision; current.value.updated_at = item.updated_at; baseline.value = sent; }
     if (!dirty.value) { try { localDraft.clear(); } catch { /* 服务器保存已完成。 */ } }
+    if (dirty.value) { draftSaved.value = false; flushDraft(); }
     await load(pagination.value.page);
-    return true;
+    return !dirty.value;
   } catch (e) { if (!disposed) error.value = e.message; return false; }
   finally {
     busy.value = false;
@@ -163,7 +174,7 @@ async function change(action) {
   busy.value = true; error.value = '';
   try {
     await props.request(`/note/${action}`, { method: 'POST', body: JSON.stringify({ id: current.value.id, revision: current.value.revision }) });
-    current.value = null; baseline.value = ''; mobileDetail.value = false; try { localDraft.clear(); } catch { /* 不影响服务器操作。 */ } await load(1);
+    current.value = null; baseline.value = null; mobileDetail.value = false; try { localDraft.clear(); } catch { /* 不影响服务器操作。 */ } await load(1);
   } catch (e) { error.value = e.message; }
   finally { busy.value = false; }
 }
@@ -171,7 +182,22 @@ async function change(action) {
 async function setTrash(value) { if (value === trash.value || !(await beforeLeave())) return; trash.value = value; current.value = null; mobileDetail.value = false; await load(1); }
 async function back() { if (await beforeLeave()) mobileDetail.value = false; }
 function insert(value) { const el = editor.value; if (!el) return; const at = el.selectionStart; current.value.content_md = current.value.content_md.slice(0, at) + value + current.value.content_md.slice(at); nextTick(() => { el.focus(); el.setSelectionRange(at + value.length, at + value.length); }); }
-function unload(event) { if (dirty.value) { event.preventDefault(); event.returnValue = ''; } }
+function flushDraft() {
+  clearTimeout(draftTimer);
+  clearTimeout(draftDeadline);
+  draftTimer = draftDeadline = null;
+  if (!dirty.value || draftSaved.value) return;
+  const { id, uuid, title, content_md, revision, updated_at } = current.value;
+  try {
+    localStorage.setItem(localDraft.key, JSON.stringify({ item: { id, uuid, title, content_md, revision, updated_at } }));
+    draftSaved.value = true;
+  } catch {
+    error.value = '本机草稿存储不可用，请及时保存到服务器';
+  }
+}
+
+function hide() { if (document.hidden) flushDraft(); }
+function unload(event) { if (dirty.value) { flushDraft(); event.preventDefault(); event.returnValue = ''; } }
 
 function queueAutoSave(delay = 1000) {
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -196,20 +222,33 @@ function handleShortcut(event) {
 async function restoreDraft() {
   if (!recovery.value || !(await beforeLeave())) return;
   localDraft.accept();
-  current.value = recovery.value.item; baseline.value = recovery.value.baseline;
+  current.value = recovery.value.item;
+  baseline.value = null;
   recovery.value = null; mobileDetail.value = true;
 }
 
 watch(() => [current.value?.title, current.value?.content_md], () => {
+  clearTimeout(draftTimer);
+  draftSaved.value = false;
   if (dirty.value) {
-    try { localStorage.setItem(draftKey(), JSON.stringify({ item: current.value, baseline: baseline.value })); } catch { error.value = '本机草稿存储不可用，请及时保存到服务器'; }
+    draftTimer = setTimeout(flushDraft, 350);
+    draftDeadline ??= setTimeout(flushDraft, 2000);
     queueAutoSave();
+  } else {
+    clearTimeout(draftDeadline);
+    draftDeadline = null;
+    try { localDraft.clear(); } catch { /* 本机存储可能被禁用。 */ }
   }
 });
 onMounted(() => {
+  window.addEventListener('pagehide', flushDraft);
+  document.addEventListener('visibilitychange', hide);
   load(1); window.addEventListener('beforeunload', unload); window.addEventListener('keydown', handleShortcut);
 });
 onBeforeUnmount(() => {
+  flushDraft();
+  window.removeEventListener('pagehide', flushDraft);
+  document.removeEventListener('visibilitychange', hide);
   disposed = true;
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   localDraft.release();

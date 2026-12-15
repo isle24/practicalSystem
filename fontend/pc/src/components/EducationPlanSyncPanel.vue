@@ -187,7 +187,7 @@
 <script setup>
 import FilterToolbar from './FilterToolbar.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { ElLink, ElMessageBox, ElSkeleton } from 'element-plus';
+import { ElLink, ElMessageBox, ElSkeleton, ElTabPane, ElTabs } from 'element-plus';
 import { Download, RefreshCw, Save, Search, Settings } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import EducationSyncToolbar from './EducationSyncToolbar.vue';

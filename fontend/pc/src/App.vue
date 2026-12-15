@@ -4177,9 +4177,14 @@
                       <label><FormFieldLabel :required="false" help="企业微信自建应用可留空。">应用 AppID</FormFieldLabel><input v-model="wechatProxy.app_id" placeholder="企业微信自建应用无需填写"></label>
                       <label><FormFieldLabel :required="false" help="保存配置可留空，调用企业微信接口前需配置。">企业 ID</FormFieldLabel><input v-model="wechatProxy.corp_id" placeholder="wwxxxxxxxx"></label>
                       <label><FormFieldLabel :required="false" help="使用应用菜单与消息前需配置对应 AgentId。">AgentId</FormFieldLabel><input v-model="wechatProxy.agent_id" placeholder="1000002"></label>
-                      <label><FormFieldLabel :required="false" help="使用应用接口前需配置；已保存的密钥保持原掩码即可。">应用 Secret</FormFieldLabel><input v-model="wechatProxy.secret" placeholder="企业微信应用 Secret"></label>
-                      <label><FormFieldLabel :required="false" help="接收企业微信回调时需与后台配置一致。">回调 Token</FormFieldLabel><input v-model="wechatProxy.token"></label>
-                      <label><FormFieldLabel :required="false" help="接收加密回调时需与企业微信后台一致。">EncodingAESKey</FormFieldLabel><input v-model="wechatProxy.encoding_aes_key"></label>
+                      <label v-for="field in wechatCredentials" :key="field.key">
+                        <FormFieldLabel :required="false" :help="field.help">{{ field.label }}</FormFieldLabel>
+                        <input v-model="wechatProxy[field.key]" type="password" autocomplete="new-password"
+                          :disabled="wechatProxy['clear_' + field.key]"
+                          :placeholder="wechatProxy[field.key + '_configured'] ? '已配置，留空保留' : '尚未配置'">
+                        <el-switch v-if="wechatProxy[field.key + '_configured']" v-model="wechatProxy['clear_' + field.key]"
+                          active-text="保存时清空" @change="wechatProxy[field.key] = ''" />
+                      </label>
                       <label><FormFieldLabel :required="false" help="留空直连；填写时须为服务端允许的 HTTPS 代理地址。">代理地址</FormFieldLabel><input v-model="wechatProxy.proxy_url" placeholder="https://proxy.example.com/wechat-proxy"></label>
                       <label>
                         <FormFieldLabel :required="false">允许未绑定企业微信登录</FormFieldLabel>
@@ -4370,6 +4375,7 @@
     </button>
 
     <InternshipArchiveDetail
+      v-if="archiveDetailVisible"
       :key="downloadTaskScope"
       @open-downloads="openDownloadCenter"
       v-model="archiveDetailVisible"
@@ -4381,6 +4387,7 @@
     />
 
     <InternshipArchiveRequirementDialog
+      v-if="archiveRequirementVisible"
       v-model="archiveRequirementVisible"
       @saved="loadInternshipPanel('documents')"
     />
@@ -4516,8 +4523,8 @@
       <CliSessionList :key="cliSessionKey" :session-key="cliSessionKey" />
       <template #footer><el-button @click="closeCliEntry">返回桌面</el-button></template>
     </OperationDialog>
-    <AccountImportDialog :visible="accountImportState.visible" :mode="accountImportState.mode" :session-key="accountImportSessionKey" @close="accountImportState.visible = false" @completed="refreshImportedAccounts" />
-    <ProfessionImportDialog :visible="professionImportVisible" @close="professionImportVisible = false" @completed="handleProfessionImportCompleted" />
+    <AccountImportDialog v-if="accountImportState.visible" :visible="true" :mode="accountImportState.mode" :session-key="accountImportSessionKey" @close="accountImportState.visible = false" @completed="refreshImportedAccounts" />
+    <ProfessionImportDialog v-if="professionImportVisible" :visible="true" @close="professionImportVisible = false" @completed="handleProfessionImportCompleted" />
     <WechatBindingGate :show="wechatShow" :state="wechatBinding.state" :status="wechatStatus" :account-name="operatorName" :role-name="roleText" :in-wechat="wechatBinding.inWechat" :binding-url="wechatBindingUrl" :dismissible="!wechatBlocked" @start="wechatBinding.start" @bind="wechatBinding.bind" @recheck="wechatBinding.recheck" @copy="wechatBinding.copyLink" @close="wechatBinding.close" @logout="submitLogout" />
     <OperationDialog :visible="Boolean(currentExternalItem)" title="外部网页" @close="currentExternalItem = null"><EmbeddedExternalPage v-if="currentExternalItem" :item="currentExternalItem" @close="currentExternalItem = null" /></OperationDialog>
     <DesktopUpdateStatus />
@@ -4549,24 +4556,13 @@ import { useWechatBinding } from '../../shared/useWechatBinding';
 import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listDepartments } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
 import { closeFilePreview, previewFile } from '../../shared/filePreview';
-import PreviewCacheSettings from './components/PreviewCacheSettings.vue';
 import ClientDownloadButton from './components/ClientDownloadButton.vue';
-import CliPolicyPanel from './components/cli/CliPolicyPanel.vue';
-import CliAccessEntry from './components/cli/CliAccessEntry.vue';
-import CliSessionList from './components/cli/CliSessionList.vue';
-import CliOperationEntry from './components/cli/CliOperationEntry.vue';
 import RemoteAccountSelect from './components/RemoteAccountSelect.vue';
-import MessageChannelSettings from './components/MessageChannelSettings.vue';
-import WallpaperLibrary from './components/WallpaperLibrary.vue';
-import SignatureSettings from './components/profile/SignatureSettings.vue';
-import WorkflowHistory from '../../shared/components/WorkflowHistory.vue';
 import { normalizeTimelineCycles, trustedImportHistory } from '../../shared/workflowPresentation';
 import SchoolDemoSwitcher from '../../shared/components/SchoolDemoSwitcher.vue';
 import { schoolDemo } from '../../shared/schoolDemo';
 import BusinessPage from './components/BusinessPage.vue';
-import WorkflowInbox from '../../shared/components/WorkflowInbox.vue';
 import RowActionMenu from '../../shared/components/RowActionMenu.vue';
-import InternshipInsuranceRegistration from '../../shared/components/InternshipInsuranceRegistration.vue';
 import { hasMaximizedWindow } from './composables/useMaximizedWindows';
 import { useNativeWindowState } from './composables/useNativeWindowState';
 import { useLocalTheme } from './composables/useLocalTheme';
@@ -4575,13 +4571,8 @@ import { useDesktopOpenPreferences } from './composables/useDesktopOpenPreferenc
 import { sanitizeRichHtml } from '../../shared/richHtml';
 import DesktopBarSettings from './components/DesktopBarSettings.vue';
 import DesktopLockScreen from './components/DesktopLockScreen.vue';
-import DesktopLockSettings from './components/DesktopLockSettings.vue';
 import { useDesktopLock } from './composables/useDesktopLock';
-import PasswordRecovery from '../../shared/components/PasswordRecovery.vue';
-import ThemeSettings from './components/profile/ThemeSettings.vue';
 import ProfileSettingsLayout from './components/profile/ProfileSettingsLayout.vue';
-import AccountLinks from './components/profile/AccountLinks.vue';
-import CredentialVaultSettings from './components/profile/CredentialVaultSettings.vue';
 import ProfileMenu from './components/ProfileMenu.vue';
 import FilterToolbar from './components/FilterToolbar.vue';
 import DesktopTitlebar from './components/DesktopTitlebar.vue';
@@ -4590,7 +4581,6 @@ import IamLogin from '../../shared/components/IamLogin.vue';
 import EmbeddedExternalPage from './components/EmbeddedExternalPage.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
 import { TABLE_WIDTH_SCOPE } from './utils/tableWidths';
-import CourseScoreTable from './components/CourseScoreTable.vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import {
@@ -4645,53 +4635,32 @@ import {
   Workflow,
 } from '@lucide/vue';
 import DesktopWindow from './components/DesktopWindow.vue';
-import ModuleOnboardingTour from './components/ModuleOnboardingTour.vue';
 import { moduleTourKey, tourConfig } from './config/tourConfig';
 import FavoritePanel from './components/FavoritePanel.vue';
-import ReleaseManager from './components/ReleaseManager.vue';
 import DesktopUpdateStatus from '../../shared/components/DesktopUpdateStatus.vue';
-import ReleaseNotesPanel from '../../shared/components/ReleaseNotesPanel.vue';
 import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import { useLoginCaptcha } from '../../shared/composables/useLoginCaptcha';
 import { useRealtimeMessages } from '../../shared/useRealtimeMessages';
 import ReleaseNotice from '../../shared/components/ReleaseNotice.vue';
-import NotebookPanel from '../../shared/components/NotebookPanel.vue';
 import { openExternalLink } from './utils/externalLinks';
 import { ssoResume, finishSsoResume } from './utils/ssoClient';
-import MobileBinding from './components/MobileBinding.vue';
 import DesktopLauncher from './components/DesktopLauncher.vue';
 import AdaptiveDesktopGrid from './components/AdaptiveDesktopGrid.vue';
 import AppIcon from '../../shared/components/AppIcon.vue';
 import DockTooltip from './components/DockTooltip.vue';
-import DataListPanel from './components/DataListPanel.vue';
 import RemoteAcademicSelect from './components/RemoteAcademicSelect.vue';
-import PracticePeriodManager from './components/PracticePeriodManager.vue';
-import PracticeScheduleBoard from './components/PracticeScheduleBoard.vue';
-import AccountImportDialog from './components/AccountImportDialog.vue';
-import ProfessionImportDialog from './components/ProfessionImportDialog.vue';
-import EnterpriseEvaluationPanel from './components/EnterpriseEvaluationPanel.vue';
-import ExportTaskCenter from './components/ExportTaskCenter.vue';
 import DesktopDownloadTaskStrip from './components/DesktopDownloadTaskStrip.vue';
 import IconUpload from './components/IconUpload.vue';
-import InternshipArchiveDetail from './components/InternshipArchiveDetail.vue';
-import InternshipArchiveRequirementDialog from './components/InternshipArchiveRequirementDialog.vue';
-import InternshipBaseForm from './components/InternshipBaseForm.vue';
-import InternshipImplementationDetail from './components/InternshipImplementationDetail.vue';
-import InternshipPlanDetail from './components/InternshipPlanDetail.vue';
-import MenuEditDialog from './components/MenuEditDialog.vue';
 import ModuleCollection from './components/ModuleCollection.vue';
 import ModuleSidebar from './components/ModuleSidebar.vue';
 import OperationDialog from './components/OperationDialog.vue';
-import DepartmentFilterSettings from './components/DepartmentFilterSettings.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
-import TeachingPlanCenter from './components/TeachingPlanCenter.vue';
-import StudentOwnPanel from './components/StudentOwnPanel.vue';
 import { DEFAULT_DESKTOP_MODULE_IDS, useDesktopLauncher } from './composables/useDesktopLauncher';
 import { usePermissions } from './composables/usePermissions';
 import { buildLaunchableMenuModules, mergeLaunchableModules as mergeMenuModules } from './utils/menuModules';
 import { tableSequence } from './utils/table';
-import { findOperationGuide, renderOperationGuide } from './utils/operationGuides';
+import { findOperationGuide, loadOperationGuides, renderOperationGuide } from './utils/operationGuides';
 import { backendUrl, frontendPublicUrl, request, waitForPendingRefresh, invalidateSessionRequests } from './api/client';
 import {
   changeOwnPassword,
@@ -4851,6 +4820,44 @@ import {
 } from './api/system';
 import { asyncPanel } from '../../shared/asyncPanel';
 
+const PreviewCacheSettings = asyncPanel(() => import('./components/PreviewCacheSettings.vue'));
+const CliPolicyPanel = asyncPanel(() => import('./components/cli/CliPolicyPanel.vue'));
+const CliAccessEntry = asyncPanel(() => import('./components/cli/CliAccessEntry.vue'));
+const CliSessionList = asyncPanel(() => import('./components/cli/CliSessionList.vue'));
+const CliOperationEntry = asyncPanel(() => import('./components/cli/CliOperationEntry.vue'));
+const MessageChannelSettings = asyncPanel(() => import('./components/MessageChannelSettings.vue'));
+const WallpaperLibrary = asyncPanel(() => import('./components/WallpaperLibrary.vue'));
+const SignatureSettings = asyncPanel(() => import('./components/profile/SignatureSettings.vue'));
+const WorkflowHistory = asyncPanel(() => import('../../shared/components/WorkflowHistory.vue'));
+const WorkflowInbox = asyncPanel(() => import('../../shared/components/WorkflowInbox.vue'));
+const InternshipInsuranceRegistration = asyncPanel(() => import('../../shared/components/InternshipInsuranceRegistration.vue'));
+const DesktopLockSettings = asyncPanel(() => import('./components/DesktopLockSettings.vue'));
+const PasswordRecovery = asyncPanel(() => import('../../shared/components/PasswordRecovery.vue'));
+const ThemeSettings = asyncPanel(() => import('./components/profile/ThemeSettings.vue'));
+const AccountLinks = asyncPanel(() => import('./components/profile/AccountLinks.vue'));
+const CredentialVaultSettings = asyncPanel(() => import('./components/profile/CredentialVaultSettings.vue'));
+const CourseScoreTable = asyncPanel(() => import('./components/CourseScoreTable.vue'));
+const ModuleOnboardingTour = asyncPanel(() => import('./components/ModuleOnboardingTour.vue'));
+const ReleaseManager = asyncPanel(() => import('./components/ReleaseManager.vue'));
+const ReleaseNotesPanel = asyncPanel(() => import('../../shared/components/ReleaseNotesPanel.vue'));
+const NotebookPanel = asyncPanel(() => import('../../shared/components/NotebookPanel.vue'));
+const MobileBinding = asyncPanel(() => import('./components/MobileBinding.vue'));
+const DataListPanel = asyncPanel(() => import('./components/DataListPanel.vue'));
+const PracticePeriodManager = asyncPanel(() => import('./components/PracticePeriodManager.vue'));
+const PracticeScheduleBoard = asyncPanel(() => import('./components/PracticeScheduleBoard.vue'));
+const AccountImportDialog = asyncPanel(() => import('./components/AccountImportDialog.vue'));
+const ProfessionImportDialog = asyncPanel(() => import('./components/ProfessionImportDialog.vue'));
+const EnterpriseEvaluationPanel = asyncPanel(() => import('./components/EnterpriseEvaluationPanel.vue'));
+const ExportTaskCenter = asyncPanel(() => import('./components/ExportTaskCenter.vue'));
+const InternshipArchiveDetail = asyncPanel(() => import('./components/InternshipArchiveDetail.vue'));
+const InternshipArchiveRequirementDialog = asyncPanel(() => import('./components/InternshipArchiveRequirementDialog.vue'));
+const InternshipBaseForm = asyncPanel(() => import('./components/InternshipBaseForm.vue'));
+const InternshipImplementationDetail = asyncPanel(() => import('./components/InternshipImplementationDetail.vue'));
+const InternshipPlanDetail = asyncPanel(() => import('./components/InternshipPlanDetail.vue'));
+const MenuEditDialog = asyncPanel(() => import('./components/MenuEditDialog.vue'));
+const DepartmentFilterSettings = asyncPanel(() => import('./components/DepartmentFilterSettings.vue'));
+const TeachingPlanCenter = asyncPanel(() => import('./components/TeachingPlanCenter.vue'));
+const StudentOwnPanel = asyncPanel(() => import('./components/StudentOwnPanel.vue'));
 const SocialPracticePanel = asyncPanel(() => import('./components/SocialPracticePanel.vue'));
 const WorkflowSettingsPanel = asyncPanel(() => import('./components/WorkflowSettingsPanel.vue'));
 const ExpensePanel = asyncPanel(() => import('./components/ExpensePanel.vue'));
@@ -4986,6 +4993,10 @@ const desktopLauncher = useDesktopLauncher({
 });
 const desktopLauncherState = desktopLauncher.state;
 let desktopShortcutsVersion = 0;
+let desktopRevision = '';
+let desktopLoadedAt = 0;
+let favoriteLoadedAt = 0;
+let desktopChanges;
 const loginPageState = reactive({
   loading: false,
   message: '',
@@ -4994,6 +5005,11 @@ const loginPageState = reactive({
   login_background_url: '',
   default_login_method: 'wechat',
 });
+const wechatCredentials = [
+  { key: 'secret', label: '应用 Secret', help: '使用企业微信应用接口前需配置。' },
+  { key: 'token', label: '回调 Token', help: '接收企业微信回调时需与后台配置一致。' },
+  { key: 'encoding_aes_key', label: 'EncodingAESKey', help: '接收加密回调时需与企业微信后台一致。' },
+];
 const wechatProxy = reactive({
   loadedFor: '',
   app_id: '',
@@ -7548,20 +7564,24 @@ function toggleMessageTaskWindow() {
   toggleTaskWindow(win.id);
 }
 
+let messageSummaryVersion = 0;
 async function loadMessageSummary() {
   if (!isLoggedIn.value || wechatBlocked.value) {
     resetMessageState();
     return;
   }
 
+  const version = ++messageSummaryVersion;
+  const source = workspaceContextKey.value;
   try {
     const data = await fetchMessageSummary();
+    if (version !== messageSummaryVersion || source !== workspaceContextKey.value) return;
     messageState.summary = {
       unread: Number(data.unread || 0),
       by_type: data.by_type || {},
     };
   } catch (error) {
-    messageState.message = error.message;
+    if (version === messageSummaryVersion && source === workspaceContextKey.value) messageState.message = error.message;
   }
 }
 
@@ -7608,6 +7628,7 @@ function resetMessageFilters() {
 }
 
 function resetMessageState() {
+  messageSummaryVersion++;
   messageState.message = '';
   messageState.items = [];
   messageState.summary = {
@@ -8502,9 +8523,7 @@ function openNotebook() {
 function openDesktopLauncher() {
   if (isCampusOs.value && !desktopLauncherState.visible) launcherTrigger = document.activeElement;
   desktopLauncherState.visible = true;
-  if (!favoriteState.loading) {
-    loadFavorites(1);
-  }
+  loadFavorites();
 }
 
 function closeDesktopLauncher(restoreTrigger = true) {
@@ -8580,12 +8599,14 @@ async function loadDesktopShortcuts() {
   desktopLauncherState.loading = true;
   desktopLauncherState.message = '';
   try {
-    const data = await fetchDesktopShortcuts({ isCurrent: current });
+    const data = await fetchDesktopShortcuts({ revision: desktopRevision, isCurrent: current });
     if (!current()) return;
+    desktopRevision = data.revision || '';
+    desktopLoadedAt = Date.now();
+    if (data.unchanged) return;
     desktopLauncher.setItems(data.items || []);
   } catch (error) {
     if (!current()) return;
-    desktopLauncher.setItems([]);
     desktopLauncherState.message = error.message;
   } finally {
     if (current()) desktopLauncherState.loading = false;
@@ -8605,6 +8626,9 @@ async function persistDesktopShortcuts(items) {
     const data = await saveDesktopShortcuts({ items }, { isCurrent: current });
     if (!current()) return;
     desktopLauncher.setItems(data.items || []);
+    desktopRevision = data.revision || '';
+    desktopLoadedAt = Date.now();
+    desktopChanges?.postMessage('shortcuts');
     await nextTick();
     if (!current()) return;
     syncShortcutWorkspace();
@@ -8635,6 +8659,8 @@ async function openGuide(win) {
   const version = ++guideReadVersion;
   const source = workspaceContextKey.value;
   const current = () => version === guideReadVersion && source === workspaceContextKey.value && !workspaceFrozen.value;
+  await loadOperationGuides();
+  if (!current()) return;
   const guide = operationGuideForWindow(win);
   const builtInContent = fallbackGuideContent(win, guide);
   guideState.drawer = win.module.id === 'expenseManage';
@@ -8665,6 +8691,7 @@ function closeGuide() {
 
 /** 启动台收藏独立于列表分页和筛选。 */
 async function loadFavorites() {
+  if (!desktopLauncherState.visible || Date.now() - favoriteLoadedAt < 60000) return;
   if (workspaceFrozen.value || !isLoggedIn.value || wechatBlocked.value || favoriteState.loading) return;
   const version = ++favoritesVersion;
   const context = workspaceContextKey.value;
@@ -8679,11 +8706,18 @@ async function loadFavorites() {
       items.push(...data.items); total = data.pagination.total; page += 1;
       if (!data.items.length) break;
     } while (items.length < total);
-    if (current()) favoriteState.items = items;
+    if (current()) {
+      favoriteState.items = items;
+      favoriteLoadedAt = Date.now();
+    }
   } catch (error) { if (current()) favoriteState.message = error.message; }
   finally { if (current()) favoriteState.loading = false; }
 }
-async function refreshFavoriteShortcuts() { await loadFavorites(); await loadDesktopShortcuts(); }
+async function refreshFavoriteShortcuts() {
+  resetFavoriteState();
+  desktopChanges?.postMessage('favorites');
+  await Promise.all([loadDesktopShortcuts(), loadFavorites()]);
+}
 
 function isFavoriteDesktop(id) {
   return customDesktopShortcutItems.value.some(item => item.type === 'favorite' && Number(item.ref_id) === Number(id));
@@ -9424,7 +9458,7 @@ async function withWorkspaceTransition(action) {
       await wechatBinding.refresh();
       workspaceFrozen.value = false;
       if (isLoggedIn.value && !wechatBlocked.value) {
-        await loadDesktopData();
+        loadDesktopData();
       }
     } catch (sessionError) {
       permissionState.context = {};
@@ -9550,12 +9584,15 @@ async function refreshAuthenticatedSession(resetWorkspace = false) {
   await wechatBinding.refresh();
   workspaceFrozen.value = false;
   if (wechatBlocked.value) return;
-  await loadDesktopData();
+  loadDesktopData();
   handleHashNavigation();
 }
 
 function loadDesktopData() {
-  return Promise.all([loadProfile(), loadDesktopShortcuts(), loadFavorites(), loadMessageSummary(), loadSwitchableAccounts()]);
+  loadDesktopShortcuts();
+  loadMessageSummary();
+  loadProfile();
+  loadSwitchableAccounts();
 }
 
 
@@ -9723,7 +9760,7 @@ async function submitLogout() {
       workspaceFrozen.value = false;
       await loadLoginPageSettings();
       loginMethod.value = loginPageState.default_login_method;
-      await loadRegisterOptions();
+      loadRegisterOptions();
       await loadIamOptions();
     });
   } catch (error) {
@@ -10257,8 +10294,7 @@ function pollDataCleanupTask() {
           : (dataManageState.task.error_message || '清理任务执行失败');
         dataManageState.clearLoading = false;
         await loadAdminFoundation(true);
-        await loadDesktopShortcuts();
-        await loadFavorites(1);
+        await refreshFavoriteShortcuts();
         return;
       }
       pollDataCleanupTask();
@@ -17493,6 +17529,7 @@ function resetAdminState() {
 }
 
 function resetFavoriteState() {
+  favoriteLoadedAt = 0;
   favoritesVersion++;
   favoriteState.items = [];
   favoriteState.pagination.page = 1;
@@ -17609,7 +17646,10 @@ async function openIamLogin() {
   iamLogin.value?.start();
 }
 
+let profileReadVersion = 0;
 function resetProfileState() {
+  profileReadVersion++;
+  profileState.loading = false;
   Object.assign(profileState.form, emptyProfile());
   profileState.message = '';
   profileState.saved = false;
@@ -17623,13 +17663,15 @@ async function loadProfile() {
   profileState.loading = true;
   profileState.message = '';
   profileState.saved = false;
+  const source = workspaceContextKey.value;
+  const version = ++profileReadVersion;
   try {
     const data = await fetchProfileSettings();
-    applyProfileData(data);
+    if (source === workspaceContextKey.value && version === profileReadVersion) applyProfileData(data);
   } catch (error) {
-    profileState.message = error.message;
+    if (source === workspaceContextKey.value && version === profileReadVersion) profileState.message = error.message;
   } finally {
-    profileState.loading = false;
+    if (version === profileReadVersion) profileState.loading = false;
   }
 }
 
@@ -17720,9 +17762,11 @@ function applyWechatConfig(data) {
   wechatProxy.app_id = data.app_id || '';
   wechatProxy.corp_id = data.corp_id || '';
   wechatProxy.agent_id = data.agent_id || '';
-  wechatProxy.secret = data.secret || '';
-  wechatProxy.token = data.token || '';
-  wechatProxy.encoding_aes_key = data.encoding_aes_key || '';
+  for (const { key } of wechatCredentials) {
+    wechatProxy[key] = '';
+    wechatProxy[key + '_configured'] = Boolean(data[key + '_configured'] || data[key]);
+    wechatProxy['clear_' + key] = false;
+  }
   wechatProxy.proxy_url = data.proxy_url || '';
   wechatProxy.proxy_enabled = Boolean(data.proxy_enabled);
   wechatProxy.allow_unbound_login = data.allow_unbound_login === true;
@@ -17877,6 +17921,9 @@ function wechatConfigPayload() {
     secret: wechatProxy.secret,
     token: wechatProxy.token,
     encoding_aes_key: wechatProxy.encoding_aes_key,
+    clear_secret: wechatProxy.clear_secret,
+    clear_token: wechatProxy.clear_token,
+    clear_encoding_aes_key: wechatProxy.clear_encoding_aes_key,
     proxy_url: wechatProxy.proxy_url,
     proxy_enabled: wechatProxy.proxy_enabled,
     allow_unbound_login: wechatProxy.allow_unbound_login,
@@ -17945,6 +17992,7 @@ async function checkProxyConfig() {
       corp_id: wechatProxy.corp_id,
       agent_id: wechatProxy.agent_id,
       secret: wechatProxy.secret,
+      clear_secret: wechatProxy.clear_secret,
       proxy_url: wechatProxy.proxy_url,
       proxy_enabled: wechatProxy.proxy_enabled,
     });
@@ -17978,7 +18026,6 @@ async function loadWindowPanel(win) {
   if (module.id === 'config' && panel === 'operationGuides') return loadGuideAdminItems();
   if (module.id === 'config' && panel === 'wechatProxy' && wechatProxy.loadedFor !== workspaceContextKey.value) return loadProxy();
   if (module.id === 'file' && panel === 'fileManage') return loadFiles(fileState.pagination.page);
-  if (module.id === 'favorite') return loadFavorites();
   if (module.id === 'message') return loadMessages();
   if (module.id === 'log') return loadLogs(logState.pagination.page);
   if (module.id === 'stat') {
@@ -18009,6 +18056,8 @@ watch(() => practiceState.practice.module_type, () => {
 
 watch(() => [workspaceContextKey.value, wechatBlocked.value], ([, blocked]) => {
   desktopShortcutsVersion++;
+  desktopRevision = '';
+  desktopLoadedAt = 0;
   desktopLauncher.reset();
   desktopLauncherState.loading = false;
   resetFavoriteState();
@@ -18019,7 +18068,6 @@ watch(() => [workspaceContextKey.value, wechatBlocked.value], ([, blocked]) => {
     loadMessageSummary();
     loadSwitchableAccounts();
     loadDesktopShortcuts();
-    loadFavorites(1);
   } else {
     resetMessageState();
     switchAccountState.items = [];
@@ -18049,6 +18097,8 @@ function handleAuthExpired(event) {
   permissionState.dataScope = null;
   permissionState.error = message;
   loginState.message = message;
+  loadRegisterOptions();
+  loadIamOptions();
   openWindows.splice(0, openWindows.length);
   focusedWindowId.value = null;
   switchAccountState.items = [];
@@ -18169,24 +18219,27 @@ watch([localTheme.look.personalRevision, localTheme.look.personalAllowed, localT
 let desktopRefreshTimer;
 function refreshVisibleDesktop() {
   if (workspaceFrozen.value || document.hidden || startupState.loading || !isLoggedIn.value || wechatBlocked.value) return;
-  if (!desktopLauncherState.loading) loadDesktopShortcuts();
-  if (!favoriteState.loading) loadFavorites();
+  if (!desktopLauncherState.loading && Date.now() - desktopLoadedAt >= 55000) loadDesktopShortcuts();
+  loadFavorites();
 }
 
 async function initializeSession() {
   if (startupState.loading && startupState.started) return;
   startupState.started = true; startupState.loading = true; startupState.error = '';
   try {
-    await Promise.all([loadLoginPageSettings(), loadRegisterOptions(), loadIamOptions()]);
-    if (!nativeLoginMethod && !pendingSsoResume.value && loginMethod.value !== 'iam') loginMethod.value = loginPageState.default_login_method;
     if (!pendingSsoResume.value) await consumeUrlPasskey();
+    const branding = loadLoginPageSettings();
     await load();
     if (permissionState.error) throw new Error(permissionState.error);
-    if (pendingSsoResume.value) return;
-    if (!isLoggedIn.value) return;
+    if (pendingSsoResume.value || !isLoggedIn.value) {
+      loadRegisterOptions();
+      await Promise.all([branding, loadIamOptions()]);
+      if (!nativeLoginMethod && !pendingSsoResume.value && loginMethod.value !== 'iam') loginMethod.value = loginPageState.default_login_method;
+      return;
+    }
     await wechatBinding.refresh();
     if (wechatBlocked.value) return;
-    await loadDesktopData();
+    loadDesktopData();
     await nextTick();
     handleHashNavigation();
   } catch (error) { startupState.error = error.message || '学校连接失败，请重试'; }
@@ -18205,6 +18258,14 @@ onMounted(() => {
   window.addEventListener('practical-open-current-link', handleCurrentExternal);
   document.addEventListener('keydown', handleDesktopSearchShortcut);
   document.addEventListener('visibilitychange', refreshVisibleDesktop);
+  if (typeof BroadcastChannel !== 'undefined') {
+    desktopChanges = new BroadcastChannel('practical:desktop');
+    desktopChanges.onmessage = ({ data }) => {
+      desktopLoadedAt = 0;
+      if (data === 'favorites') resetFavoriteState();
+      refreshVisibleDesktop();
+    };
+  }
   desktopRefreshTimer = setInterval(refreshVisibleDesktop, 60000);
   renderClock(); clockTimer = setInterval(renderClock, 30000);
   if (window.location.hash === '#password-recovery') {
@@ -18232,6 +18293,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleDesktopSearchShortcut);
   document.removeEventListener('visibilitychange', refreshVisibleDesktop);
   clearInterval(desktopRefreshTimer);
+  desktopChanges?.close();
   desktopShortcutsVersion++;
   favoritesVersion++;
   clearInterval(clockTimer);

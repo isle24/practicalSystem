@@ -1,5 +1,4 @@
 import { onBeforeUnmount, watch } from 'vue';
-import Sortable from 'sortablejs';
 
 /** 桌面与启动台共用的本地拖拽排序。 */
 export function useShortcutDrag(root, modules, onReorder, page = () => null) {
@@ -8,9 +7,13 @@ export function useShortcutDrag(root, modules, onReorder, page = () => null) {
     instances.forEach(instance => instance.destroy());
     instances = [];
   }
-  watch([root, modules, page], () => {
+  watch([root, modules, page], async (_, previous, onCleanup) => {
     dispose();
     if (!root.value) return;
+    let current = true;
+    onCleanup(() => { current = false; });
+    const { default: Sortable } = await import('sortablejs');
+    if (!current) return;
     const grids = root.value.matches('.desktop-icons') ? [root.value] : [...root.value.querySelectorAll('.desktop-launcher-grid')];
     instances = grids.map(grid => new Sortable(grid, {
       draggable: '.shortcut-tile', dataIdAttr: 'data-shortcut-id',

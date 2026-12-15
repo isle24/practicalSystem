@@ -35,3 +35,8 @@ export async function previewFile(value) {
   instance = { ticket, close: () => { app.unmount(); element.remove(); } };
   app.mount(element);
 }
+
+export function attachmentImageUrl(file) {
+  if (!file?.url || !/^(\/[^/]|https?:\/\/)/.test(file.url)) return '';
+  return adapter?.backendUrl(file.url) || file.url;
+}

@@ -9,6 +9,7 @@ const refreshEvents = new Map([
 export function useRealtimeMessages({ sessionKey, request, backendOrigin, invalidate }) {
   const status = ref('offline');
   let socket, retryTimer, heartbeat, fallback, refreshTimer, generation = 0, attempt = 0, lastPong = 0;
+  let lastRefresh = 0;
   const topics = new Set();
   const refresh = (topic = 'messages') => {
     topics.add(topic);
@@ -24,11 +25,13 @@ export function useRealtimeMessages({ sessionKey, request, backendOrigin, invali
     }, 180);
   };
   const refreshViews = () => {
+    lastRefresh = Date.now();
     refresh();
     for (const topic of refreshEvents.keys()) refresh(topic);
   };
   function stop() {
     generation++;
+    lastRefresh = 0;
     clearTimeout(retryTimer);
     clearTimeout(refreshTimer);
     topics.clear();
@@ -82,7 +85,11 @@ export function useRealtimeMessages({ sessionKey, request, backendOrigin, invali
     stop(); attempt = 0;
     if (!value) return;
     connect(generation);
-    fallback = setInterval(() => { if (!document.hidden) refreshViews(); }, 60000);
+    fallback = setInterval(() => {
+      if (document.hidden) return;
+      const healthy = status.value === 'connected' && Date.now() - lastPong <= 60000;
+      if (!healthy || Date.now() - lastRefresh >= 240000) refreshViews();
+    }, 60000);
   }, { immediate: true });
   onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', visible); });
   return { status };

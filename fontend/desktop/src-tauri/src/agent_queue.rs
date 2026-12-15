@@ -45,7 +45,7 @@ impl Queue {
     }
 
     pub fn save(&self, app: &AppHandle) -> Result<(), String> {
-        agent_store::write(
+        agent_store::write_locked(
             app,
             &self.scope,
             &json!({"scope":self.scope,"turns":self.turns}),

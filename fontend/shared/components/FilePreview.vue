@@ -12,7 +12,12 @@
         <button v-if="kind === 'image'" title="旋转" @click="rotation = (rotation + 90) % 360"><RotateCw :size="18" /></button>
         <form v-if="kind === 'pdf'" class="preview-search" @submit.prevent="search"><input v-model="query" aria-label="搜索 PDF 文字" placeholder="搜索文档" maxlength="100"><button :disabled="searching || !query.trim()" title="查找下一处"><Search :size="18" /></button><span role="status">{{ searchStatus }}</span></form>
       </nav>
-      <nav v-if="kind === 'xlsx' && sheets.length" class="preview-sheets" aria-label="工作表"><button v-for="(sheet, index) in sheets" :key="index" :class="{ active: sheetIndex === index }" @click="sheetIndex = index">{{ sheet.name }}</button></nav>
+      <nav v-if="kind === 'xlsx' && sheets.length" class="preview-sheets" aria-label="工作表"><button v-for="(sheet, index) in sheets" :key="index" :class="{ active: sheetIndex === index }" :disabled="loading" @click="changeSheet(index, 0)">{{ sheet.name }}</button></nav>
+      <nav v-if="kind === 'xlsx' && sheetPage && sheetPage.count > sheetPage.pageSize && !error" class="preview-tools" aria-label="表格分页">
+        <button :disabled="loading || !sheetPage.offset" aria-label="上 100 行" @click="changeSheet(sheetIndex, sheetPage.offset - sheetPage.pageSize)"><ChevronLeft :size="18" /></button>
+        <span role="status">第 {{ sheetPage.offset + 1 }} 至 {{ sheetPage.offset + sheetPage.rows.length }} 行，共预览 {{ sheetPage.count }} 行</span>
+        <button :disabled="loading || sheetPage.offset + sheetPage.rows.length >= sheetPage.count" aria-label="下 100 行" @click="changeSheet(sheetIndex, sheetPage.offset + sheetPage.pageSize)"><ChevronRight :size="18" /></button>
+      </nav>
       <div ref="body" class="preview-body" :class="{ 'is-spreadsheet': kind === 'xlsx' }" :aria-busy="loading || rendering">
         <p v-if="loading" class="preview-state" role="status">{{ loadingMessage }}</p>
         <p v-else-if="error" class="preview-state" role="alert">{{ error }}</p>
@@ -24,15 +29,15 @@
           <iframe v-else-if="kind === 'docx'" :srcdoc="documentHtml" sandbox="" referrerpolicy="no-referrer" title="Word 文档预览" />
           <TextFilePreview v-else-if="textBytes" :bytes="textBytes" :kind="kind" :extension="extension" />
           <div v-else-if="kind === 'xlsx'" class="preview-spreadsheet">
-            <p v-if="sheets[sheetIndex]?.truncated" class="spreadsheet-notice">仅预览前 2000 行、100 列，请下载查看完整表格。</p>
-            <div v-if="sheets[sheetIndex]?.rows.length" class="preview-spreadsheet-scroll">
+            <p v-if="sheetPage?.truncated" class="spreadsheet-notice">每表最多预览 2000 行、100 列，全簿最多预览 10 万个单元格。请下载查看完整表格。</p>
+            <div v-if="sheetPage?.rows.length" class="preview-spreadsheet-scroll">
               <table class="preview-spreadsheet-table">
-                <colgroup><col class="preview-row-number-column"><col v-for="(width, column) in sheets[sheetIndex].columnWidths" :key="column" :style="{ width: `${width}px` }"></colgroup>
-                <thead><tr><th class="preview-corner" scope="col"></th><th v-for="label in sheets[sheetIndex].columnLabels" :key="label" scope="col">{{ label }}</th></tr></thead>
-                <tbody><tr v-for="(row, index) in sheets[sheetIndex].rows" :key="index" :style="{ height: `${sheets[sheetIndex].rowHeights[index]}px` }"><th class="preview-row-number" scope="row">{{ index + 1 }}</th><td v-for="cell in row" :key="cell.key" :rowspan="cell.rowspan" :colspan="cell.colspan" :style="cell.style">{{ cell.text }}</td></tr></tbody>
+                <colgroup><col class="preview-row-number-column"><col v-for="(width, column) in sheetPage.columnWidths" :key="column" :style="{ width: `${width}px` }"></colgroup>
+                <thead><tr><th class="preview-corner" scope="col"></th><th v-for="label in sheetPage.columnLabels" :key="label" scope="col">{{ label }}</th></tr></thead>
+                <tbody><tr v-for="(row, index) in sheetPage.rows" :key="index" :style="{ height: `${sheetPage.rowHeights[index]}px` }"><th class="preview-row-number" scope="row">{{ sheetPage.offset + index + 1 }}</th><td v-for="cell in row" :key="cell.key" :rowspan="cell.rowspan" :colspan="cell.colspan" :style="cell.style">{{ cell.text }}</td></tr></tbody>
               </table>
             </div>
-            <p v-else class="preview-state">空工作表</p>
+            <p v-else class="preview-state">{{ sheetPage?.truncated ? '已达到预览上限' : '空工作表' }}</p>
           </div>
           <p v-else class="preview-state">此格式暂不支持内置预览，请下载原文件。</p>
         </template>
@@ -58,7 +63,7 @@ const office = window.__PRACTICAL_DESKTOP__?.officePreview;
 const textBytes = shallowRef(null), extension = ref('');
 const scale = ref(1), rotation = ref(0), page = ref(1), pages = ref(0), rendering = ref(false);
 const query = ref(''), searchStatus = ref(''), searching = ref(false), documentHtml = ref('');
-const sheets = ref([]), sheetIndex = ref(0);
+const sheets = shallowRef([]), sheetIndex = ref(0), sheetPage = shallowRef(null);
 const controller = new AbortController();
 const limit = 30 * 1024 * 1024;
 let pdfTask, pdf, renderTask, disposed = false, renderSequence = 0, resizeObserver, spreadsheetWorker, officeRequest;
@@ -94,13 +99,64 @@ async function readBytes(maxBytes = limit) {
   const response = await fetch(url.value, { credentials: new URL(url.value).origin === new URL(props.adapter.backendUrl('/')).origin ? 'include' : 'omit', signal: controller.signal });
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? '没有文件访问权限或登录已过期' : '文件读取失败');
   const sizeError = `文档超过 ${maxBytes / 1024 / 1024} MB，请下载查看`;
-  if (Number(response.headers.get('content-length')) > maxBytes) { await response.body?.cancel(); throw new Error(sizeError); }
-  const reader = response.body.getReader(), chunks = [];
+  const length = Number(response.headers.get('content-length'));
+  if (length > maxBytes) { await response.body?.cancel(); throw new Error(sizeError); }
+  const reader = response.body.getReader();
+  let bytes = new Uint8Array(Number.isSafeInteger(length) && length > 0 ? length : 0);
   let size = 0;
-  while (true) { const { done, value } = await reader.read(); if (done) break; size += value.byteLength; if (size > maxBytes) { await reader.cancel(); throw new Error(sizeError); } chunks.push(value); }
-  const bytes = new Uint8Array(size); let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return bytes;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const next = size + value.byteLength;
+    if (next > maxBytes) { await reader.cancel(); throw new Error(sizeError); }
+    if (next > bytes.byteLength) {
+      const larger = new Uint8Array(Math.min(maxBytes, Math.max(next, bytes.byteLength * 2)));
+      larger.set(bytes);
+      bytes = larger;
+    }
+    bytes.set(value, size);
+    size = next;
+  }
+  return bytes.subarray(0, size);
+}
+
+async function changeSheet(index, offset, bytes) {
+  if (!bytes) {
+    if (loading.value || controller.signal.aborted) return;
+    loading.value = true;
+    loadingMessage.value = '正在读取表格…';
+    loadingTimeout();
+  }
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+      controller.signal.addEventListener('abort', abort, { once: true });
+      spreadsheetWorker.onmessage = event => {
+        controller.signal.removeEventListener('abort', abort);
+        if (event.data.error) reject(new Error(event.data.error));
+        else resolve(event.data);
+      };
+      spreadsheetWorker.onerror = () => {
+        controller.signal.removeEventListener('abort', abort);
+        reject(new Error('表格读取失败，请下载查看'));
+      };
+      spreadsheetWorker.postMessage({ index, offset, bytes }, bytes ? [bytes.buffer] : []);
+    });
+    if (disposed) return;
+    if (data.sheets) sheets.value = data.sheets;
+    const left = index === sheetIndex.value ? body.value.scrollLeft : 0;
+    sheetIndex.value = index;
+    sheetPage.value = data.page;
+    error.value = '';
+    loading.value = false;
+    await nextTick();
+    body.value?.scrollTo(left, 0);
+  } catch (e) {
+    if (!disposed && !controller.signal.aborted) error.value = e.message;
+  } finally {
+    clearTimeout(timeout);
+    loading.value = false;
+  }
 }
 
 /** 载入元数据并按格式延迟解析。 */
@@ -174,7 +230,7 @@ async function load() {
         pdf = await pdfTask.promise; pages.value = pdf.numPages;
       } else if (kind.value === 'docx') {
         const { validateOfficeArchive } = await import('../officeArchive');
-        validateOfficeArchive(bytes);
+        validateOfficeArchive(bytes, 'docx');
         const { renderAsync } = await import('docx-preview');
         if (disposed) return;
         const content = document.createElement('div');
@@ -182,13 +238,8 @@ async function load() {
         const safe = DOMPurify.sanitize(content.innerHTML, { FORCE_BODY: true, ADD_TAGS: ['style'], FORBID_TAGS: ['a', 'form', 'iframe', 'object', 'embed'], FORBID_ATTR: ['srcset'] });
         documentHtml.value = `<html><head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src data: blob:; style-src 'unsafe-inline'"><style>body{margin:0;background:#eceff3}.docx-wrapper{padding:16px!important}section.docx{max-width:100%;box-sizing:border-box;background:white;margin:0 auto 16px;white-space:pre-wrap}</style></head><body>${safe}</body></html>`;
       } else {
-        sheets.value = await new Promise((resolve, reject) => {
-          spreadsheetWorker = new Worker(new URL('../spreadsheet.worker.js', import.meta.url), { type: 'module' });
-          spreadsheetWorker.onmessage = ({data}) => { spreadsheetWorker.terminate(); if(data.error) reject(new Error(data.error)); else resolve(data.sheets); };
-          spreadsheetWorker.onerror = () => { spreadsheetWorker.terminate(); reject(new Error('表格读取失败，请下载查看')); };
-          controller.signal.addEventListener('abort', () => reject(new DOMException('Aborted','AbortError')), { once:true });
-          spreadsheetWorker.postMessage(bytes, [bytes.buffer]);
-        });
+        spreadsheetWorker = new Worker(new URL('../spreadsheet.worker.js', import.meta.url), { type: 'module' });
+        await changeSheet(0, 0, bytes);
       }
     }
   } catch (e) { if (!disposed) error.value = e.name === 'AbortError' ? '读取已取消或超时，请重新打开' : e.message || '预览失败，请下载查看'; }

@@ -85,7 +85,7 @@ async function confirm(skipErrors) {
 
 watch(() => props.visible, (visible) => {
   if (visible) reset();
-});
+}, { immediate: true });
 </script>
 
 <template>

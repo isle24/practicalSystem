@@ -1,4 +1,5 @@
 <script setup>
+import { ElDialog } from 'element-plus';
 import { ref, useSlots, watch } from 'vue';
 import { Maximize2, Minimize2 } from '@lucide/vue';
 import { useMaximizedWindow } from '../composables/useMaximizedWindows';

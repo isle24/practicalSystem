@@ -1,4 +1,5 @@
 <script setup>
+import { ElTabPane, ElTabs } from 'element-plus';
 import { ref, watch } from 'vue';
 import { RefreshCw, Search, Upload } from '@lucide/vue';
 import TeachingPlanCenterView from '../../../shared/components/TeachingPlanCenterView.vue';

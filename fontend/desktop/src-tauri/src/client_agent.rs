@@ -274,7 +274,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
             let data = agent_workspace::normalize(&value["scope"], previous.clone());
             let mut visible = snapshot(&data)?;
             if data != previous {
-                if let Err(message) = agent_store::write(app, &value["scope"], &data) {
+                if let Err(message) = agent_store::write_locked(app, &value["scope"], &data) {
                     visible["memory_error"] = json!(message);
                 }
             }
@@ -821,7 +821,7 @@ pub async fn action(
             let conversation = agent_workspace::conversation_mut(&mut data, id)?;
             conversation["project_scope"] = scope.clone();
             conversation["project_root"] = json!(root);
-            agent_store::write(app, &scope, &data)?;
+            agent_store::write_locked(app, &scope, &data)?;
         }
         return snapshot(&data);
     }
@@ -975,7 +975,7 @@ pub async fn action(
             data = candidate;
             if edit_input["operation"] == "run" && edit_input["section"] == "tasks" {
                 let task = result["item"].clone();
-                agent_store::write(app, &scope, &data)?;
+                agent_store::write_locked(app, &scope, &data)?;
                 drop(guard);
                 return start_task(app, connection, owner, cancel, &task).await;
             }
@@ -993,7 +993,7 @@ pub async fn action(
         if cancel.is_cancelled() || connection.cancel.is_cancelled() {
             return Err("学校会话已结束，未保存本机配置".into());
         }
-        agent_store::write(app, &scope, &data)?;
+        agent_store::write_locked(app, &scope, &data)?;
         if action == "clear"
             || (edit_input["section"] == "conversations" && edit_input["operation"] == "delete")
         {
@@ -1373,7 +1373,7 @@ async fn start_run(
     } else {
         Vec::new()
     };
-    agent_store::write(app, &scope, &stored)?;
+    agent_store::write_locked(app, &scope, &stored)?;
     let initial = snapshot(&stored)?;
     let mut history = agent_workspace::active(&stored)?["history"]
         .as_array()
@@ -1510,7 +1510,7 @@ async fn start_run(
             if let Some(id) = running.options["task_id"].as_str() {
                 let _ = agent_workspace::finish(&mut data, "task", id, status, now());
             }
-            if let Err(message) = agent_store::write(&app, &running.scope, &data) {
+            if let Err(message) = agent_store::write_locked(&app, &running.scope, &data) {
                 update(&running, json!({"progress_error":message}));
             }
             update(&running, json!({"workspace": agent_workspace::view(&data)}));
@@ -1812,7 +1812,7 @@ async fn project_file(
             &run.options["project_root"],
             &path,
             run.options["work_mode"] == "goal",
-            |data| agent_store::write(&app, &run.scope, data),
+            |data| agent_store::write_locked(&app, &run.scope, data),
             || proposal.apply(|| run.interaction_ended()),
         )?;
         update(&run, json!({"workspace":agent_workspace::view(&stored)}));
@@ -1935,7 +1935,7 @@ async fn start_task(
         let mut data=agent_workspace::normalize(&scope,agent_store::read_locked(app,&scope)?);
         agent_workspace::edit(&mut data,&json!({"section":"conversations","operation":"save","item":{"title":format!("定时任务：{}",task["name"].as_str().unwrap_or("任务"))}}))?;
         let id=data["active_conversation_id"].clone();
-        agent_store::write(app,&scope,&data)?;drop(guard);
+        agent_store::write_locked(app,&scope,&data)?;drop(guard);
         let input=json!({"mode":task["mode"],"profile_id":task["profile_id"],"model":if task["mode"]=="school"{config["school"]["model"].clone()}else{task["model"].clone()},"conversation_id":id,"prompt":task["prompt"],"scheduled":true,"task_id":task["id"]});
         start_run(app,connection,owner,cancel,None,&input,config).await
     }.await;
@@ -1955,7 +1955,7 @@ async fn start_task(
                     },
                     now(),
                 );
-                let _ = agent_store::write(app, &scope, &data);
+                let _ = agent_store::write_locked(app, &scope, &data);
             }
         }
     }
@@ -2008,7 +2008,7 @@ pub async fn scheduler_tick(
         }
     }
     if data != before {
-        agent_store::write(app, &scope, &data)?;
+        agent_store::write_locked(app, &scope, &data)?;
     }
     drop(guard);
     if let Ok(mut owners) = owners().lock() {
@@ -2241,7 +2241,7 @@ fn remember_operation(app: &AppHandle, run: &Run, operation: Value) -> Result<()
             operations.drain(..operations.len() - 50);
         }
         conversation["operations"] = json!(operations);
-        agent_store::write(app, &run.scope, &data)?;
+        agent_store::write_locked(app, &run.scope, &data)?;
         update(run, json!({"workspace":agent_workspace::view(&data)}));
         Ok::<(), String>(())
     })();
@@ -2766,7 +2766,7 @@ async fn execute(
                 )?;
                 item["history"] = json!(history);
                 item["messages"] = value["messages"].take();
-                agent_store::write(app, &run.scope, &stored)?;
+                agent_store::write_locked(app, &run.scope, &stored)?;
                 queue.turns.remove(position);
                 queue.save(app)?;
                 let mut state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
@@ -2807,7 +2807,7 @@ async fn execute(
                     }
                     update(run, json!({"goal":item["goal"]}));
                 }
-                agent_store::write(app, &run.scope, &stored)?;
+                agent_store::write_locked(app, &run.scope, &stored)?;
             }
             "tools" => update(
                 run,
@@ -3040,7 +3040,7 @@ async fn execute(
                     value["messages"].clone(),
                     json!(history),
                 )?;
-                agent_store::write(app, &run.scope, &stored)?;
+                agent_store::write_locked(app, &run.scope, &stored)?;
                 let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
                 return Ok(json!({"answer":answer,"history":history}));
             }

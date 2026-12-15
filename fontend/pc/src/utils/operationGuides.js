@@ -1,4 +1,4 @@
-export { findOperationGuide } from '../../../shared/operationGuideData.js';
+export { findOperationGuide, loadOperationGuides } from '../../../shared/operationGuideData.js';
 
 function escapeText(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({

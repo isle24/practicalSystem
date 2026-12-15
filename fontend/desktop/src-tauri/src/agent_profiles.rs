@@ -131,7 +131,7 @@ impl Store {
     }
 
     pub fn persist(&self, app: &AppHandle) -> Result<(), String> {
-        agent_store::write(app, &self.scope, &self.data)
+        agent_store::write_locked(app, &self.scope, &self.data)
     }
 
     pub fn ids(&self) -> Vec<String> {

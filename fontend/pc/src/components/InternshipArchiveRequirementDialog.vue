@@ -86,7 +86,7 @@ const materials = ref([]);
 
 watch(() => props.modelValue, visible => {
   if (visible) load();
-});
+}, { immediate: true });
 
 /** 切换归档实践类别。 */
 function switchType(value) {

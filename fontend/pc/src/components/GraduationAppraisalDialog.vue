@@ -134,7 +134,7 @@ import ManagedElementDialog from './ManagedElementDialog.vue';
 import { previewFile } from '../../../shared/filePreview';
 import { computed, reactive, ref, watch } from 'vue';
 import { FileText, Upload } from '@lucide/vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox, ElTimeline, ElTimelineItem } from 'element-plus';
 import { backendUrl } from '../api/client';
 import {
   fetchInternshipGraduationAppraisal,

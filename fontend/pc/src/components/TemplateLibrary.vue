@@ -8,15 +8,15 @@
     />
     <PageHeading
       :view-key="activeTab"
-      :description="activeTab === 'message' ? '学生提交、教师审核和通过后修改时使用的待办与消息模板。' : '供各项业务使用的 Word、PDF 等材料文件模板。'"
-      :hint="activeTab === 'message' ? '学校已有默认流程模板，管理员可按需编辑。' : (canViewMessageTemplates ? '流程审核的待办和消息可切换到「流程审核待办/消息模板」维护。' : undefined)"
+      :description="activeTab === 'word' ? '维护社会实践的 Word 填报模板。网页预览与正式导出共用同一版式。' : activeTab === 'message' ? '学生提交、教师审核和通过后修改时使用的待办与消息模板。' : '供各项业务使用的 Word、PDF 等材料文件模板。'"
+      :hint="activeTab === 'word' ? '新版本用于首次保存的材料，已有资料和归档保留原版。' : activeTab === 'message' ? '学校已有默认流程模板，管理员可按需编辑。' : (canViewMessageTemplates ? '流程审核的待办和消息可切换到「流程审核待办/消息模板」维护。' : undefined)"
     >
       <template v-if="activeTab === 'file'">
         <el-button :icon="RefreshCw" :loading="loading" @click="reload">刷新</el-button>
         <el-button v-if="canManage" :icon="Plus" @click="openCategoryDialog">分类</el-button>
         <el-button v-if="canManage" type="primary" :icon="Upload" @click="openTemplateDialog()">上传模板</el-button>
       </template>
-      <el-button v-else-if="canManageMessageTemplates" :icon="RefreshCw" :loading="messageSyncing" @click="syncDefaultMessageTemplates">
+      <el-button v-else-if="activeTab === 'message' && canManageMessageTemplates" :icon="RefreshCw" :loading="messageSyncing" @click="syncDefaultMessageTemplates">
         同步默认流程模板
       </el-button>
     </PageHeading>
@@ -132,6 +132,7 @@
       </div>
     </section>
 
+    <WordTemplateEditor v-else-if="activeTab === 'word' && canManage" />
     <section v-else class="support-table message-template-support">
       <div class="message-template-library-toolbar list-toolbar">
         <FilterToolbar class="list-filter-controls" :values="messageFilters">
@@ -436,6 +437,7 @@ import {
   syncMessageTemplates,
   uploadTemplateFile,
 } from '../api/system';
+import WordTemplateEditor from './WordTemplateEditor.vue';
 import TextTabs from './TextTabs.vue';
 import OperationDialog from './OperationDialog.vue';
 
@@ -460,6 +462,7 @@ const activeTab = ref(props.canViewMessageTemplates ? 'message' : 'file');
 const templateTabs = computed(() => [
   ...(props.canViewMessageTemplates ? [{ key: 'message', label: '流程审核待办/消息模板' }] : []),
   { key: 'file', label: '材料文件模板' },
+  ...(props.canManage ? [{ key: 'word', label: 'Word 填报模板' }] : []),
 ]);
 const loading = ref(false);
 const saving = ref(false);
@@ -596,6 +599,7 @@ async function reload() {
 async function setActiveTab(tab) {
   activeTab.value = tab;
   message.value = '';
+  if (tab === 'word') return;
   if (tab === 'message') {
     await loadMessageTemplates(1);
     return;

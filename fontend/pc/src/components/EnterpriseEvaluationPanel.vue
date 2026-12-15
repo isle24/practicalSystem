@@ -106,7 +106,7 @@ import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Copy, Plus, Settings, Trash2 } from '@lucide/vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus';
 import {
   createEnterpriseEvaluationInvitation,
   fetchEnterpriseEvaluationProgress,

@@ -32,7 +32,7 @@ import FormFieldLabel from '../../../../shared/components/FormFieldLabel.vue';
 import UiStylePicker from '../../../../shared/components/UiStylePicker.vue';
 import MenuIconPicker from '../../../../shared/components/MenuIconPicker.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { ElMessageBox, ElSlider } from 'element-plus';
 import { ImagePlus } from '@lucide/vue';
 const props = defineProps({ theme: { type: Object, required: true } });
 const draft = ref({ ...props.theme.state.saved }), name = ref(''), error = ref(''), busy = ref(false);

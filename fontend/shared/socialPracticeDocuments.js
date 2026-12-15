@@ -68,6 +68,7 @@ export function normalizeCourseExportFilters(options, filters) {
 export const courseTitles = { syllabus: '附件 1 · 课程教学大纲', report: '附件 3 · 学生课程报告', summary: '附件 4 · 课程总结' };
 
 export const reportIdentityFields = [['department','学院'],['class_name','班级'],['student','姓名'],['number','学号'],['score','已审核成绩']];
+export const practiceActivityTypes = ['社会调查','志愿者服务','公益活动','普法宣传','社区服务','其他'];
 export const reportPracticeMethods = { team: '团队实践', individual: '个人实践' };
 export const reportGroups = [
   { title: '报告封面和摘要', fields: [['title','报告题目','text'],['practice_method','实践方式'],['team_name','团队名称','text'],['activity_type','实践类型'],['location','实践地点','text'],['start_date','实践开始日期','date'],['end_date','实践结束日期','date'],['abstract','1 摘要']] },
@@ -77,13 +78,13 @@ export const reportGroups = [
   { title: '5 附录', fields: [['outcomes','5.1 实践成果展示'],['evidence','5.2 实践重要资料展示'],['impact','5.3 实践社会影响展示']] },
 ];
 
-function isStudentReportMaterial(row) {
+export function isStudentReportMaterial(row) {
   return row.submit_scope === 'student' && ['practice_report','social_practice_report'].includes(row.material_type);
 }
 
 export async function readPracticeReviewDetail(resource, row, fetchDetail) {
   const report = resource === 'material' && (isStudentReportMaterial(row) || !row.material_type || row.report_form_json);
-  if (!report && resource !== 'implementation') return { ...row };
+  if (resource !== 'material' && resource !== 'implementation') return { ...row };
   const detail = await fetchDetail(resource, row.id);
   if (report) {
     const form = detail.report_form;

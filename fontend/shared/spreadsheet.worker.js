@@ -84,27 +84,27 @@ function makeMerges(sheet, rows, columns) {
     .filter(merge => merge.top <= merge.bottom && merge.left <= merge.right && merge.top <= rows && merge.left <= columns);
 }
 
-function makeRows(sheet, rowCount, columnCount, merges) {
+function makeRows(sheet, offset, rowCount, columnCount, merges) {
   const covered = new Map();
   for (const merge of merges) {
-    for (let row = merge.top; row <= merge.bottom; row += 1) {
+    for (let row = Math.max(offset + 1, merge.top); row <= Math.min(offset + rowCount, merge.bottom); row += 1) {
       for (let column = merge.left; column <= merge.right; column += 1) {
         covered.set(`${row}:${column}`, merge);
       }
     }
   }
   return Array.from({ length: rowCount }, (_, rowIndex) => {
-    const row = rowIndex + 1;
+    const row = offset + rowIndex + 1;
     const cells = [];
     for (let column = 1; column <= columnCount; column += 1) {
       const merge = covered.get(`${row}:${column}`);
-      if (merge && (merge.top !== row || merge.left !== column)) continue;
-      const cell = sheet.getCell(row, column);
+      if (merge && (Math.max(offset + 1, merge.top) !== row || merge.left !== column)) continue;
+      const cell = sheet.getCell(merge?.top ?? row, column);
       cells.push({
         key: `${row}:${column}`,
         text: cell.text || '',
         style: cellStyle(cell),
-        rowspan: merge ? merge.bottom - merge.top + 1 : 1,
+        rowspan: merge ? Math.min(merge.bottom, offset + rowCount) - row + 1 : 1,
         colspan: merge ? merge.right - merge.left + 1 : 1,
       });
     }
@@ -112,30 +112,42 @@ function makeRows(sheet, rowCount, columnCount, merges) {
   });
 }
 
-/** 在独立线程读取工作表，保留表格布局并限制预览规模。 */
-self.onmessage = async ({ data }) => {
+const workbook = new ExcelJS.Workbook();
+const pageSize = 100;
+let sheets;
+let activeSheet, merges;
+
+self.onmessage = async ({ data: { bytes, index, offset } }) => {
   try {
-    validateOfficeArchive(data);
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(data);
-    let budget = CELL_BUDGET;
-    const sheets = workbook.worksheets.map(sheet => {
-      const columns = Math.min(sheet.columnCount, MAX_COLUMNS);
-      const count = columns ? Math.min(sheet.rowCount, MAX_ROWS, Math.floor(budget / columns)) : 0;
-      budget -= count * columns;
-      const merges = makeMerges(sheet, count, columns);
-      return {
-        name: sheet.name,
-        columns,
-        columnLabels: Array.from({ length: columns }, (_, index) => columnLabel(index + 1)),
-        columnWidths: Array.from({ length: columns }, (_, index) => columnWidth(sheet, index + 1)),
-        rowHeights: Array.from({ length: count }, (_, index) => rowHeight(sheet, index + 1)),
-        truncated: sheet.rowCount > count || sheet.columnCount > columns,
-        merges,
-        rows: makeRows(sheet, count, columns, merges),
-      };
+    if (bytes) {
+      validateOfficeArchive(bytes);
+      await workbook.xlsx.load(bytes);
+      let budget = CELL_BUDGET;
+      sheets = workbook.worksheets.map(sheet => {
+        const columns = Math.min(sheet.columnCount, MAX_COLUMNS);
+        const count = columns ? Math.min(sheet.rowCount, MAX_ROWS, Math.floor(budget / columns)) : 0;
+        budget -= count * columns;
+        return { name: sheet.name, columns, count, truncated: sheet.rowCount > count || sheet.columnCount > columns };
+      });
+    }
+    const sheet = workbook.worksheets[index];
+    if (!sheet) throw new Error('未找到可预览的工作表');
+    const { count, columns } = sheets[index];
+    if (activeSheet !== sheet) {
+      merges = makeMerges(sheet, count, columns);
+      activeSheet = sheet;
+    }
+    const length = Math.min(pageSize, count - offset);
+    self.postMessage({
+      sheets: bytes ? sheets : undefined,
+      page: {
+        offset, pageSize, count, truncated: sheets[index].truncated,
+        columnLabels: Array.from({ length: columns }, (_, column) => columnLabel(column + 1)),
+        columnWidths: Array.from({ length: columns }, (_, column) => columnWidth(sheet, column + 1)),
+        rowHeights: Array.from({ length }, (_, row) => rowHeight(sheet, offset + row + 1)),
+        rows: makeRows(sheet, offset, length, columns, merges),
+      },
     });
-    self.postMessage({ sheets });
   } catch (error) {
     self.postMessage({ error: error.message || '表格读取失败，请下载查看' });
   }

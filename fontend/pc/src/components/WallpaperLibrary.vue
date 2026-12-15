@@ -1,4 +1,5 @@
 <script setup>
+import { ElDialog } from 'element-plus';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Check, Images, ImagePlus, RefreshCw } from '@lucide/vue';
 import { backendUrl, request } from '../api/client';

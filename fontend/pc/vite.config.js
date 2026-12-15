@@ -15,13 +15,13 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': {
           target: env.VITE_API_PROXY || 'http://127.0.0.1:8787',
-          changeOrigin: true,
+          changeOrigin: false,
         },
       },
     },
     build: {
       outDir: '../../server/public/pc',
-      emptyOutDir: true,
+      emptyOutDir: mode === 'desktop',
       rollupOptions: {
         input: {
           index: fileURLToPath(new URL('./index.html', import.meta.url)),
@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
           assetFileNames: asset => asset.names?.some(name => name.endsWith('.mjs')) ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]',
           manualChunks: {
             vue: ['vue'],
-            element: ['element-plus'],
+            element: ['table', 'select', 'select-v2', 'message-box'].map(name => 'element-plus/es/components/' + name + '/index.mjs'),
             icons: ['@lucide/vue'],
           },
         },

@@ -1,16 +1,10 @@
-import { createApp } from 'vue';
+import { createApp, defineAsyncComponent } from 'vue';
 import {
   ElAlert,
   ElButton,
   ElCheckbox,
   ElCheckboxGroup,
-  ElCollapse,
-  ElCollapseItem,
   ElConfigProvider,
-  ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElDialog,
   ElEmpty,
   ElForm,
   ElFormItem,
@@ -25,18 +19,55 @@ import {
   ElSegmented,
   ElSelect,
   ElSelectV2,
-  ElSlider,
   ElSwitch,
-  ElTabPane,
   ElTableColumn,
-  ElTabs,
   ElTag,
-  ElTimeline,
-  ElTimelineItem,
   ElTree,
-  ElTreeSelect,
 } from 'element-plus';
-import 'element-plus/dist/index.css';
+import 'element-plus/es/components/alert/style/css.mjs';
+import 'element-plus/es/components/button/style/css.mjs';
+import 'element-plus/es/components/cascader/style/css.mjs';
+import 'element-plus/es/components/checkbox/style/css.mjs';
+import 'element-plus/es/components/checkbox-group/style/css.mjs';
+import 'element-plus/es/components/collapse/style/css.mjs';
+import 'element-plus/es/components/collapse-item/style/css.mjs';
+import 'element-plus/es/components/date-picker/style/css.mjs';
+import 'element-plus/es/components/descriptions/style/css.mjs';
+import 'element-plus/es/components/descriptions-item/style/css.mjs';
+import 'element-plus/es/components/dialog/style/css.mjs';
+import 'element-plus/es/components/dropdown/style/css.mjs';
+import 'element-plus/es/components/dropdown-item/style/css.mjs';
+import 'element-plus/es/components/dropdown-menu/style/css.mjs';
+import 'element-plus/es/components/empty/style/css.mjs';
+import 'element-plus/es/components/form/style/css.mjs';
+import 'element-plus/es/components/form-item/style/css.mjs';
+import 'element-plus/es/components/input/style/css.mjs';
+import 'element-plus/es/components/input-number/style/css.mjs';
+import 'element-plus/es/components/link/style/css.mjs';
+import 'element-plus/es/components/loading/style/css.mjs';
+import 'element-plus/es/components/message/style/css.mjs';
+import 'element-plus/es/components/message-box/style/css.mjs';
+import 'element-plus/es/components/option/style/css.mjs';
+import 'element-plus/es/components/pagination/style/css.mjs';
+import 'element-plus/es/components/progress/style/css.mjs';
+import 'element-plus/es/components/radio-button/style/css.mjs';
+import 'element-plus/es/components/radio-group/style/css.mjs';
+import 'element-plus/es/components/segmented/style/css.mjs';
+import 'element-plus/es/components/select/style/css.mjs';
+import 'element-plus/es/components/select-v2/style/css.mjs';
+import 'element-plus/es/components/skeleton/style/css.mjs';
+import 'element-plus/es/components/slider/style/css.mjs';
+import 'element-plus/es/components/switch/style/css.mjs';
+import 'element-plus/es/components/tab-pane/style/css.mjs';
+import 'element-plus/es/components/table/style/css.mjs';
+import 'element-plus/es/components/table-column/style/css.mjs';
+import 'element-plus/es/components/tabs/style/css.mjs';
+import 'element-plus/es/components/tag/style/css.mjs';
+import 'element-plus/es/components/timeline/style/css.mjs';
+import 'element-plus/es/components/timeline-item/style/css.mjs';
+import 'element-plus/es/components/tooltip/style/css.mjs';
+import 'element-plus/es/components/tree/style/css.mjs';
+import 'element-plus/es/components/tree-select/style/css.mjs';
 import 'element-plus/theme-chalk/dark/css-vars.css';
 import App from './App.vue';
 import PageHeading from './components/PageHeading.vue';
@@ -64,19 +95,14 @@ if (import.meta.env.MODE === 'desktop' && window.__PRACTICAL_DESKTOP__?.platform
 app.component('PageHeading', PageHeading);
 app.component('ListPagination', ListPagination);
 app.component('ElTable', LocalWidthTable);
+app.component('ElDatePicker', defineAsyncComponent(() => import('element-plus/es/components/date-picker/index.mjs')));
 
 [
   ElAlert,
   ElButton,
   ElCheckbox,
   ElCheckboxGroup,
-  ElCollapse,
-  ElCollapseItem,
   ElConfigProvider,
-  ElDatePicker,
-  ElDescriptions,
-  ElDescriptionsItem,
-  ElDialog,
   ElEmpty,
   ElForm,
   ElFormItem,
@@ -90,16 +116,10 @@ app.component('ElTable', LocalWidthTable);
   ElSegmented,
   ElSelect,
   ElSelectV2,
-  ElSlider,
   ElSwitch,
-  ElTabPane,
   ElTableColumn,
-  ElTabs,
   ElTag,
-  ElTimeline,
-  ElTimelineItem,
   ElTree,
-  ElTreeSelect,
 ].forEach(component => app.component(component.name, component));
 
 app.use(ElLoading);

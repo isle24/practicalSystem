@@ -202,7 +202,7 @@
 import ManagedElementDialog from './ManagedElementDialog.vue';
 import { previewFile } from '../../../shared/filePreview';
 import { computed, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElCollapse, ElCollapseItem, ElMessage, ElMessageBox, ElTabPane, ElTabs } from 'element-plus';
 import { backendUrl } from '../api/client';
 import {
   archiveInternshipMaterial,

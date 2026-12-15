@@ -67,7 +67,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LockKeyhole, Minus, Monitor, Square, X } from '@lucide/vue';
 import WechatLoginPanel from '../../../shared/components/WechatLoginPanel.vue';
-import PasswordRecovery from '../../../shared/components/PasswordRecovery.vue';
+import { asyncPanel } from '../../../shared/asyncPanel';
+const PasswordRecovery = asyncPanel(() => import('../../../shared/components/PasswordRecovery.vue'));
 const props = defineProps({ lock: { type: Object, required: true }, publicOrigin: { type: [String, Function], default: '' } });
 const screen = ref(null);
 const viewTitle = ref(null);

@@ -48,12 +48,11 @@ export function usePermissions() {
         return;
       }
 
-      const [menuResult, scope] = await Promise.all([
+      const [menuResult, scope, demo] = await Promise.all([
         fetchMenus({ platform: 'pc' }),
         context.data_scope ?? (context.role_type ? fetchDataScope() : null),
+        loadSchoolDemo(context, request, 'pc'),
       ]);
-      if (version !== loadVersion) return;
-      const demo = await loadSchoolDemo(context, request, 'pc');
       if (version !== loadVersion) return;
       Object.assign(state, {
         context,

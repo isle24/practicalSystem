@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue';
-import { ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox } from 'element-plus';
+import { ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox, ElSkeleton, ElTabPane, ElTabs } from 'element-plus';
 import { Check, ChevronDown, Download, RefreshCw, Upload } from '@lucide/vue';
 import EduFieldChanges from './EduFieldChanges.vue';
 import OperationDialog from './OperationDialog.vue';

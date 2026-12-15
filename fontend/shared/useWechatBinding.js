@@ -72,6 +72,13 @@ export function useWechatBinding({ context, request, backendUrl, publicOrigin = 
       pending.autoStart ||= autoStart;
       return pending.promise;
     }
+    const binding = context().wechat_binding;
+    if (autoStart && !inWechat && !state.open && (binding?.bound === true || binding?.enforced === false)) {
+      state.sessionKey = key;
+      state.status = binding;
+      state.message = '';
+      return binding;
+    }
     const job = { sessionKey: key, generation: version, autoStart, promise: null };
     pending = job;
     job.promise = (async () => {

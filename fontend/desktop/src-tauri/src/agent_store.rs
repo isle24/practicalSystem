@@ -7,7 +7,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use fs2::FileExt;
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    borrow::Cow,
+    collections::{BTreeMap, HashSet},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -188,7 +189,7 @@ fn read_encrypted(
     if metadata.len() > 4 * 1024 * 1024 {
         return Err("本机记忆超过容量限制，请清除后重新开始".into());
     }
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(metadata.len() as usize + 1);
     fs::File::open(path)
         .map_err(|_| "无法读取本机加密记忆")?
         .take(4 * 1024 * 1024 + 1)
@@ -319,14 +320,17 @@ fn workspace_content(value: &Value, legacy: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn workspace_envelope(value: &Value) -> Value {
-    let mut envelope = json!({"version":2,"scope":local_scope()});
+fn workspace_envelope(value: &Value) -> BTreeMap<&'static str, Cow<'_, Value>> {
+    let mut envelope = BTreeMap::from([
+        ("version", Cow::Owned(json!(2))),
+        ("scope", Cow::Owned(local_scope())),
+    ]);
     for field in SECTIONS
         .into_iter()
         .chain(["active_conversation_id", IMPORTED_SCOPES])
     {
         if let Some(value) = value.get(field) {
-            envelope[field] = value.clone();
+            envelope.insert(field, Cow::Borrowed(value));
         }
     }
     envelope
@@ -446,7 +450,7 @@ fn write_encrypted(
     app: &AppHandle,
     path: &Path,
     key: &str,
-    value: &Value,
+    value: &impl serde::Serialize,
     exists: bool,
 ) -> Result<(), String> {
     let key_bytes = secret(app, key, !exists)?;
@@ -480,7 +484,7 @@ fn write_encrypted(
     Ok(())
 }
 
-pub fn write(app: &AppHandle, scope: &Value, value: &Value) -> Result<(), String> {
+pub fn write_locked(app: &AppHandle, scope: &Value, value: &Value) -> Result<(), String> {
     let key = scope_key(scope)?;
     if scope.get("storage").is_some() {
         let legacy = file(app, &key)?;
@@ -493,15 +497,11 @@ pub fn write(app: &AppHandle, scope: &Value, value: &Value) -> Result<(), String
         return Err("本机工作区当前会话范围无效".into());
     }
     let path = file(app, WORKSPACE_KEY)?.with_extension("workspace.bin");
-    let stored = read_encrypted(app, &path, WORKSPACE_KEY, &local_scope(), None)?;
-    if let Some(stored) = &stored {
-        workspace_content(stored, false)?;
-    }
     write_encrypted(
         app,
         &path,
         WORKSPACE_KEY,
         &workspace_envelope(value),
-        stored.is_some(),
+        checked_file(&path)?.is_some(),
     )
 }

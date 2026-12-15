@@ -472,8 +472,9 @@ export function uploadProfileAsset(type, file) {
   });
 }
 
-export function fetchDesktopShortcuts(options = {}) {
-  return request('/desktop/shortcuts', options);
+export function fetchDesktopShortcuts({ revision, ...options } = {}) {
+  const query = revision ? '?revision=' + encodeURIComponent(revision) : '';
+  return request('/desktop/shortcuts' + query, options);
 }
 
 export function saveDesktopShortcuts(payload, options = {}) {
