@@ -1,12 +1,12 @@
 <template>
   <section class="base-visit-panel">
     <PageHeading title="基地巡查" :description="state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录'"
-      :hint="calendar.mode === 'calendar' ? '选择日期查看当天事项，未定日期的安排在「待填时间」中。' : ''">
+      :hint="calendar.mode === 'calendar' ? (state.options.can_assign ? '单击日期查看当天安排，双击日期新增安排。点击单条安排查看详情。' : '单击日期查看当天安排，点击单条安排查看详情。') : ''">
       <el-segmented :model-value="calendar.mode" :options="visitModes" aria-label="巡查视图" :disabled="busy" @change="switchMode">
         <template #default="{ item }"><span class="visit-mode"><component :is="item.icon" :size="15" />{{ item.label }}</span></template>
       </el-segmented>
       <el-button :loading="state.loading || state.optionsLoading || calendar.loading" :disabled="busy" @click="refresh">刷新</el-button>
-      <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate">新增安排</el-button>
+      <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate()">新增安排</el-button>
     </PageHeading>
     <el-alert v-if="state.message" :title="state.message" :type="state.error ? 'error' : 'success'" :closable="false" show-icon />
     <DataListPanel
@@ -26,7 +26,8 @@
       @row-click="openInCalendar"
     >
       <template v-if="calendar.mode === 'calendar'" #alternate>
-        <BaseVisitCalendar :calendar="calendar" @locate="locate" @action="openDialog" @refresh="refresh" />
+        <BaseVisitCalendar :calendar="calendar" :can-create="state.options.can_assign && !busy && !state.optionsLoading"
+          @locate="locate" @create="openCreate" @action="openDialog" @refresh="refresh" />
       </template>
       <template #filters>
         <label v-if="calendar.mode === 'list'" class="base-visit-date-filter"><span>走访日期</span><input v-model="state.filters.visit_date" type="date" aria-label="走访日期" @change="loadList(1)"></label>
@@ -74,7 +75,6 @@
             <dt>走访人员</dt><dd>{{ state.detail.item.participant_names?.join('、') || displayAccountNames(state.detail.item.participant_ids) }}</dd>
             <dt>联系人</dt><dd>{{ state.detail.item.contact_person || state.detail.item.contact_account_name ? accountLabel({ name: state.detail.item.contact_person || state.detail.item.contact_account_name, dep_name: state.detail.item.contact_department }) : '—' }}</dd>
             <dt>联系电话</dt><dd>{{ state.detail.item.contact_phone || '—' }}</dd>
-            <dt>新闻链接</dt><dd><a v-if="safeExternalUrl(state.detail.item.news_url)" :href="safeExternalUrl(state.detail.item.news_url)" target="_blank" rel="noopener noreferrer">{{ state.detail.item.news_url }}</a><span v-else>—</span></dd>
             <dt>走访时间</dt><dd>{{ scheduleText(state.detail.item) }}</dd>
             <dt>填写时间</dt><dd>{{ state.detail.item.scheduled_at || '—' }}</dd>
             <dt>备注</dt><dd>{{ state.detail.item.remark || '—' }}</dd>
@@ -87,9 +87,8 @@
               <dt>参加人员</dt><dd>{{ state.detail.record.participants || '—' }}</dd>
               <dt>接待人员</dt><dd>{{ state.detail.record.contact_person || '—' }}</dd>
             </dl>
-            <section v-for="field in recordTextFields" :key="field.key" class="base-visit-record-text">
-              <strong>{{ field.label }}</strong><p>{{ state.detail.record[field.key] || '—' }}</p>
-            </section>
+            <PublicRecordShare v-if="state.detail.record.can_edit" :key="state.detail.record.id" :record="state.detail.record" :save="manageVisitShare" />
+            <VisitRecordBody :record="state.detail.record" />
             <div v-if="state.detail.record.attachments?.length" class="base-visit-files">
               <strong>附件</strong>
               <article v-for="file in state.detail.record.attachments" :key="file.file_id || file.id">
@@ -101,48 +100,53 @@
           <el-empty v-else description="尚未填写走访记录" :image-size="64" />
         </template>
 
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'assign'" class="base-visit-form" @submit.prevent="saveDialog()">
-          <label><FormFieldLabel :required="true">实习基地</FormFieldLabel>
-            <el-select v-model="state.form.base_id" filterable remote :remote-method="searchBases" :loading="state.baseLoading" placeholder="输入基地名称搜索" @change="selectBase">
-              <el-option v-for="base in baseOptions" :key="base.id" :label="base.name" :value="Number(base.id)" />
-            </el-select>
-          </label>
-          <label class="base-visit-wide"><span>基地资料</span>
-            <dl v-if="selectedBase" class="base-visit-facts base-visit-readonly">
-              <dt>基地名称</dt><dd>{{ selectedBase.name || '—' }}</dd>
-              <dt>基地地址</dt><dd>{{ selectedBase.address || '—' }}</dd>
-              <dt>基地类型</dt><dd>{{ selectedBase.base_category || selectedBase.category || '—' }}</dd>
-              <dt>基地负责人</dt><dd>{{ selectedBase.manager_name || '—' }}</dd>
-              <dt>负责人电话</dt><dd>{{ selectedBase.manager_phone || '—' }}</dd>
-            </dl>
-          </label>
-          <label><FormFieldLabel :required="true">走访人员</FormFieldLabel>
-            <el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
-              <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
-            </el-select>
-          </label>
-          <label><FormFieldLabel :required="false">主管院长</FormFieldLabel>
-            <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索主管院长">
-              <el-option v-for="person in supervisorOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
-            </el-select>
-          </label>
-          <label><FormFieldLabel :required="false">本次联系人</FormFieldLabel>
-            <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索系统联系人" @change="selectContact">
-              <el-option v-for="person in contactOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
-            </el-select>
-          </label>
-          <label><FormFieldLabel :required="false">联系人姓名</FormFieldLabel><el-input v-model="state.form.contact_person" maxlength="180" placeholder="请输入本次走访联系人" /></label>
-          <label><FormFieldLabel :required="false">联系电话</FormFieldLabel><el-input v-model="state.form.contact_phone" maxlength="40" placeholder="请输入本次走访联系电话" /></label>
-          <label><FormFieldLabel :required="false">立项年份</FormFieldLabel><el-input v-model="state.form.project_year" maxlength="4" inputmode="numeric" placeholder="例如 2026，可留空" /></label>
-          <label class="base-visit-wide"><FormFieldLabel :required="false">新闻链接</FormFieldLabel><el-input v-model="state.form.news_url" maxlength="500" placeholder="可选，仅支持 http 或 https" /></label>
-          <label class="base-visit-wide"><FormFieldLabel :required="false">备注</FormFieldLabel><el-input v-model="state.form.remark" type="textarea" :rows="3" maxlength="10000" /></label>
-        </form>
-
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'schedule'" class="base-visit-form" @submit.prevent="saveDialog()">
-          <label><FormFieldLabel :required="true">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" required></label>
-          <label><FormFieldLabel :required="true">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" required></label>
-          <label><FormFieldLabel :required="true">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" required></label>
-          <small class="base-visit-wide">走访人员在同一时间段已有其他基地安排时，系统会阻止保存。</small>
+        <form v-else-if="!state.detailLoading && ['assign', 'schedule'].includes(state.dialogMode)" class="base-visit-form" @submit.prevent="saveDialog()">
+          <div v-if="'visit_date' in state.form" class="base-visit-form base-visit-wide base-visit-time">
+            <label><FormFieldLabel :required="true">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" min="2000-01-01" max="2999-12-31" required></label>
+            <label><FormFieldLabel :required="true">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" required></label>
+            <label><FormFieldLabel :required="true">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" required></label>
+            <small class="base-visit-wide">结束时间须晚于开始时间，走访人员的时间不能与其他安排重叠。</small>
+          </div>
+          <template v-if="state.dialogMode === 'assign'">
+            <label><FormFieldLabel :required="true">依托学院</FormFieldLabel>
+              <el-select v-model="state.form.dep_id" filterable placeholder="请先选择学院" @change="changeDepartment">
+                <el-option v-for="dep in state.options.departments" :key="dep.dep_id" :label="dep.dep_name" :value="Number(dep.dep_id)" />
+              </el-select>
+            </label>
+            <label><FormFieldLabel :required="true">实习基地</FormFieldLabel>
+              <el-select v-model="state.form.base_id" filterable :disabled="!state.form.dep_id" :loading="state.baseLoading" :placeholder="state.form.dep_id ? '输入基地名称或类型搜索' : '请先选择学院'" @change="selectBase">
+                <el-option v-for="base in baseOptions" :key="base.id" :label="[base.name, base.base_category, base.disabled_reason].filter(Boolean).join(' · ')" :disabled="Boolean(base.disabled_reason)" :value="Number(base.id)" />
+              </el-select>
+            </label>
+            <label class="base-visit-wide"><span>基地资料</span>
+              <dl v-if="selectedBase" class="base-visit-facts base-visit-readonly">
+                <dt>基地名称</dt><dd>{{ selectedBase.name || '—' }}</dd>
+                <dt>基地地址</dt><dd>{{ selectedBase.address || '—' }}</dd>
+                <dt>基地类型</dt><dd>{{ selectedBase.base_category || selectedBase.category || '—' }}</dd>
+                <dt>基地负责人</dt><dd>{{ selectedBase.manager_name || '—' }}</dd>
+                <dt>负责人电话</dt><dd>{{ selectedBase.manager_phone || '—' }}</dd>
+              </dl>
+            </label>
+            <label><FormFieldLabel :required="true">走访人员</FormFieldLabel>
+              <el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
+                <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
+              </el-select>
+            </label>
+            <label><FormFieldLabel :required="false">主管院长</FormFieldLabel>
+              <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索主管院长">
+                <el-option v-for="person in supervisorOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
+              </el-select>
+            </label>
+            <label><FormFieldLabel :required="false">本次联系人</FormFieldLabel>
+              <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索系统联系人" @change="selectContact">
+                <el-option v-for="person in contactOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
+              </el-select>
+            </label>
+            <label><FormFieldLabel :required="false">联系人姓名</FormFieldLabel><el-input v-model="state.form.contact_person" maxlength="180" placeholder="请输入本次走访联系人" /></label>
+            <label><FormFieldLabel :required="false">联系电话</FormFieldLabel><el-input v-model="state.form.contact_phone" maxlength="40" placeholder="请输入本次走访联系电话" /></label>
+            <label><FormFieldLabel :required="false">立项年份</FormFieldLabel><el-input v-model="state.form.project_year" maxlength="4" inputmode="numeric" placeholder="例如 2026，可留空" /></label>
+            <label class="base-visit-wide"><FormFieldLabel :required="false">备注</FormFieldLabel><el-input v-model="state.form.remark" type="textarea" :rows="3" maxlength="10000" /></label>
+          </template>
         </form>
 
         <form v-else-if="!state.detailLoading && state.dialogMode === 'record'" class="base-visit-form" @submit.prevent="saveDialog()">
@@ -150,7 +154,7 @@
           <label><FormFieldLabel :required="true">参加人员账号</FormFieldLabel><el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索"><el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" /></el-select></label>
           <label><FormFieldLabel :required="false">参加人员补充</FormFieldLabel><el-input v-model="state.form.participants" maxlength="500" /></label>
           <label><FormFieldLabel :required="false">接待人员</FormFieldLabel><el-input v-model="state.form.contact_person" maxlength="180" /></label>
-          <label v-for="field in recordTextFields" :key="field.key" class="base-visit-wide"><FormFieldLabel :required="field.key === 'content'">{{ field.label }}</FormFieldLabel><el-input v-model="state.form[field.key]" type="textarea" :rows="field.key === 'content' ? 6 : 3" :maxlength="field.maxlength" /></label>
+          <VisitRecordBody class="base-visit-wide" :record="state.form" editable />
           <section class="base-visit-wide base-visit-files">
             <header><FormFieldLabel :required="false">附件（{{ state.form.attachments.length }}/20）</FormFieldLabel><el-button :icon="Upload" :loading="state.uploading" :disabled="state.form.attachments.length >= 20" @click="attachmentInput?.click()">上传附件</el-button></header>
             <input ref="attachmentInput" type="file" hidden multiple accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.txt" @change="uploadAttachments">
@@ -183,6 +187,8 @@
 </template>
 
 <script setup>
+import VisitRecordBody from '../../../shared/components/VisitRecordBody.vue';
+import PublicRecordShare from '../../../shared/components/PublicRecordShare.vue';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BaseVisitCalendar from '../../../shared/components/BaseVisitCalendar.vue';
 import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from '../../../shared/baseVisitCalendar';
@@ -194,7 +200,7 @@ import OperationDialog from './OperationDialog.vue';
 import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
 import { backendUrl } from '../api/client';
 import { uploadFile } from '../api/system';
-import { assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, saveBaseVisitRecord, scheduleBaseVisit } from '../api/baseVisits';
+import { manageVisitShare, assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, saveBaseVisitRecord, scheduleBaseVisit } from '../api/baseVisits';
 
 const { enabled: directListDelete } = useBusinessRecords('baseVisit.plan');
 const props = defineProps({ sessionKey: { type: String, required: true } });
@@ -212,15 +218,13 @@ const attachmentInput = ref(null);
 const busy = computed(() => state.saving || state.uploading);
 const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', record: state.detail?.record ? '修改走访记录' : '填写走访记录', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
 const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', record: '保存记录', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
-const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchBaseVisits, loadList);
-const recordTextFields = [{ key: 'content', label: '走访内容', maxlength: 20000 }, { key: 'problems', label: '发现问题', maxlength: 10000 }, { key: 'follow_up', label: '后续措施', maxlength: 10000 }];
+const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchBaseVisits, loadList, () => props.sessionKey);
 const columns = [
   { prop: 'base_name', label: '基地名称', minWidth: 180, required: true },
   { prop: 'teacher_name', label: '负责教师', minWidth: 110 },
   { prop: 'teacher_department', label: '所在部门', minWidth: 130 },
   { key: 'visit_time', label: '走访时间', minWidth: 230, formatter: scheduleText },
   { prop: 'contact_phone', label: '联系电话', minWidth: 140 },
-  { prop: 'news_url', label: '新闻链接', minWidth: 220, defaultVisible: false },
   { prop: 'status', label: '状态', minWidth: 100, tag: true, tagType: row => statusType(row.status), formatter: row => statusText(row.status) },
   { prop: 'conflict_count', label: '时段提醒', minWidth: 200 },
   { prop: 'base_address', label: '基地地址', minWidth: 220, defaultVisible: false },
@@ -292,15 +296,6 @@ function conflictText(item) {
   return `${scheduleText(item)} 存在 ${item.conflict_count} 项时间冲突，请调整走访人员或时间。`;
 }
 
-function safeExternalUrl(value) {
-  try {
-    const url = new URL(String(value || ''));
-    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
-  } catch {
-    return '';
-  }
-}
-
 function canAct(action, item, permissions = item) {
   if (!item || permissions?.[`can_${action}`] !== true) return false;
   if (action === 'delete') return true;
@@ -333,11 +328,12 @@ async function loadOptions(kind = '', keyword = '') {
   state[loadingKey] = true;
   try {
     const params = kind ? { kind, [kind + '_keyword']: keyword } : { kind: 'form' };
+    if (kind === 'base' || !kind) params.dep_id = state.form.dep_id;
     const data = await fetchBaseVisitOptions(params, { signal: ticket.controller.signal });
     if (!isCurrent(key, ticket)) return;
     state.options.can_assign = data.can_assign === true;
     state.options.is_teacher = data.is_teacher === true;
-    if (applies('base')) state.options.bases = data.bases || [];
+    if (applies('base')) state.options.bases = state.form.dep_id ? data.bases || [] : [];
     if (kind === 'teacher') state.options.teachers = data.teachers || [];
     if (applies('participant')) {
       state.options.participants = mergeOptions(data.participants || [], state.options.participants.filter(item => (state.form.participant_ids || []).map(Number).includes(personId(item))));
@@ -348,7 +344,7 @@ async function loadOptions(kind = '', keyword = '') {
     if (applies('contact')) {
       state.options.contacts = mergeOptions(data.contacts || [], state.options.contacts.filter(item => Number(state.form.contact_account_id) === personId(item)));
     }
-    if (kind === 'meta') state.options.departments = data.departments || [];
+    if (kind === 'meta') { state.options.departments = data.departments || []; state.options.operator = data.operator; }
   } catch (error) {
     if (!isCurrent(key, ticket)) return;
     if (state.dialogMode) state.dialogError = error.message;
@@ -366,7 +362,13 @@ function queueSearch(kind, keyword) {
   searchTimers[kind] = window.setTimeout(() => loadOptions(kind, keyword), 250);
 }
 
-const searchBases = keyword => queueSearch('base', keyword);
+function changeDepartment() {
+  optionVersions.base = (optionVersions.base || 0) + 1;
+  state.form.base_id = null;
+  state.options.bases = [];
+  selectedBase.value = null;
+  loadOptions('base');
+}
 const searchParticipants = keyword => queueSearch('participant', keyword);
 const searchSupervisors = keyword => queueSearch('supervisor', keyword);
 const searchContacts = keyword => queueSearch('contact', keyword);
@@ -421,9 +423,8 @@ function selectBase(id) {
 
 function selectContact(id) {
   const person = contactOptions.value.find(item => personId(item) === Number(id));
-  if (!person) return;
-  if (!state.form.contact_person) state.form.contact_person = person.name || person.account_name || person.real_name || '';
-  if (!state.form.contact_phone) state.form.contact_phone = person.mobile || person.phone || '';
+  state.form.contact_person = person?.name || person?.account_name || '';
+  state.form.contact_phone = person?.mobile || person?.phone || '';
 }
 
 function cancelSearches() {
@@ -449,10 +450,14 @@ function closeDialog() {
   selectedBase.value = null;
 }
 
-function openCreate() {
+function openCreate(date = '') {
   if (busy.value || !state.options.can_assign) return;
   closeDialog();
-  state.form = { base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: null, contact_person: '', contact_phone: '', project_year: '', news_url: '', remark: '' };
+  const operator = state.options.operator;
+  state.options.bases = [];
+  state.options.contacts = operator ? [operator] : [];
+  state.form = { dep_id: null, base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: operator ? personId(operator) : null, contact_person: operator?.name || '', contact_phone: operator?.mobile || '', project_year: '', remark: '' };
+  if (date) Object.assign(state.form, { visit_date: date, start_time: '', end_time: '' });
   state.dialogMode = 'assign';
   loadOptions();
 }
@@ -491,7 +496,7 @@ function formFor(mode, detail) {
     state.options.supervisors = mergeOptions(state.options.supervisors, item.supervisor_id ? [{ account_id: item.supervisor_id, name: item.supervisor_name, dep_name: item.supervisor_department }] : []);
     state.options.contacts = mergeOptions(state.options.contacts, item.contact_account_id ? [{ account_id: item.contact_account_id, name: item.contact_account_name, dep_name: item.contact_department }] : []);
     const participantIds = Array.isArray(item.participant_ids) ? item.participant_ids.map(Number) : (item.participant_ids ? String(item.participant_ids).split(',').map(Number).filter(Boolean) : []);
-    return { base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: Number(item.supervisor_id || 0) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', news_url: item.news_url || '', remark: item.remark || '' };
+    return { dep_id: Number(item.dep_id) || null, base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: Number(item.supervisor_id || 0) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', remark: item.remark || '' };
   }
   if (mode === 'schedule') return { visit_date: item.visit_date || '', start_time: item.start_time?.slice(0, 5) || '', end_time: item.end_time?.slice(0, 5) || '' };
   if (mode === 'record') {
@@ -499,7 +504,7 @@ function formFor(mode, detail) {
     const ids = record.participant_ids || item.participant_ids || [];
     state.options.participants = mergeOptions(state.options.participants, record.participant_rows || item.participant_rows);
     state.options.participants = mergeOptions(state.options.participants, ids.filter(id => !state.options.participants.some(person => personId(person) === Number(id))).map(account_id => ({ account_id, name: '历史参加人员' })));
-    return { record_revision: record.revision, participant_ids: record.participant_ids || item.participant_ids || [], actual_at: (record.actual_at || localDateTime()).replace(' ', 'T'), participants: record.participants_auto_generated ? '' : record.participants || '', contact_person: record.contact_person || '', content: record.content || '', problems: record.problems || '', follow_up: record.follow_up || '', attachments: [...(record.attachments || [])] };
+    return { rich: record.rich || {}, news_url: (record.id ? record.news_url : item.news_url) || '', record_revision: record.revision, participant_ids: record.participant_ids || item.participant_ids || [], actual_at: (record.actual_at || localDateTime()).replace(' ', 'T'), participants: record.participants_auto_generated ? '' : record.participants || '', contact_person: record.contact_person || '', content: record.content || '', problems: record.problems || '', follow_up: record.follow_up || '', attachments: [...(record.attachments || [])] };
   }
   return mode === 'cancel' ? { reason: '' } : {};
 }
@@ -511,9 +516,9 @@ function localDateTime() {
 }
 
 function formError(mode, form) {
-  if (mode === 'assign' && (!form.base_id || !(form.participant_ids || []).length)) return '请选择实习基地和至少一名走访人员。';
+  if (mode === 'assign' && (!form.dep_id || !form.base_id || !(form.participant_ids || []).length)) return '请选择学院、实习基地和至少一名走访人员。';
   if (mode === 'assign' && form.project_year !== '' && !/^[1-9][0-9]{3}$/.test(String(form.project_year))) return '立项年份应为四位年份。';
-  if (mode === 'schedule') {
+  if ('visit_date' in form) {
     if (!form.visit_date || !form.start_time || !form.end_time) return '请填写走访日期、开始时间和结束时间。';
     if (form.end_time <= form.start_time) return '结束时间应晚于开始时间。';
   }
@@ -652,6 +657,7 @@ onBeforeUnmount(invalidateSession);
 .base-visit-facts dd { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .base-visit-readonly { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface-muted, var(--surface)); }
 .base-visit-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (min-width: 681px) { .base-visit-form.base-visit-time { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .base-visit-form > label { display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 13px; }
 .base-visit-wide { grid-column: 1 / -1; }
 .base-visit-form input[type='date'], .base-visit-form input[type='time'], .base-visit-form input[type='datetime-local'] { width: 100%; min-width: 0; height: var(--control-height, 34px); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--text); font: inherit; background: var(--surface); box-sizing: border-box; }

@@ -60,7 +60,7 @@
     </div>
 
     <section v-if="activeTab === 'file'" class="support-table">
-      <el-table width-storage-key="template-library:templates" :data="templates" delete-resource="template.item" @records-deleted="loadTemplates(1)" height="100%" stripe v-loading="loading">
+      <el-table v-bind="templateOrder" width-storage-key="template-library:templates" :data="templates" delete-resource="template.item" @records-deleted="loadTemplates(1)" height="100%" stripe v-loading="loading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <template #empty>
           <div class="template-empty-state">
@@ -74,7 +74,7 @@
             </div>
           </div>
         </template>
-        <el-table-column label="模板" min-width="260">
+        <el-table-column column-key="name" label="模板" min-width="260">
           <template #default="{ row }">
             <div class="template-cell">
               <FileText :size="18" />
@@ -86,7 +86,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="category_name" label="分类" width="150" />
-        <el-table-column label="业务用途" min-width="190">
+        <el-table-column column-key="business_code" label="业务用途" min-width="190">
           <template #default="{ row }">
             <div class="template-purpose-cell">
               <strong>{{ businessText(row.business_code) }}</strong>
@@ -94,16 +94,16 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="适用类型" min-width="150">
+        <el-table-column column-key="practice_types" label="适用类型" min-width="150">
           <template #default="{ row }">{{ practiceTypesText(row.practice_types) }}</template>
         </el-table-column>
         <el-table-column prop="version" label="版本" width="90" />
-        <el-table-column label="文件" min-width="180">
+        <el-table-column column-key="file_name" label="文件" min-width="180">
           <template #default="{ row }">
             {{ row.file?.download_name || row.file?.name || '-' }}
           </template>
         </el-table-column>
-        <el-table-column label="大小" width="100">
+        <el-table-column column-key="size" label="大小" width="100">
           <template #default="{ row }">
             {{ formatFileSize(row.file?.size) }}
           </template>
@@ -154,7 +154,7 @@
         </FilterToolbar>
       </div>
 
-      <el-table width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
+      <el-table v-bind="messageOrder" width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, messagePagination)" />
         <template #empty>
           <div class="template-empty-state">
@@ -172,15 +172,15 @@
         </template>
         <el-table-column prop="name" label="模板名称" min-width="170" />
         <el-table-column prop="code" label="模板编码" min-width="210" show-overflow-tooltip />
-        <el-table-column label="类型" width="100">
+        <el-table-column column-key="type" label="类型" width="100">
           <template #default="{ row }">{{ messageTypeText(row.type) }}</template>
         </el-table-column>
-        <el-table-column label="级别" width="90">
+        <el-table-column column-key="level" label="级别" width="90">
           <template #default="{ row }">{{ messageLevelText(row.level) }}</template>
         </el-table-column>
         <el-table-column prop="title_tpl" label="标题模板" min-width="220" show-overflow-tooltip />
         <el-table-column prop="content_tpl" label="内容模板" min-width="320" show-overflow-tooltip />
-        <el-table-column label="状态" width="90">
+        <el-table-column column-key="status" label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="row.status === 'enabled' ? 'success' : 'info'" size="small">
               {{ row.status === 'enabled' ? '启用' : '停用' }}
@@ -416,6 +416,7 @@
 </template>
 
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
@@ -440,6 +441,9 @@ import {
 import WordTemplateEditor from './WordTemplateEditor.vue';
 import TextTabs from './TextTabs.vue';
 import OperationDialog from './OperationDialog.vue';
+
+const templateOrder = useListOrder(page => loadTemplates(page));
+const messageOrder = useListOrder(page => loadMessageTemplates(page));
 
 const { enabled: directListDelete } = useBusinessRecords('template.item');
 const props = defineProps({
@@ -625,6 +629,7 @@ async function loadTemplates(page = 1) {
   message.value = '';
   try {
     const data = await fetchTemplateList({
+      ...templateOrder.listSort,
       page,
       page_size: pagination.page_size,
       category_id: filters.category_id || '',
@@ -654,6 +659,7 @@ async function loadMessageTemplates(page = 1) {
       await ensureDefaultMessageTemplates();
     }
     let data = await fetchMessageTemplates({
+      ...messageOrder.listSort,
       page,
       page_size: messagePagination.page_size,
       type: messageFilters.type,
@@ -669,6 +675,7 @@ async function loadMessageTemplates(page = 1) {
     if (shouldAutoSync) {
       await syncMessageTemplates();
       data = await fetchMessageTemplates({
+      ...messageOrder.listSort,
         page,
         page_size: messagePagination.page_size,
         type: messageFilters.type,

@@ -145,9 +145,14 @@ export const tourConfig = {
   ],
   companyManage: [
     {
+      target: '[data-tour-panel="baseCatalog"]',
+      title: '维护基地列表',
+      description: '可逐个新增或导入，允许留空。保存基地不会发起申报。',
+    },
+    {
       target: '[data-tour-panel="baseApplications"]',
       title: '查看基地申报',
-      description: '从「基地申报」查看基地资料、申报记录与提交状态。',
+      description: '从列表选择可用基地，带入已有资料。可保存草稿，补齐资料后提交。',
     },
     {
       target: '[data-tour-panel="baseUsage"]',

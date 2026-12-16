@@ -1,7 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
 import SearchableChoice from './SearchableChoice.vue';
 
+const { ElTable: desktopTable, ElTableColumn: desktopColumn } = getCurrentInstance().appContext.components;
+const order = ref({});
 const props = defineProps({ projects: { type: Array, default: () => [] }, project: Object, request: { type: Function, required: true } });
 const emit = defineEmits(['queued']);
 const projects = computed(() => props.projects.filter(item => item.can_view_insurance_roster));
@@ -13,7 +15,7 @@ const projectName = computed(() => props.project?.title || projects.value.find(r
 let active = true;
 onBeforeUnmount(() => { active = false; });
 watch(projectId, () => { page.value = 1; });
-watch([projectId, page, retry], async ([id, number], _, cleanup) => {
+watch([projectId, page, retry, order], async ([id, number], _, cleanup) => {
   let current = true;
   cleanup(() => { current = false; });
   items.value = [];
@@ -22,7 +24,7 @@ watch([projectId, page, retry], async ([id, number], _, cleanup) => {
   loading.value = Boolean(id);
   if (!id) return;
   try {
-    const query = new URLSearchParams({ project_id: id, page: number, page_size: pageSize });
+    const query = new URLSearchParams({ ...order.value, project_id: id, page: number, page_size: pageSize });
     const data = await props.request('/social-practice/insurance-roster?' + query);
     if (!current) return;
     items.value = data.items;
@@ -59,8 +61,14 @@ async function exportRoster() {
         <button type="button" :disabled="loading || exporting || !total" @click="exportRoster">{{ exporting ? '正在创建任务' : '导出可打印名单' }}</button>
       </div>
       <p v-if="error" role="alert">{{ error }} <button type="button" :disabled="loading || exporting" @click="retry++">刷新名单</button></p>
-      <div v-if="items.length" class="insurance-table">
-        <table>
+      <div v-if="items.length || order.list_filters" class="insurance-table">
+        <component :is="desktopTable" v-if="desktopTable" :data="items" width-storage-key="social-insurance-roster"
+          :list-sort="order" @list-sort="value => { order = { ...order, ...value }; page = 1; }">
+          <component :is="desktopColumn" prop="student_num" label="学号" min-width="120" />
+          <component :is="desktopColumn" prop="insured_name" label="投保姓名" min-width="120" />
+          <component :is="desktopColumn" prop="identity_masked" column-key="identity_last_four" label="身份证（脱敏）" min-width="195" />
+        </component>
+        <table v-else>
           <thead><tr><th scope="col">学号</th><th scope="col">投保姓名</th><th scope="col">身份证（脱敏）</th></tr></thead>
           <tbody><tr v-for="row in items" :key="row.student_id"><td>{{ row.student_num }}</td><td>{{ row.insured_name }}</td><td>{{ row.identity_masked }}</td></tr></tbody>
         </table>

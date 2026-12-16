@@ -4,7 +4,7 @@ export const BUSINESS_RECORD_SESSION = Symbol('business-record-session');
 export const BUSINESS_CARD_LIST = Symbol('business-card-list');
 
 const internship = {
-  baseFlows: 'base', bases: 'base', baseApplications: 'baseApplication', baseUsage: 'baseUsage', mentors: 'mentor',
+  baseCatalog: 'base', baseFlows: 'base', bases: 'base', baseApplications: 'baseApplication', baseUsage: 'baseUsage', mentors: 'mentor',
   plans: 'plan', arrangements: 'arrangement', arrangementChanges: 'arrangementChange', applications: 'application',
   pairs: 'pair', signIns: 'signIn', journals: 'journal', reports: 'report', delays: 'delay', scores: 'score',
   courseScores: 'courseScore', insurances: 'insurance', safetyLetters: 'safetyLetter', syllabuses: 'syllabus',

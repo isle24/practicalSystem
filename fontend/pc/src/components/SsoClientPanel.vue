@@ -3,10 +3,10 @@
     <PageHeading><el-button type="primary" @click="edit()">注册应用</el-button></PageHeading>
     <header><el-input v-model="keyword" clearable placeholder="搜索应用名称" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button></header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <el-table :data="items" v-loading="loading" height="100%">
+    <el-table width-storage-key="sso-client:list" v-bind="clientOrder" :data="items" v-loading="loading" height="100%">
       <el-table-column prop="client_name" label="应用名称" min-width="180" />
       <el-table-column prop="client_id" label="Client ID" min-width="220" />
-      <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.status === 'enabled' ? '已启用' : '已停用' }}</template></el-table-column>
+      <el-table-column column-key="status" label="状态" width="100"><template #default="{ row }">{{ row.status === 'enabled' ? '已启用' : '已停用' }}</template></el-table-column>
       <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link @click="edit(row)">编辑</el-button><el-button link @click="setStatus(row)">{{ row.status === 'enabled' ? '停用' : '启用' }}</el-button><el-button link @click="rotate(row)">轮换密钥</el-button></template></el-table-column>
     </el-table>
     <footer><span>共 {{ pagination.total }} 个应用</span><el-pagination layout="prev, pager, next" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
@@ -27,6 +27,8 @@
   </section>
 </template>
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
+const clientOrder = useListOrder(page => load(page));
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { ref, onBeforeUnmount, onMounted } from 'vue';
 import { ElDialog, ElMessage, ElMessageBox } from 'element-plus';
@@ -36,7 +38,7 @@ const roles = [{ value: 'super_admin', label: '超级管理员' }, { value: 'sch
 const items = ref([]), pagination = ref({ page: 1, page_size: 20, total: 0 }), keyword = ref(''), loading = ref(false), saving = ref(false), error = ref('');
 const dialog = ref(false), secretDialog = ref(false), secret = ref(''), redirectText = ref(''), form = ref({});
 let alive = true, listRevision = 0, editRevision = 0;
-async function load(page = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/sso-client/list?${new URLSearchParams({ keyword: keyword.value, page, page_size: 20 })}`); if (!alive || ticket !== listRevision) return; items.value = data.items; pagination.value = data.pagination; } catch (reason) { if (alive && ticket === listRevision) error.value = reason.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
+async function load(page = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/sso-client/list?${new URLSearchParams({ ...clientOrder.listSort, keyword: keyword.value, page, page_size: 20 })}`); if (!alive || ticket !== listRevision) return; items.value = data.items; pagination.value = data.pagination; } catch (reason) { if (alive && ticket === listRevision) error.value = reason.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
 async function edit(row) {
   if (!alive || saving.value) return;
   const ticket = ++editRevision;

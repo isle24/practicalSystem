@@ -1,56 +1,32 @@
 <template>
   <section class="data-list-panel">
-    <div class="data-list-toolbar" :class="{ 'is-expanded': compactFilters && filtersExpanded }">
-      <div class="data-list-query">
-        <div
-          ref="filtersRef"
-          v-show="filtersVisible"
-          class="data-list-filters"
-          :class="{ 'is-collapsed': filterCollapsible && !filtersExpanded }"
-        >
-          <label
-            v-for="filter in displayFilters"
-            :key="filter.key"
-            class="data-list-filter-field"
-          >
-            <el-select-v2
-              v-if="filter.type === 'select'"
-              class="filter-select"
-              :model-value="filterValue(filter.key)"
-              :options="filter.options || []"
-              clearable
-              filterable
-              :aria-label="filter.label"
-              :placeholder="filterPlaceholder(filter)"
-              @update:model-value="value => updateFilter(filter.key, value)"
-            />
-            <input
-              v-else
-              :value="filterValue(filter.key)"
-              :aria-label="filter.label"
-              :placeholder="filterPlaceholder(filter)"
-              @input="event => updateFilter(filter.key, event.target.value)"
-              @keyup.enter="emit('search')"
-            >
-          </label>
-          <slot name="filters" />
-        </div>
+    <div class="data-list-toolbar lf-toolbar">
+      <ListFilterBar v-if="!$slots.alternate" ref="filterBar" :key="list" :fields="fields" :extra-search="extraSearch"
+        :fixed-count="locked.length + ($slots.filters ? 1 : 0)" :raw="filterValues.list_filters" :values="filterValues"
+        :rows="rows" :loading="loading" @apply="applyFilters" @native="setNative" @reset="resetQuery">
+        <label v-for="filter in locked" :key="filter.key" class="lf-fixed">
+          <el-select-v2 v-if="filter.type === 'select'" :model-value="filterValue(filter.key)"
+            :options="filter.options || []" :disabled="filter.key === 'profession_id' && !Number(filterValue('dep_id'))"
+            :no-data-text="filter.key === 'profession_id' ? '当前学院暂无可选专业' : '暂无数据'"
+            clearable filterable :aria-label="filter.label" :placeholder="filterPlaceholder(filter)"
+            @update:model-value="value => updateFilter(filter.key, value)" />
+          <el-input v-else :model-value="filterValue(filter.key)" :aria-label="filter.label" :placeholder="filterPlaceholder(filter)"
+            @update:model-value="value => updateFilter(filter.key, value)" @keyup.enter="emit('search')" />
+        </label>
+        <slot name="filters" />
+      </ListFilterBar>
+      <div v-else class="data-list-filters">
+        <label v-for="filter in filters" :key="filter.key" class="data-list-filter-field">
+          <el-select-v2 v-if="filter.type === 'select'" :model-value="filterValue(filter.key)" :options="filter.options || []"
+            :disabled="filter.key === 'profession_id' && !Number(filterValue('dep_id'))" clearable filterable
+            :aria-label="filter.label" :placeholder="filterPlaceholder(filter)" @update:model-value="value => updateFilter(filter.key, value)" />
+          <input v-else :value="filterValue(filter.key)" :aria-label="filter.label" :placeholder="filterPlaceholder(filter)"
+            @input="event => updateFilter(filter.key, event.target.value)" @keyup.enter="emit('search')">
+        </label>
+        <slot name="filters" />
         <div class="data-list-query-actions">
-          <el-button v-if="filters.length || $slots.filters" :aria-expanded="filtersVisible" @click="toggleFilters">{{ filtersVisible ? '隐藏筛选' : '展开筛选' }}<span v-if="enabledFilterCount && (!compactFilters || !filtersVisible || !filterCollapsible)">（{{ enabledFilterCount }}）</span></el-button>
-          <el-button type="primary" :icon="Search" :loading="loading" @click="emit('search')">
-            查询
-          </el-button>
-          <el-button @click="emit('reset')">重置</el-button>
-          <el-button
-            v-if="filtersVisible && filterCollapsible"
-            text
-            :icon="filtersExpanded ? ChevronUp : ChevronDown"
-            :aria-expanded="filtersExpanded"
-            @click="filtersExpanded = !filtersExpanded"
-          >
-            {{ filtersExpanded ? '收起条件' : '更多条件' }}
-            <span v-if="compactFilters && enabledFilterCount">（{{ enabledFilterCount }}）</span>
-          </el-button>
+          <el-button type="primary" :icon="Search" :loading="loading" @click="emit('search')">查询</el-button>
+          <el-button @click="resetQuery">重置</el-button>
         </div>
       </div>
       <div v-if="!$slots.alternate" class="data-list-actions">
@@ -94,14 +70,14 @@
     </div>
 
     <slot name="alternate" />
-    <el-table v-show="!$slots.alternate" ref="recordsTable" :width-storage-key="storageKey" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged" @row-click="(row, column, event) => emit('row-click', row, column, event)">
+    <el-table v-show="!$slots.alternate" ref="recordsTable" :filter-columns="fields" @open-filter="(anchor, key) => filterBar?.open(anchor, key)" :width-storage-key="storageKey" :list-sort="filterValues" @list-sort="sortList" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged" @row-click="(row, column, event) => emit('row-click', row, column, event)">
       <el-table-column v-if="selectable || canDelete" :selectable="row => selectable || Boolean(businessRecordId(deleteResource, row))" type="selection" width="44" align="center" fixed="left" :reserve-selection="selectable && reserveSelection" />
       <el-table-column type="index" label="序号" width="66" fixed="left" align="center" :index="index => tableSequence(index, pagination)" />
       <el-table-column
         v-for="column in visibleColumns"
         :key="column.key || column.prop"
         :column-key="column.key || column.prop"
-        :prop="column.prop"
+        :prop="column.prop || column.key"
         :label="column.label"
         :width="column.width"
         :min-width="column.minWidth"
@@ -148,10 +124,12 @@
 <script setup>
 import BusinessDeleteButton from '../../../shared/components/BusinessDeleteButton.vue';
 import { businessRecordId, useBusinessRecords } from '../../../shared/businessRecords';
-import { activeFilterCount, desktopTopInset } from '../composables/viewportArea';
+import { desktopTopInset } from '../composables/viewportArea';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElSelectV2 } from 'element-plus';
-import { ChevronDown, ChevronUp, Columns3, Search } from '@lucide/vue';
+import { configuredFields, filterColumns, filterKey, fixed, useTableFilters } from '../utils/tableFilters';
+import { Columns3, Search } from '@lucide/vue';
+import ListFilterBar from './ListFilterBar.vue';
 import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import { tableSequence } from '../utils/table';
 
@@ -208,6 +186,17 @@ const props = defineProps({
 const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'row-click', 'search', 'selection-change']);
 const { enabled: canDelete, session: deleteSession } = useBusinessRecords(computed(() => props.deleteResource));
 const recordsTable = ref(null);
+const filterBar = ref(null);
+const store = useTableFilters();
+const list = computed(() => filterKey(props.storageKey));
+const locked = computed(() => props.filters.filter(f => fixed.has(f.key)));
+const extraSearch = computed(() => props.columns.map(c => c.key || c.prop).filter(key => fixed.has(key) && !key.endsWith('_id'))
+  .map(field => ({ field, label: props.columns.find(c => (c.key || c.prop) === field).label, searchable: true })));
+const allFields = computed(() => filterColumns(props.columns, props.filters));
+const fields = computed(() => configuredFields(allFields.value, list.value, store.settings.value).filter(f => f.placement !== 'off'));
+watch([list, allFields, store.admin], ([key, items, admin]) => {
+  if (admin) store.register(key, items);
+}, { immediate: true });
 const selectedRecords = ref([]);
 const selectedPageRecords = computed(() => {
   const selectedIds = new Set(selectedRecords.value.map(row => businessRecordId(props.deleteResource, row)));
@@ -229,31 +218,11 @@ function afterDelete() {
 }
 watch(() => [props.deleteResource, deleteSession?.key.value], () => { recordsTable.value?.clearSelection(); selectedRecords.value = []; });
 const localFilterValues = reactive({});
-const filtersRef = ref(null);
 const columnMenuRef = ref(null);
 const columnMenuPanelRef = ref(null);
-const filtersVisible = ref(true);
-const enabledFilterCount = computed(() => {
-  const keys = new Set([...props.filters.map(filter => filter.key), ...props.extraFilterKeys]);
-  return activeFilterCount(Object.fromEntries(Object.entries(props.filterValues).filter(([key]) => keys.has(key))));
-});
-async function toggleFilters() { filtersVisible.value = !filtersVisible.value; if (filtersVisible.value) { await nextTick(); updateFilterOverflow(); } }
-const filtersExpanded = ref(false);
-const filterCollapsible = ref(false);
-const compactFilters = ref(false);
-const displayFilters = computed(() => {
-  if (!compactFilters.value) return props.filters;
-  const keyword = props.filters.find(filter => filter.key === 'keyword');
-  return keyword ? [keyword, ...props.filters.filter(filter => filter !== keyword)] : props.filters;
-});
-watch(compactFilters, updateFilterOverflow, { flush: 'post' });
-watch(filtersExpanded, expanded => {
-  if (!expanded && compactFilters.value) updateFilterOverflow();
-}, { flush: 'post' });
 const columnMenuOpen = ref(false);
 const columnMenuPosition = reactive({ top: 0, left: 0 });
 const visibleColumnKeys = ref([]);
-let filterResizeObserver = null;
 let lastActionAt = 0;
 const selectableColumns = computed(() => props.columns.filter(column => column.label));
 const visibleColumns = computed(() => props.columns.filter(column => isColumnVisible(column)));
@@ -278,15 +247,6 @@ watch(
 );
 
 watch(
-  () => props.filters,
-  async () => {
-    filtersExpanded.value = false;
-    await nextTick();
-    updateFilterOverflow();
-  },
-);
-
-watch(
   [() => props.columns, () => props.storageKey],
   () => {
     loadVisibleColumns();
@@ -295,48 +255,18 @@ watch(
 );
 
 onMounted(() => {
-  updateFilterOverflow();
   document.addEventListener('pointerdown', closeColumnMenuOutside);
   document.addEventListener('focusin', closeColumnMenuOutside);
   window.addEventListener('resize', positionColumnMenu);
   window.addEventListener('scroll', positionColumnMenu, true);
-  if (typeof ResizeObserver !== 'undefined' && filtersRef.value) {
-    filterResizeObserver = new ResizeObserver(updateFilterOverflow);
-    filterResizeObserver.observe(filtersRef.value);
-  }
 });
 
 onBeforeUnmount(() => {
-  filterResizeObserver?.disconnect();
   document.removeEventListener('pointerdown', closeColumnMenuOutside);
   document.removeEventListener('focusin', closeColumnMenuOutside);
   window.removeEventListener('resize', positionColumnMenu);
   window.removeEventListener('scroll', positionColumnMenu, true);
 });
-
-function updateFilterOverflow() {
-  const element = filtersRef.value;
-  compactFilters.value = Boolean(element?.closest('.desktop-shell-campus-os'));
-  if (!filtersVisible.value || (compactFilters.value && filtersExpanded.value)) return;
-  if (!element || element.children.length < 2) {
-    filterCollapsible.value = false;
-    return;
-  }
-  const wasExpanded = filtersExpanded.value;
-  element.classList.add('is-measuring');
-  const first = element.firstElementChild;
-  const fields = [...element.children];
-  const overflow = fields.filter(field => field.offsetTop > first.offsetTop + 1);
-  filterCollapsible.value = (compactFilters.value && element.children.length > 4)
-    || overflow.length > 0;
-  if (compactFilters.value) {
-    fields.forEach((field, index) => field.classList.toggle('is-overflow-filter', index >= 4 || overflow.includes(field)));
-  }
-  element.classList.remove('is-measuring');
-  if (!filterCollapsible.value && wasExpanded) {
-    filtersExpanded.value = false;
-  }
-}
 
 /** 点击列表外部时关闭字段菜单 */
 function closeColumnMenuOutside(event) {
@@ -396,6 +326,7 @@ function setColumnVisible(column, visible) {
 
 /** 恢复字段默认显示配置 */
 function resetVisibleColumns() {
+  recordsTable.value?.resetColumnOrder();
   visibleColumnKeys.value = defaultVisibleColumnKeys();
   persistVisibleColumns();
 }
@@ -437,6 +368,28 @@ function filterValue(key) {
     : props.filterValues[key];
 }
 
+function setNative(key, value) {
+  const options = props.filters.find(f => f.key === key)?.options;
+  const item = options?.find(option => String(option.value) === value);
+  updateFilter(key, item ? item.value : value);
+}
+
+function applyFilters(value) {
+  if (props.filterValues.keyword) updateFilter('keyword', '');
+  updateFilter('list_filters', value);
+  emit('search');
+}
+
+function resetQuery() {
+  if (props.filterValues.list_filters) updateFilter('list_filters', '');
+  emit('reset');
+}
+
+function sortList(next) {
+  for (const [key, value] of Object.entries(next)) updateFilter(key, value);
+  emit('page-change', 1);
+}
+
 function updateFilter(key, value) {
   localFilterValues[key] = value ?? '';
   emit('filter-change', { key, value });
@@ -444,6 +397,7 @@ function updateFilter(key, value) {
 
 /** 返回筛选控件占位提示 */
 function filterPlaceholder(filter) {
+  if (filter.key === 'profession_id' && !Number(filterValue('dep_id'))) return '请选择专业';
   if (filter.type === 'select') {
     return filter.placeholder || `请选择${filter.label}`;
   }
@@ -477,3 +431,15 @@ function handleAction(action, row) {
 }
 
 </script>
+
+<style scoped>
+.data-list-panel .lf-toolbar { grid-template-columns: minmax(0,1fr); align-items: center; gap: 8px; }
+.data-list-panel .lf-toolbar > .data-list-actions { grid-column: 1; grid-row: 1; justify-content: flex-end; }
+.lf-toolbar .lf-fixed { width: 147px; max-width: 100%; }
+.lf-toolbar .lf-fixed :deep(.el-select-v2__wrapper) { min-height: var(--toolbar-control-height, 34px); }
+.lf-toolbar :deep(.lf-main > label:not(.lf-fixed)) { max-width: 200px; }
+@container (min-width: 850px) {
+  .data-list-panel .lf-toolbar:not(:has(.data-list-actions > :not(.data-list-column-selector))) { grid-template-columns: minmax(0,1fr) auto; }
+  .data-list-panel .lf-toolbar:not(:has(.data-list-actions > :not(.data-list-column-selector))) > .data-list-actions { grid-column: 2; align-self: start; }
+}
+</style>

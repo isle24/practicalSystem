@@ -97,14 +97,14 @@ function executeConfirmation(view) {
           <el-button native-type="submit" type="primary" :icon="Search" :disabled="view.state.busy" :loading="view.state.loading">查询</el-button>
         </form>
         <div class="pc-center-table">
-          <el-table :data="view.state.rows" delete-resource="teachingPlan.source" @records-deleted="view.load(1)" row-key="id" size="small" height="100%" v-loading="view.state.loading" width-storage-key="teaching-plan-center:records" empty-text="当前筛选条件下没有原始计划。可调整条件查询；学校管理员可从右上角导入 Excel。">
-            <el-table-column label="课程名称" min-width="200" show-overflow-tooltip><template #default="{ row }">{{ view.sourceName(row) }}</template></el-table-column>
-            <el-table-column label="课程代码" width="125" show-overflow-tooltip><template #default="{ row }">{{ row.source?.course_code || row.raw_data?.['课程代码'] || '—' }}</template></el-table-column>
-            <el-table-column label="年级 / 专业" min-width="185" show-overflow-tooltip><template #default="{ row }">{{ view.sourceScope(row) || '—' }}</template></el-table-column>
+          <el-table :list-sort="view.state.filters" @list-sort="sort => { Object.assign(view.state.filters, sort); view.load(1); }" :data="view.state.rows" delete-resource="teachingPlan.source" @records-deleted="view.load(1)" row-key="id" size="small" height="100%" v-loading="view.state.loading" width-storage-key="teaching-plan-center:records" empty-text="当前筛选条件下没有原始计划。可调整条件查询；学校管理员可从右上角导入 Excel。">
+            <el-table-column column-key="course_name" label="课程名称" min-width="200" show-overflow-tooltip><template #default="{ row }">{{ view.sourceName(row) }}</template></el-table-column>
+            <el-table-column column-key="course_code" label="课程代码" width="125" show-overflow-tooltip><template #default="{ row }">{{ row.source?.course_code || row.raw_data?.['课程代码'] || '—' }}</template></el-table-column>
+            <el-table-column column-key="grade_name" label="年级 / 专业" min-width="185" show-overflow-tooltip><template #default="{ row }">{{ view.sourceScope(row) || '—' }}</template></el-table-column>
             <el-table-column prop="owner_dep_name" label="归属学院" min-width="145" show-overflow-tooltip />
-            <el-table-column label="分类" width="95"><template #default="{ row }">{{ view.typeLabel(row.classification) }}</template></el-table-column>
-            <el-table-column label="当前阶段" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ view.teachingPlanProgress(row) }}</template></el-table-column>
-            <el-table-column label="阻塞原因 / 待办" min-width="230" show-overflow-tooltip><template #default="{ row }">{{ rowIssue(row) }}</template></el-table-column>
+            <el-table-column column-key="classification" label="分类" width="95"><template #default="{ row }">{{ view.typeLabel(row.classification) }}</template></el-table-column>
+            <el-table-column column-key="stage" label="当前阶段" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ view.teachingPlanProgress(row) }}</template></el-table-column>
+            <el-table-column column-key="block_reason" label="阻塞原因 / 待办" min-width="230" show-overflow-tooltip><template #default="{ row }">{{ rowIssue(row) }}</template></el-table-column>
             <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" :disabled="view.state.busy" @click="view.openDetail(row)">查看</el-button><el-button v-if="canAssignRow(row)" link type="primary" :disabled="view.state.busy" @click="view.openDetail(row)">分配</el-button></template></el-table-column>
           </el-table>
         </div>
@@ -115,12 +115,12 @@ function executeConfirmation(view) {
       <section class="pc-center-list">
         <p class="pc-center-help">上传后先校验与预览，再确认导入原始计划；业务类型由管理员逐条分配。</p>
         <div class="pc-center-table">
-          <el-table :data="view.state.batches" delete-resource="teachingPlan.batch" @records-deleted="view.loadBatches(1)" row-key="id" height="100%" size="small" v-loading="view.state.loading" width-storage-key="teaching-plan-center:batches" empty-text="尚无导入批次。点击右上角“导入 Excel”上传教学计划。">
+          <el-table :list-sort="view.state.batchOrder" @list-sort="sort => { Object.assign(view.state.batchOrder, sort); view.loadBatches(1); }" :data="view.state.batches" delete-resource="teachingPlan.batch" @records-deleted="view.loadBatches(1)" row-key="id" height="100%" size="small" v-loading="view.state.loading" width-storage-key="teaching-plan-center:batches" empty-text="尚无导入批次。点击右上角“导入 Excel”上传教学计划。">
             <el-table-column prop="id" label="批次" width="90" />
-            <el-table-column label="文件名称" min-width="240" show-overflow-tooltip><template #default="{ row }">{{ row.original_name || row.file_name || `批次 ${row.id}` }}</template></el-table-column>
+            <el-table-column column-key="original_name" label="文件名称" min-width="240" show-overflow-tooltip><template #default="{ row }">{{ row.original_name || row.file_name || `批次 ${row.id}` }}</template></el-table-column>
             <el-table-column prop="academic_year" label="学年" width="125" />
-            <el-table-column label="学期" width="100"><template #default="{ row }">{{ String(row.semester) === '1' ? '第一学期' : String(row.semester) === '2' ? '第二学期' : row.semester }}</template></el-table-column>
-            <el-table-column label="状态" min-width="130"><template #default="{ row }">{{ view.batchLabel(row.status) }}</template></el-table-column>
+            <el-table-column column-key="semester" label="学期" width="100"><template #default="{ row }">{{ String(row.semester) === '1' ? '第一学期' : String(row.semester) === '2' ? '第二学期' : row.semester }}</template></el-table-column>
+            <el-table-column column-key="status" label="状态" min-width="130"><template #default="{ row }">{{ view.batchLabel(row.status) }}</template></el-table-column>
             <el-table-column prop="created_at" label="上传时间" min-width="170" />
             <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" :disabled="view.state.busy" @click="view.openBatch(row)">查看校验与预览</el-button></template></el-table-column>
           </el-table>

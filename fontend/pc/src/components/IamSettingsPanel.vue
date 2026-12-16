@@ -1,4 +1,5 @@
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { Copy, RefreshCw, Save } from '@lucide/vue';
@@ -6,6 +7,8 @@ import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import RowActionMenu from '../../../shared/components/RowActionMenu.vue';
 import ListPagination from './ListPagination.vue';
 import { request } from '../api/client';
+
+const conflictOrder = useListOrder(page => loadConflicts(page));
 
 const props = defineProps({ sessionKey: { type: String, required: true } });
 const fields = ['enabled', 'display_name', 'base_url', 'client_id'];
@@ -97,7 +100,7 @@ async function loadConflicts(page = 1) {
   state.conflictLoading = true;
   state.conflictError = '';
   try {
-    const result = await request(`/iam/conflicts?page=${page}&status=${state.conflictState}`, { signal: controller.signal, isCurrent: active });
+    const result = await request(`/iam/conflicts?${new URLSearchParams(conflictOrder.listSort)}&page=${page}&status=${state.conflictState}`, { signal: controller.signal, isCurrent: active });
     if (active()) {
       state.conflicts = result.items || [];
       state.conflictPage = page;
@@ -195,11 +198,11 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
         <p v-if="state.showConflicts" class="iam-help">请本人从当前校方入口完成一次认证，再核对本校人员与原绑定。迁移原因必填，最多 500 字。</p>
         <el-alert v-if="state.conflictError" :title="state.conflictError" type="error" :closable="false" />
         <template v-if="state.showConflicts">
-          <el-table :data="state.conflicts" size="small" v-loading="state.conflictLoading" empty-text="当前状态下没有绑定冲突">
-            <el-table-column label="本校人员" min-width="115"><template #default="{ row }">{{ row.user_name || '档案待核对' }} · {{ row.user_id }}</template></el-table-column>
-            <el-table-column label="原绑定" min-width="145" show-overflow-tooltip><template #default="{ row }">{{ row.before.business_number }}<br>{{ row.before.subject }}<br>{{ row.before.source_key }}</template></el-table-column>
-            <el-table-column label="本次认证" min-width="145" show-overflow-tooltip><template #default="{ row }">{{ row.business_number }}<br>{{ row.subject }}<br>{{ row.source_key }}</template></el-table-column>
-            <el-table-column label="处理" min-width="170">
+          <el-table width-storage-key="iam:conflicts" v-bind="conflictOrder" :data="state.conflicts" size="small" v-loading="state.conflictLoading" empty-text="当前状态下没有绑定冲突">
+            <el-table-column column-key="user_name" label="本校人员" min-width="115"><template #default="{ row }">{{ row.user_name || '档案待核对' }} · {{ row.user_id }}</template></el-table-column>
+            <el-table-column column-key="before_snapshot" label="原绑定" min-width="145" show-overflow-tooltip><template #default="{ row }">{{ row.before.business_number }}<br>{{ row.before.subject }}<br>{{ row.before.source_key }}</template></el-table-column>
+            <el-table-column column-key="business_number" label="本次认证" min-width="145" show-overflow-tooltip><template #default="{ row }">{{ row.business_number }}<br>{{ row.subject }}<br>{{ row.source_key }}</template></el-table-column>
+            <el-table-column column-key="resolved_at" label="处理" min-width="170">
               <template #default="{ row }">
                 <template v-if="row.resolved_at">{{ row.resolved_at }}<br>管理员 {{ row.resolved_by }} · {{ row.resolution_reason }}</template>
                 <template v-else>

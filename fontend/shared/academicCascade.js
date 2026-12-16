@@ -4,7 +4,7 @@ const linkedGradeIndexes = new WeakMap();
 
 export function departmentListKey(module, panel) {
   if (['scores', 'courseScores'].includes(panel)) return module + '_score';
-  if (['bases', 'baseFlows', 'baseApplications', 'baseUsage'].includes(panel)) return 'base';
+  if (['bases', 'baseCatalog', 'baseFlows', 'baseApplications', 'baseUsage'].includes(panel)) return 'base';
   return module;
 }
 
@@ -63,6 +63,10 @@ export function filterAcademicProfessions(options = {}, values = {}, { allowLink
     return !hasId(gradeId) || !hasId(item.grade_id) || sameId(item.grade_id, gradeId)
       || associatedIds?.has(String(item.profession_id)) || unscopedIds?.has(String(item.profession_id));
   });
+}
+
+export function listProfessions(options, filters) {
+  return hasId(filters.dep_id) ? filterAcademicProfessions(options, filters) : [];
 }
 
 export function filterAcademicClasses(options = {}, values = {}) {

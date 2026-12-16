@@ -386,13 +386,13 @@
         </section>
         <section v-if="state.detail.participants?.length" class="social-detail-block">
           <strong>参与学生</strong>
-          <el-table width-storage-key="social-practice-panel:visibleDetailParticipants" :data="visibleDetailParticipants" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailParticipantPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="teacher_name" label="指导教师" /></el-table>
-          <ListPagination v-model:current-page="detailParticipantPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="state.detail.participants.length" />
+          <el-table width-storage-key="social-practice-panel:visibleDetailParticipants" v-bind="visibleDetailParticipantsOrder" :data="visibleDetailParticipants" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailParticipantPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="teacher_name" label="指导教师" /></el-table>
+          <ListPagination v-model:current-page="detailParticipantPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleDetailParticipantsRows.length" />
         </section>
         <section v-if="state.detail.members?.length" class="social-detail-block">
           <strong>团队成员</strong>
-          <el-table width-storage-key="social-practice-panel:visibleDetailMembers" :data="visibleDetailMembers" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailMemberPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="confirm_status" label="确认状态"><template #default="{ row }">{{ confirmStatusText(row.confirm_status) }}</template></el-table-column></el-table>
-          <ListPagination v-model:current-page="detailMemberPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="state.detail.members.length" />
+          <el-table width-storage-key="social-practice-panel:visibleDetailMembers" v-bind="visibleDetailMembersOrder" :data="visibleDetailMembers" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailMemberPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="confirm_status" label="确认状态"><template #default="{ row }">{{ confirmStatusText(row.confirm_status) }}</template></el-table-column></el-table>
+          <ListPagination v-model:current-page="detailMemberPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleDetailMembersRows.length" />
           <div v-if="pendingMembership" class="social-panel-actions">
             <span>{{ pendingMembership.student_name }} 待确认</span>
             <el-button type="primary" :disabled="state.saving" @click="confirmMember('accepted')">确认加入团队</el-button>
@@ -484,13 +484,13 @@
     <OperationDialog :visible="state.dialog.type === 'assignStudents'" title="分配学生与指导教师" :busy="state.saving" dialog-class="social-practice-assignment-dialog" @close="closeDialog">
       <div class="social-student-assignment">
         <header><el-button :icon="Plus" @click="addParticipant">添加学生</el-button><small>每名学生必须绑定当前项目中的一名指导教师。</small></header>
-        <el-table width-storage-key="social-practice-panel:visibleAssignmentParticipants" :data="visibleAssignmentParticipants" size="small" height="420">
+        <el-table width-storage-key="social-practice-panel:visibleAssignmentParticipants" v-bind="visibleAssignmentParticipantsOrder" :data="visibleAssignmentParticipants" size="small" height="420">
           <el-table-column type="index" label="序号" width="66" :index="index => (assignmentPage - 1) * detailPageSize + index + 1" />
-          <el-table-column label="学生" min-width="220"><template #header><FormFieldLabel required help="须属于当前计划范围，不能重复">学生</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.student_id" filterable remote placeholder="搜索姓名或学号" :remote-method="students.search" :loading="studentOptions.loading" :options="studentSelectOptions"><template #footer><el-button v-if="studentOptions.hasMore" link type="primary" :loading="studentOptions.loading" @click="students.more">加载更多</el-button></template></el-select-v2></template></el-table-column>
-          <el-table-column label="指导教师" min-width="200"><template #header><FormFieldLabel required help="每名学生须绑定一名项目教师">指导教师</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.teacher_id" filterable placeholder="请选择指导教师" :options="assignmentTeacherOptions(row)" /></template></el-table-column>
-          <el-table-column label="操作" width="80"><template #default="{ $index }"><el-button link type="danger" @click="removeParticipant($index)">移除</el-button></template></el-table-column>
+          <el-table-column column-key="student_id" label="学生" min-width="220"><template #header><FormFieldLabel required help="须属于当前计划范围，不能重复">学生</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.student_id" filterable remote placeholder="搜索姓名或学号" :remote-method="students.search" :loading="studentOptions.loading" :options="studentSelectOptions"><template #footer><el-button v-if="studentOptions.hasMore" link type="primary" :loading="studentOptions.loading" @click="students.more">加载更多</el-button></template></el-select-v2></template></el-table-column>
+          <el-table-column column-key="teacher_id" label="指导教师" min-width="200"><template #header><FormFieldLabel required help="每名学生须绑定一名项目教师">指导教师</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.teacher_id" filterable placeholder="请选择指导教师" :options="assignmentTeacherOptions(row)" /></template></el-table-column>
+          <el-table-column label="操作" width="80"><template #default="{ row }"><el-button link type="danger" @click="removeParticipant(row)">移除</el-button></template></el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="assignmentPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="state.assignment.participants.length" />
+        <ListPagination v-model:current-page="assignmentPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleAssignmentParticipantsRows.length" />
       </div>
       <template #footer><el-button @click="closeDialog">取消</el-button><el-button type="primary" :loading="state.saving" @click="submitStudentAssignment">保存分配</el-button></template>
     </OperationDialog>
@@ -533,15 +533,15 @@
           <span>错误 {{ state.planImport.summary.error_rows || 0 }} 条</span>
           <span>重复 {{ state.planImport.summary.duplicate_rows || 0 }} 条</span>
         </div>
-        <el-table width-storage-key="social-practice-panel:visiblePlanImportItems" v-if="state.planImport.items.length" :data="visiblePlanImportItems" size="small" height="390">
+        <el-table width-storage-key="social-practice-panel:visiblePlanImportItems" v-if="state.planImport.items.length" v-bind="visiblePlanImportItemsOrder" :data="visiblePlanImportItems" size="small" height="390">
           <el-table-column type="index" label="序号" width="66" :index="index => (planImportPage - 1) * detailPageSize + index + 1" />
           <el-table-column prop="title" label="计划名称" min-width="180" />
           <el-table-column prop="grade_name" label="年级" width="110" />
           <el-table-column prop="department_name" label="学院" min-width="150" />
           <el-table-column prop="profession_name" label="专业" min-width="150" />
-          <el-table-column label="校验结果" min-width="220"><template #default="{ row }"><el-tag :type="row.errors?.length ? 'danger' : (row.duplicate ? 'warning' : 'success')">{{ row.errors?.join('；') || (row.duplicate ? '将更新可编辑草稿' : '可导入') }}</el-tag></template></el-table-column>
+          <el-table-column column-key="errors" label="校验结果" min-width="220"><template #default="{ row }"><el-tag :type="row.errors?.length ? 'danger' : (row.duplicate ? 'warning' : 'success')">{{ row.errors?.join('；') || (row.duplicate ? '将更新可编辑草稿' : '可导入') }}</el-tag></template></el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="planImportPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="state.planImport.items.length" />
+        <ListPagination v-model:current-page="planImportPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visiblePlanImportItemsRows.length" />
       </div>
       <template #footer>
         <el-button :disabled="state.saving" @click="closeDialog">取消</el-button>
@@ -552,6 +552,7 @@
 </template>
 
 <script setup>
+import { orderedRows, useListOrder } from '../utils/tableOrder';
 import { findOperationGuide } from '../utils/operationGuides';
 import SocialPracticeNavigation from '../../../shared/components/SocialPracticeNavigation.vue';
 import SocialCoursePlanFields from '../../../shared/components/SocialCoursePlanFields.vue';
@@ -578,7 +579,8 @@ import { creditRecognized, historicalCompletion, isHistoricalPractice, practiceG
 import { useSocialPracticeStudentOptions } from '../../../shared/useSocialPracticeStudentOptions';
 import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { filterAcademicClasses, filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
+import { filterAcademicClasses, filterAcademicProfessions, listProfessions, listDepartments } from '../../../shared/academicCascade';
+import { socialPracticeLists } from '../utils/socialPracticeLists';
 import { loadSocialPracticeListData, participantCourseFilters } from '../../../shared/socialPracticeList';
 import { ElMessage, ElMessageBox, ElSelectV2 } from 'element-plus';
 import {
@@ -648,18 +650,9 @@ const props = defineProps({
   sessionKey: { type: [String, Number], default: '' },
 });
 
-const panelDefinitions = {
-  plans: { resource: 'plan', title: '计划管理', description: '选择教务课程或手工填写计划，核对课程信息和审批状态。', hint: '核对课程信息后提交审核，审核通过后发布。已发布的计划可创建多个项目。', columns: planColumns() },
-  centralized: { resource: 'project', title: '集中项目', description: '填写项目资料，查看实施审批进度。', columns: projectColumns() },
-  implementations: { resource: 'implementation', title: '实施申请', description: '填写实施与经费资料，查看审批进度和集中项目报名记录。', columns: implementationColumns() },
-  participants: { resource: 'participant', title: '报名情况', description: '按所属计划、项目、学生和指导教师查看实际配对。', columns: participantColumns() },
-  safety: { resource: 'safety', title: '安全材料', description: '统一管理安全承诺、保险、应急预案和可选家长知情书。', columns: materialColumns() },
-  materials: { resource: 'material', title: '成果材料', description: '按计划要求提交、评阅和归集社会实践成果材料。', columns: materialColumns() },
-  attendance: { resource: 'attendance', title: '签到记录', description: '查看学生 GPS 签到结果和实际指导教师。', columns: attendanceColumns() },
-  patchSigns: { resource: 'patch_sign', title: '补签申请', description: '处理学生缺勤后的补签申请及证明说明。', columns: patchSignColumns() },
-  scores: { resource: 'score', title: '成绩管理', description: '指导教师按计划评分规则录入成绩并提交审核。', columns: scoreColumns() },
-  archives: { resource: 'archive', title: '归档管理', description: '按学生生成包含材料、成绩和流程记录的版本化档案。', columns: archiveColumns() },
-};
+const panelDefinitions = socialPracticeLists({
+  phaseText, statusTagType, statusText, materialTypeText, modeText, recordStatusText,
+});
 
 const materialTypeOptions = [
   { label: '安全承诺书', value: 'safety_agreement' }, { label: '保险材料', value: 'insurance' }, { label: '应急预案', value: 'emergency_plan' }, { label: '家长知情书', value: 'parent_notice' },
@@ -715,10 +708,18 @@ const assignmentPage = ref(1);
 const detailParticipantPage = ref(1);
 const detailMemberPage = ref(1);
 const planImportPage = ref(1);
-const visibleAssignmentParticipants = computed(() => state.assignment.participants.slice((assignmentPage.value - 1) * detailPageSize, assignmentPage.value * detailPageSize));
-const visibleDetailParticipants = computed(() => (state.detail.participants || []).slice((detailParticipantPage.value - 1) * detailPageSize, detailParticipantPage.value * detailPageSize));
-const visibleDetailMembers = computed(() => (state.detail.members || []).slice((detailMemberPage.value - 1) * detailPageSize, detailMemberPage.value * detailPageSize));
-const visiblePlanImportItems = computed(() => state.planImport.items.slice((planImportPage.value - 1) * detailPageSize, planImportPage.value * detailPageSize));
+const visibleAssignmentParticipantsOrder = useListOrder(page => { assignmentPage.value = page; });
+const visibleAssignmentParticipantsRows = computed(() => orderedRows(state.assignment.participants, visibleAssignmentParticipantsOrder.listSort));
+const visibleAssignmentParticipants = computed(() => visibleAssignmentParticipantsRows.value.slice((assignmentPage.value - 1) * detailPageSize, assignmentPage.value * detailPageSize));
+const visibleDetailParticipantsOrder = useListOrder(page => { detailParticipantPage.value = page; });
+const visibleDetailParticipantsRows = computed(() => orderedRows((state.detail.participants || []), visibleDetailParticipantsOrder.listSort));
+const visibleDetailParticipants = computed(() => visibleDetailParticipantsRows.value.slice((detailParticipantPage.value - 1) * detailPageSize, detailParticipantPage.value * detailPageSize));
+const visibleDetailMembersOrder = useListOrder(page => { detailMemberPage.value = page; });
+const visibleDetailMembersRows = computed(() => orderedRows((state.detail.members || []), visibleDetailMembersOrder.listSort));
+const visibleDetailMembers = computed(() => visibleDetailMembersRows.value.slice((detailMemberPage.value - 1) * detailPageSize, detailMemberPage.value * detailPageSize));
+const visiblePlanImportItemsOrder = useListOrder(page => { planImportPage.value = page; });
+const visiblePlanImportItemsRows = computed(() => orderedRows(state.planImport.items, visiblePlanImportItemsOrder.listSort));
+const visiblePlanImportItems = computed(() => visiblePlanImportItemsRows.value.slice((planImportPage.value - 1) * detailPageSize, planImportPage.value * detailPageSize));
 const studentSelectOptions = computed(() => studentOptions.items.map(item => ({ label: `${item.name} / ${item.student_num}`, value: Number(item.student_id) })));
 const assignmentTeacherSelectOptions = computed(() => state.assignment.teachers.map(item => ({ label: item.teacher_name || teacherName(item.teacher_id), value: item.teacher_id })));
 
@@ -835,7 +836,7 @@ const listFilters = computed(() => [
   ...(panelResource.value === 'participant' ? participantCourseFilters : []),
   { key: 'grade_id', label: '年级', type: 'select', options: state.options.grades.map(item => ({ label: item.grade_name, value: item.grade_id })) },
   { key: 'dep_id', label: '学院', type: 'select', options: listDepartments(state.options, 'social_practice').map(item => ({ label: item.dep_name, value: item.dep_id })) },
-  { key: 'profession_id', label: '专业', type: 'select', options: filterAcademicProfessions(state.options, state.filters).map(item => ({ label: item.profession_name, value: item.profession_id })) },
+  { key: 'profession_id', label: '专业', type: 'select', options: listProfessions(state.options, state.filters).map(item => ({ label: item.profession_name, value: item.profession_id })) },
   { key: 'status', label: '状态', type: 'select', options: statusOptions },
   { key: 'keyword', label: '关键词', type: 'input', placeholder: '名称、学生、教师或内容' },
 ]);
@@ -1163,7 +1164,7 @@ async function loadList(page = 1) {
 /** 更新列表筛选值。 */
 function setFilter({ key, value }) {
   state.filters[key] = value ?? '';
-  if (state.filters.profession_id && !filterAcademicProfessions(state.options, state.filters).some(item => Number(item.profession_id) === Number(state.filters.profession_id))) state.filters.profession_id = '';
+  if (state.filters.profession_id && !listProfessions(state.options, state.filters).some(item => Number(item.profession_id) === Number(state.filters.profession_id))) state.filters.profession_id = '';
 }
 
 /** 恢复角色默认筛选值。 */
@@ -1635,8 +1636,8 @@ function addParticipant() {
   assignmentPage.value = Math.ceil(state.assignment.participants.length / detailPageSize);
 }
 
-function removeParticipant(index) {
-  state.assignment.participants.splice((assignmentPage.value - 1) * detailPageSize + index, 1);
+function removeParticipant(row) {
+  state.assignment.participants.splice(state.assignment.participants.indexOf(row), 1);
   assignmentPage.value = Math.min(assignmentPage.value, Math.max(1, Math.ceil(state.assignment.participants.length / detailPageSize)));
 }
 
@@ -2102,24 +2103,6 @@ function emptyOptions() {
   return { loaded: false, filtersLoaded: false, project_plans: [], project_departments: [], activity_types: [], current_teacher_id: null, grades: [], departments: [], professions: [], classes: [], teachers: [], students: [], plans: [], projects: [], approval_flows: [], plan_approval_engine: '', current_grade_id: null, current_student_id: null, default_dep_id: null, default_profession_id: null };
 }
 
-function planColumns() { return [{ prop: 'title', label: '计划名称', minWidth: 220, required: true }, { prop: 'grade_name', label: '年级', width: 110, formatter: practiceGradeName }, { prop: 'organizer_dep_name', label: '组织学院', minWidth: 150 }, { prop: 'credit', label: '学分', width: 80 }, { prop: 'participation_mode', label: '参与方式', width: 100, formatter: row => row.participation_mode === 'mandatory' ? '必修' : '自愿' }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'practice_start_at', label: '实践开始', width: 160 }, { prop: 'practice_end_at', label: '实践结束', width: 160 }]; }
-function projectColumns() { return [{ prop: 'title', label: '项目名称', minWidth: 220, required: true }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'academic_year', label: '学年', minWidth: 110 }, { prop: 'activity_type', label: '实践类型', minWidth: 110 }, { prop: 'guide_names', label: '指导教师', minWidth: 140, formatter: row => row.guide_names || row.leader_teacher_name || '待分配' }, { prop: 'grade_name', label: '年级', width: 110, formatter: row => row.enrollment_grade_names || practiceGradeName(row) }, { prop: 'organizer_dep_names', label: '组织单位', minWidth: 140, formatter: row => row.organizer_dep_names || row.organizer_dep_name }, { prop: 'location', label: '地点', minWidth: 160 }, { prop: 'teacher_count', label: '教师数', width: 90 }, { prop: 'participant_count', label: '学生数', width: 90 }, { prop: 'capacity', label: '所需人数', width: 80 }, { prop: 'implementation_status', label: '实施申请', minWidth: 125, formatter: projectImplementationProgress }, { prop: 'phase', label: '阶段', width: 100, formatter: row => phaseText(row.phase) }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }]; }
-function implementationColumns() { return [{ prop: 'title', label: '实施申请', minWidth: 220, required: true }, { prop: 'project_title', label: '所属项目', minWidth: 200 }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'budget_amount', label: '预算', width: 110 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
-function participantColumns() {
-  return [
-    { prop: 'course_code', label: '课程代码', minWidth: 125 }, { prop: 'course_name', label: '课程名称', minWidth: 160 },
-    { prop: 'plan_title', label: '所属计划', minWidth: 180, required: true }, { prop: 'project_title', label: '所属项目', minWidth: 180, formatter: row => row.project_title || '尚未分配' },
-    { prop: 'student_name', label: '学生', width: 110 }, { prop: 'teacher_name', label: '指导教师', width: 120, formatter: row => row.teacher_name || '尚未分配' },
-    { prop: 'student_num', label: '学号', width: 130 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'dep_name', label: '学院', minWidth: 150 },
-    { prop: 'profession_name', label: '专业', minWidth: 150 }, { prop: 'class_name', label: '班级', minWidth: 140 },
-    { prop: 'practice_mode', label: '实践模式', width: 100, formatter: row => modeText(row.practice_mode) }, { prop: 'status', label: '状态', width: 90, formatter: recordStatusText },
-  ];
-}
-function materialColumns() { return [{ prop: 'title', label: '材料标题', minWidth: 220, required: true }, { prop: 'material_type', label: '材料类型', width: 140, formatter: row => materialTypeText(row.material_type) }, { prop: 'student_name', label: '学生', width: 120 }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 190 }, { prop: 'plan_title', label: '所属计划', minWidth: 180 }, { prop: 'version', label: '版本', width: 80 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
-function attendanceColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'grade_name', label: '年级', width: 110 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'date', label: '签到日期', width: 120 }, { prop: 'sign_time', label: '签到时间', width: 160 }, { prop: 'location', label: 'GPS 位置', minWidth: 180 }, { prop: 'teacher_name', label: '指导教师', width: 120 }]; }
-function patchSignColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'sign_date', label: '补签日期', width: 120 }, { prop: 'reason', label: '补签原因', minWidth: 220 }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) }, { prop: 'submitted_at', label: '提交时间', width: 160 }]; }
-function scoreColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'project_title', label: '实践项目', minWidth: 200 }, { prop: 'teacher_name', label: '评分教师', width: 120 }, { prop: 'second_teacher_name', label: '第二指导教师', width: 120, formatter: secondPracticeTeacher }, { prop: 'final_score', label: '总评', width: 90, formatter: row => row.historical_grade ?? row.final_score }, { prop: 'semester', label: '修读学期', minWidth: 190, formatter: practiceTerm }, { prop: 'historical_completion', label: '历史修读结果', width: 120, formatter: historicalCompletion }, { prop: 'credit_recognized', label: '学分认定', width: 100, formatter: row => creditRecognized(row) ? '已认定' : '未认定' }, { prop: 'status', label: '状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => recordStatusText(row) }, { prop: 'reviewed_at', label: '审核时间', width: 160 }]; }
-function archiveColumns() { return [{ prop: 'student_name', label: '学生', width: 120, required: true }, { prop: 'student_num', label: '学号', width: 130 }, { prop: 'plan_title', label: '所属计划', minWidth: 190 }, { prop: 'project_title', label: '实践项目', minWidth: 190 }, { prop: 'teacher_name', label: '指导教师', width: 120 }, { prop: 'version', label: '归档版本', width: 100 }, { prop: 'status', label: '状态', width: 100, formatter: row => statusText(row.status) }, { prop: 'archived_at', label: '归档时间', width: 160 }]; }
 
 /** 返回详情字段。 */
 function detailFields(resource) {

@@ -14,7 +14,8 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:modelValue', 'change']);
 const rows = ref([]), selected = ref(null), loading = ref(false), error = ref(''), hasMore = ref(false);
-const options = computed(() => [...new Map([
+const waitingDepartment = computed(() => props.type === 'profession' && !Number(props.depId));
+const options = computed(() => waitingDepartment.value ? [] : [...new Map([
   ...(props.modelValue ? [selected.value || { id: Number(props.modelValue), label: `${props.label} ${props.modelValue}（正在读取）` }] : []),
   ...rows.value,
 ].map(item => [item.id, { ...item, value: item.id }])).values()]);
@@ -38,6 +39,7 @@ function cancel() {
   controllers.forEach(controller => controller.abort());
 }
 function search(value = '') {
+  if (waitingDepartment.value) return;
   clearTimeout(timer);
   searchControllers.forEach(controller => controller.abort());
   keyword = value;
@@ -74,7 +76,7 @@ watch(scopeKey, () => {
 }, { flush: 'sync' });
 watch(() => [scopeKey.value, props.modelValue], async ([, id]) => {
   const current = ++hydration;
-  if (!id) { selected.value = null; return; }
+  if (!id || waitingDepartment.value) { selected.value = null; return; }
   selected.value = rows.value.find(item => item.id === Number(id)) || null;
   if (selected.value) return;
   try {
@@ -90,7 +92,7 @@ onBeforeUnmount(() => { alive = false; revision++; hydration++; cancel(); });
 
 <template>
   <div class="remote-academic-select">
-    <el-select-v2 :model-value="modelValue ? Number(modelValue) : undefined" :options="options" clearable filterable remote :remote-method="search" :loading="loading" :aria-label="label" :placeholder="`搜索${label}`" @update:model-value="update" @visible-change="visible => { if (visible) search(); }" />
+    <el-select-v2 :model-value="modelValue ? Number(modelValue) : undefined" :options="options" clearable filterable remote :remote-method="search" :loading="loading" :aria-label="label" :disabled="waitingDepartment" :placeholder="waitingDepartment ? '请选择专业' : '搜索' + label" :title="waitingDepartment ? '请先选择学院' : undefined" @update:model-value="update" @visible-change="visible => { if (visible) search(); }" />
     <small v-if="error" role="alert">{{ error }}</small>
     <el-button v-else-if="hasMore" link type="primary" :loading="loading" @click="loadPage(page + 1)">加载更多{{ label }}</el-button>
   </div>

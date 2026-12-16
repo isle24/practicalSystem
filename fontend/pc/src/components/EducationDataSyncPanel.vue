@@ -1,4 +1,5 @@
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElDialog, ElMessageBox, ElTabPane, ElTabs } from 'element-plus';
 import { Download, RefreshCw, Save, Settings } from '@lucide/vue';
@@ -8,6 +9,9 @@ import EducationPlanSyncPanel from './EducationPlanSyncPanel.vue';
 import EducationSyncToolbar from './EducationSyncToolbar.vue';
 import ListPagination from './ListPagination.vue';
 import { request } from '../api/client';
+
+const jobOrder = useListOrder(page => loadJobs(page));
+const itemOrder = useListOrder(page => loadItems(page));
 
 const props = defineProps({
   sessionKey: { type: String, required: true },
@@ -317,8 +321,9 @@ function validateForm() {
   if (url) {
     let parsed;
     try { parsed = new URL(url); } catch { throw new Error('网关基础地址格式不正确。'); }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
-      throw new Error('请填写不含账号、密码、查询参数或片段的 HTTPS 基础地址。');
+    const internal = parsed.protocol === 'http:' && url.replace(/\/$/, '') === state.settings.http_origin;
+    if ((!internal && parsed.protocol !== 'https:') || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new Error('请填写 HTTPS 基础地址或本校获准的内网 HTTP 地址，不含账号、密码、查询参数或片段。');
     }
   }
   if (!Number.isInteger(form.page_size) || form.page_size < 10 || form.page_size > 500) throw new Error('每页条数须为 10–500 的整数。');
@@ -330,7 +335,7 @@ function validateForm() {
   }
   if (form.enabled && (!url || !(form.app_id && form.app_id !== '******' || state.settings.app_id_configured)
     || !(form.app_key && form.app_key !== '******' || state.settings.app_key_configured))) {
-    throw new Error('启用时必须填写 HTTPS 基础地址，并保存完整的应用编号和密钥。');
+    throw new Error('启用时必须填写获准的网关基础地址，并保存完整的应用编号和密钥。');
   }
 }
 
@@ -542,7 +547,7 @@ async function loadJobs(page = state.jobsPage.page, quiet = false) {
   state.loadingJobs = !quiet;
   state.jobsError = '';
   try {
-    const data = await api(`jobs?page=${page}&page_size=20`, undefined, token);
+    const data = await api(`jobs?${new URLSearchParams(jobOrder.listSort)}&page=${page}&page_size=20`, undefined, token);
     if (!isCurrent(token) || sequence !== jobsSequence) return;
     state.jobs = data.items || [];
     if (page === 1) state.latestJob = state.jobs[0] || null;
@@ -600,7 +605,7 @@ async function loadItems(page = 1, quiet = false) {
   if (!quiet) state.items = [];
   state.detailError = '';
   try {
-    const query = new URLSearchParams({ job_id: String(jobId), page: String(page), page_size: '20', status: state.itemStatus });
+    const query = new URLSearchParams({ ...itemOrder.listSort, job_id: String(jobId), page: String(page), page_size: '20', status: state.itemStatus });
     const data = await api(`items?${query}`, undefined, token);
     if (!isCurrent(token) || sequence !== itemsSequence || jobId !== state.selectedJob?.id) return;
     state.items = data.items || [];
@@ -803,12 +808,12 @@ onBeforeUnmount(() => {
             <el-button :icon="RefreshCw" :loading="state.loadingJobs" @click="loadJobs()">刷新任务</el-button>
           </div>
           <el-alert v-if="state.jobsError" :title="state.jobsError" type="error" :closable="false" />
-          <el-table :data="state.jobs" delete-resource="educationSync.job" @records-deleted="loadJobs(1)" v-loading="state.loadingJobs" size="small" row-key="id" empty-text="尚无同步任务；完成连接配置后可检查接口或发起同步。" width-storage-key="education-data-sync:jobs">
+          <el-table v-bind="jobOrder" :data="state.jobs" delete-resource="educationSync.job" @records-deleted="loadJobs(1)" v-loading="state.loadingJobs" size="small" row-key="id" empty-text="尚无同步任务；完成连接配置后可检查接口或发起同步。" width-storage-key="education-data-sync:jobs">
             <el-table-column prop="id" label="任务 ID" width="100" />
-            <el-table-column label="资源" width="110"><template #default="{ row }"><div>{{ resourceLabel(row.resource_type) }}</div><span class="sync-trigger">{{ jobScopeLabel(row) }}</span></template></el-table-column>
-            <el-table-column label="状态" min-width="155"><template #default="{ row }"><el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
-            <el-table-column label="接收 / 远端总量" min-width="150" align="right"><template #default="{ row }">{{ numberText(row.received_count) }} / {{ numberText(row.remote_total) }}</template></el-table-column>
-            <el-table-column label="失败" width="75" align="right"><template #default="{ row }">{{ numberText(row.failed_count) }}</template></el-table-column>
+            <el-table-column column-key="resource_type" label="资源" width="110"><template #default="{ row }"><div>{{ resourceLabel(row.resource_type) }}</div><span class="sync-trigger">{{ jobScopeLabel(row) }}</span></template></el-table-column>
+            <el-table-column column-key="status" label="状态" min-width="155"><template #default="{ row }"><el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
+            <el-table-column column-key="received_count" label="接收 / 远端总量" min-width="150" align="right"><template #default="{ row }">{{ numberText(row.received_count) }} / {{ numberText(row.remote_total) }}</template></el-table-column>
+            <el-table-column column-key="failed_count" label="失败" width="75" align="right"><template #default="{ row }">{{ numberText(row.failed_count) }}</template></el-table-column>
             <el-table-column prop="created_at" label="创建时间" min-width="170" />
             <el-table-column row-actions label="操作"><template #default="{ row }">
               <el-button link type="primary" @click="selectJob(row)">查看结果</el-button>
@@ -847,13 +852,13 @@ onBeforeUnmount(() => {
             <p class="sync-help">明细包含业务编号、结果原因及变更字段名。结果明细保留 30 天，历史任务汇总保留。</p>
           </div>
           <el-alert v-if="state.selectedJob.details_expired" type="info" :closable="false" title="本任务已超过结果明细保留期，以下统计仍保留；明细为空不表示本轮没有变更。" />
-          <el-table :data="state.items" v-loading="state.loadingItems" row-key="id" size="small" empty-text="当前筛选下没有结果；任务拉取和校验期间可能尚未写入。" width-storage-key="education-data-sync:items">
+          <el-table v-bind="itemOrder" :data="state.items" v-loading="state.loadingItems" row-key="id" size="small" empty-text="当前筛选下没有结果；任务拉取和校验期间可能尚未写入。" width-storage-key="education-data-sync:items">
             <el-table-column prop="business_key" :label="selectedResource?.keyLabel || '业务编号'" min-width="160" />
-            <el-table-column label="页 / 序号" width="85"><template #default="{ row }">{{ row.page_number }} / {{ row.row_number }}</template></el-table-column>
-            <el-table-column label="结果" width="105"><template #default="{ row }">{{ statusLabel(row.status) }}</template></el-table-column>
+            <el-table-column column-key="page_number" label="页 / 序号" width="85"><template #default="{ row }">{{ row.page_number }} / {{ row.row_number }}</template></el-table-column>
+            <el-table-column column-key="status" label="结果" width="105"><template #default="{ row }">{{ statusLabel(row.status) }}</template></el-table-column>
             <el-table-column prop="result_code" label="结果代码" min-width="160" show-overflow-tooltip />
             <el-table-column prop="message" label="原因 / 处理说明" min-width="240" show-overflow-tooltip />
-            <el-table-column label="变更字段" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ Array.isArray(row.changed_fields) ? row.changed_fields.join('、') || '—' : '—' }}</template></el-table-column>
+            <el-table-column column-key="changed_fields" label="变更字段" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ Array.isArray(row.changed_fields) ? row.changed_fields.join('、') || '—' : '—' }}</template></el-table-column>
             <el-table-column prop="target_id" label="本地记录 ID" width="95" />
           </el-table>
           <ListPagination :current-page="state.itemsPage.page" :page-size="20" :total="Number(state.itemsPage.total)" layout="total, prev, pager, next" @current-change="page => loadItems(page)" />
@@ -882,10 +887,11 @@ onBeforeUnmount(() => {
           <div class="sync-section-heading"><div><h3>学校网关配置</h3><span>仅超级管理员和学校管理员维护；修改后须重新检查连接。</span></div><el-button :icon="RefreshCw" :disabled="pendingRequest" @click="reloadSettings">重新读取</el-button></div>
           <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" show-icon />
           <el-alert v-if="state.notice" :title="state.notice" type="success" :closable="false" />
-          <el-alert type="info" :closable="false" title="请求从服务器通过 HTTPS 发出。超级管理员可在学校设置的平台集成中批准网关来源，服务器使用受信任的 CA 验证证书。" />
+          <el-alert v-if="state.form.base_url.trim().startsWith('http://')" type="warning" :closable="false" title="当前填写的是临时内网 HTTP 地址。服务器向网关发送的凭据和教务数据未经传输加密，域名恢复后请切回 HTTPS。" />
+          <el-alert v-else type="info" :closable="false" title="请求从服务器通过 HTTPS 发出。超级管理员可在学校设置的平台集成中批准网关来源，服务器使用受信任的 CA 验证证书。" />
           <p class="sync-help">服务器批准状态：{{ state.settings ? (state.settings.allowed_origin ? '当前已保存地址获准' : '当前已保存地址尚未获准') : '未读取' }}。学校配置不能自行批准网关。{{ state.settings?.blocked_reason }}</p>
           <el-form :disabled="pendingRequest || !state.settings" class="sync-form" @submit.prevent>
-            <label class="sync-form-wide"><FormFieldLabel :submit-required="true" help="启用时必填。填写学校已批准的 HTTPS 域名，可含端口。系统按资源自动添加接口路径，旧地址中已有的路径会忽略。">网关基础地址</FormFieldLabel><el-input v-model="state.form.base_url" maxlength="500" placeholder="https://网关主机" autocomplete="off" /></label>
+            <label class="sync-form-wide"><FormFieldLabel :submit-required="true" help="启用时必填。填写获准的 HTTPS 地址，可含端口。临时 HTTP 仅限服务器为本校指定的内网 IP 和端口。系统自动添加接口路径。">网关基础地址</FormFieldLabel><el-input v-model="state.form.base_url" maxlength="500" placeholder="https://网关主机" autocomplete="off" /></label>
             <label><FormFieldLabel :submit-required="true" :help="`启用时须已配置；${state.settings?.app_id_configured ? '已保存，留空保留' : '尚未配置'}。最多 512 字节，不含空白。`">应用编号</FormFieldLabel><el-input v-model="state.form.app_id" type="password" autocomplete="new-password" :placeholder="state.settings?.app_id_configured ? '已配置，留空保持不变' : '请输入应用编号'" /></label>
             <label><FormFieldLabel :submit-required="true" :help="`启用时须已配置；${state.settings?.app_key_configured ? '已保存，留空保留' : '尚未配置'}。最多 512 字节，不含空白。`">应用密钥</FormFieldLabel><el-input v-model="state.form.app_key" type="password" autocomplete="new-password" :placeholder="state.settings?.app_key_configured ? '已配置，留空保持不变' : '请输入应用密钥'" /></label>
             <label class="sync-form-wide"><FormFieldLabel :required="true" help="只影响学生范围；同步学籍不会自动禁用已有登录账号。">学生同步范围</FormFieldLabel><el-select v-model="state.form.student_policy">

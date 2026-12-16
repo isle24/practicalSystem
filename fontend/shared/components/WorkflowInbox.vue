@@ -24,8 +24,6 @@ const pageSize = ref(20);
 const total = ref(0);
 let generation = 0;
 let disposed = false;
-const application = computed(() => workflowSnapshot(selected.value));
-const base = computed(() => selected.value?.snapshot_json?.base || {});
 const label = entityType => workflowEntityLabels[entityType] || '审批申请';
 const title = item => {
   const snapshot = workflowSnapshot(item);
@@ -99,7 +97,6 @@ defineExpose({ load });
       <article class="workflow-inbox-detail">
         <h3>{{ title(selected) }}</h3>
         <p>{{ label(selected.entity_type) }} · {{ selected.kind === 'cc' ? '抄送' : '待办' }} · 第 {{ selected.round }} 轮</p>
-        <dl v-if="selected.entity_type === 'base_application'"><dt>实习基地</dt><dd>{{ base.name || application.base_name || '—' }}</dd><dt>申报内容</dt><dd class="workflow-inbox-content">{{ String(application.description || application.content || '').replace(/<[^>]*>/g, '') || '—' }}</dd></dl>
         <WorkflowHistory
           :key="selected.task_id"
           :entity-type="selected.entity_type"
@@ -173,8 +170,5 @@ button:disabled { opacity: .5; cursor: default; }
   .workflow-stage { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 }
 .workflow-inbox-detail { margin-top: 16px; }
-dl { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 10px; font-size: 14px; }
-dt { color: var(--muted, #667388); } dd { margin: 0; overflow-wrap: anywhere; }
-.workflow-inbox-content { white-space: pre-wrap; }
 footer { margin-top: 16px; justify-content: flex-end; font-size: 13px; }
 </style>

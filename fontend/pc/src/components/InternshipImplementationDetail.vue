@@ -35,7 +35,7 @@
           <label class="implementation-student-field"><FormFieldLabel :required="true">绑定学生</FormFieldLabel><el-select-v2 v-model="newStudentId" :options="studentSelectOptions" :loading="rosterLoading" filterable clearable placeholder="选择任务班级内学生" /></label>
           <el-button type="primary" :icon="UserPlus" :disabled="!newStudentId || loading" :loading="loading" @click="addStudent">绑定学生</el-button>
         </section>
-        <el-table width-storage-key="internship-implementation-detail:visibleStudents" :data="visibleStudents" height="100%" stripe size="small">
+        <el-table width-storage-key="internship-implementation-detail:visibleStudents" v-bind="visibleStudentsOrder" :data="visibleStudents" height="100%" stripe size="small">
           <el-table-column type="index" label="序号" width="66" align="center" :index="index => (studentPage - 1) * detailPageSize + index + 1" />
           <el-table-column prop="student_name" label="学生" width="110" />
           <el-table-column prop="student_num" label="学号" width="130" />
@@ -49,7 +49,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="studentPage" class="implementation-detail-pagination" layout="total, prev, pager, next" :page-size="detailPageSize" :total="students.length" />
+        <ListPagination v-model:current-page="studentPage" class="implementation-detail-pagination" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleStudentsRows.length" />
       </template>
 
       <template v-else-if="activeTab === 'changes'">
@@ -161,6 +161,7 @@
 </template>
 
 <script setup>
+import { orderedRows, useListOrder } from '../utils/tableOrder';
 import EducationCoursePicker from '../../../shared/components/EducationCoursePicker.vue';
 import PracticeImplementationBudget from '../../../shared/components/PracticeImplementationBudget.vue';
 import { request } from '../api/client';
@@ -202,7 +203,9 @@ const classIds = computed(() => classes.value.map(item => Number(item.class_id))
 const roster = shallowRef([]);
 const rosterLoading = ref(false);
 const students = computed(() => props.detail.students || []);
-const visibleStudents = computed(() => students.value.slice((studentPage.value - 1) * detailPageSize, studentPage.value * detailPageSize));
+const visibleStudentsOrder = useListOrder(page => { studentPage.value = page; });
+const visibleStudentsRows = computed(() => orderedRows(students.value, visibleStudentsOrder.listSort));
+const visibleStudents = computed(() => visibleStudentsRows.value.slice((studentPage.value - 1) * detailPageSize, studentPage.value * detailPageSize));
 const changes = computed(() => props.detail.changes || []);
 const selectedBudgetCourse = ref(null), budgetBlock = ref('');
 const budgetYears = computed(() => {

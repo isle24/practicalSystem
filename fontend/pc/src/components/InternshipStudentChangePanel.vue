@@ -163,7 +163,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
+import { listProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Plus } from '@lucide/vue';
 import { ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox, ElSelectV2, ElTimeline, ElTimelineItem } from 'element-plus';
 import {
@@ -222,7 +222,7 @@ const showLocationFields = computed(() => ['profile', 'location', 'other'].inclu
 const availableBases = computed(() => (props.options.bases || []).filter(item => !form.after_payload.company_id || Number(item.company_id) === Number(form.after_payload.company_id)));
 const availableMentors = computed(() => mentors.value.filter(item => !form.after_payload.company_id || Number(item.company_id) === Number(form.after_payload.company_id)));
 const selectedCategory = computed(() => (props.options.internship_categories || []).find(item => Number(item.id) === Number(filters.category_id || 0)) || null);
-const filteredProfessions = computed(() => filterAcademicProfessions(props.options, filters));
+const filteredProfessions = computed(() => listProfessions(props.options, filters));
 const filteredArrangements = computed(() => (props.options.arrangements || []).filter((item) => {
   const categoryMatches = !filters.category_id || Number(item.category_id || 0) === Number(filters.category_id);
   const gradeMatches = !filters.grade_id || Number(item.grade_id || 0) === Number(filters.grade_id);
@@ -381,16 +381,16 @@ function loadActive(page = 1) {
 }
 
 function switchView(view) {
+  filters.list_filters = filters.sort_by = filters.sort_dir = '';
   activeView.value = view;
   loadActive(1);
 }
 
 function queryParams(page) {
   const params = { page, page_size: 20 };
-  if (!isStudent.value) {
-    Object.entries(filters).forEach(([key, value]) => {
-      if (value !== '' && value !== null && value !== undefined) params[key] = value;
-    });
+  for (const [key, value] of Object.entries(filters)) {
+    if (isStudent.value && !['list_filters', 'sort_by', 'sort_dir'].includes(key)) continue;
+    if (value !== '' && value != null) params[key] = value;
   }
   return params;
 }
@@ -643,7 +643,7 @@ function snapshotValue(key, value) {
 }
 
 function emptyFilters() {
-  return { category_id: '', graduation_cohort_id: '', grade_id: '', dep_id: '', profession_id: '', arrangement_id: '', status: '', keyword: '' };
+  return { list_filters: '', sort_by: '', sort_dir: '', category_id: '', graduation_cohort_id: '', grade_id: '', dep_id: '', profession_id: '', arrangement_id: '', status: '', keyword: '' };
 }
 
 function emptyList() {

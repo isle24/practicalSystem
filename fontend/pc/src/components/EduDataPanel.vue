@@ -1,4 +1,5 @@
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue';
 import { ElCheckbox, ElDropdown, ElDropdownItem, ElDropdownMenu, ElMessageBox, ElSkeleton, ElTabPane, ElTabs } from 'element-plus';
 import { Check, ChevronDown, Download, RefreshCw, Upload } from '@lucide/vue';
@@ -22,6 +23,13 @@ import {
   resolveEduIssue,
   uploadEduData,
 } from '../api/system';
+
+const batchOrder = useListOrder(page => loadBatches(page));
+const sourceOrder = useListOrder(page => loadSource(page));
+const candidateOrder = useListOrder(page => loadCandidates(page));
+const issueOrder = useListOrder(page => loadIssues(page));
+const changeOrder = useListOrder(page => loadDetailPage('changes', page));
+const detailIssueOrder = useListOrder(page => loadDetailPage('issues', page));
 
 const props = defineProps({
   canImport: { type: Boolean, default: false },
@@ -221,7 +229,7 @@ async function loadBatches(page = 1) {
   const requestId = ++batchRequestId;
   state.loading = true;
   try {
-    const data = await fetchEduBatches({ page, page_size: state.batchPagination.page_size, status: state.batchStatus, academic_year: state.academic_year, semester: state.semester });
+    const data = await fetchEduBatches({ ...batchOrder.listSort, page, page_size: state.batchPagination.page_size, status: state.batchStatus, academic_year: state.academic_year, semester: state.semester });
     if (requestId !== batchRequestId) return;
     state.batches = data.items || [];
     state.batchPagination = { ...state.batchPagination, ...(data.pagination || {}), page };
@@ -255,7 +263,7 @@ async function loadDetailPage(type, page) {
   const requestId = ++detailRequestId;
   state.detailLoading = true;
   try {
-    const params = { page, page_size: 20 };
+    const params = { ...(type === 'changes' ? changeOrder : detailIssueOrder).listSort, page, page_size: 20 };
     const result = type === 'changes'
       ? await fetchEduChanges(state.selectedBatch.id, params)
       : await fetchEduIssues(state.selectedBatch.id, params);
@@ -305,7 +313,7 @@ async function loadSource(page = 1) {
   state.sourceLoading = true;
   try {
     const period = type === 'student' ? {} : { academic_year: state.academic_year, semester: state.semester };
-    const data = await fetchEduSource(type, { page, page_size: state.sourcePagination.page_size, ...period });
+    const data = await fetchEduSource(type, { ...sourceOrder.listSort, page, page_size: state.sourcePagination.page_size, ...period });
     if (requestId !== sourceRequestId) return;
     state.sourceItems = data.items || [];
     state.sourcePagination = { ...state.sourcePagination, ...(data.pagination || {}), page };
@@ -320,7 +328,7 @@ async function loadCandidates(page = 1) {
   const requestId = ++candidateRequestId;
   state.candidateLoading = true;
   try {
-    const data = await fetchEduCandidates({ page, page_size: state.candidatePagination.page_size, candidate_status: state.candidateStatus });
+    const data = await fetchEduCandidates({ ...candidateOrder.listSort, page, page_size: state.candidatePagination.page_size, candidate_status: state.candidateStatus });
     if (requestId !== candidateRequestId) return;
     state.candidates = data.items || [];
     state.candidatePagination = { ...state.candidatePagination, ...(data.pagination || {}), page };
@@ -338,7 +346,7 @@ async function loadIssues(page = 1) {
     return;
   }
   try {
-    const data = await fetchEduIssues(state.issueBatchId, { page, page_size: state.issuePagination.page_size });
+    const data = await fetchEduIssues(state.issueBatchId, { ...issueOrder.listSort, page, page_size: state.issuePagination.page_size });
     if (requestId !== issueRequestId) return;
     state.issues = data.items || [];
     state.issuePagination = { ...state.issuePagination, ...(data.pagination || {}), page };
@@ -534,7 +542,7 @@ watch(() => props.sessionKey, () => {
     <el-alert v-if="state.message" :title="state.message" type="warning" :closable="false" show-icon />
     <p v-if="state.tab === 'student'" class="edu-source-hint">学生名单为已发布的全校档案，不按学年、学期筛选。</p>
 
-    <el-table width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" delete-resource="edu.batch" @records-deleted="loadBatches(1)" stripe size="small" v-loading="state.loading" height="100%" class="edu-data-table">
+    <el-table v-bind="batchOrder" width-storage-key="edu-data-panel:state-batches" v-if="state.tab === 'batches'" :data="state.batches" delete-resource="edu.batch" @records-deleted="loadBatches(1)" stripe size="small" v-loading="state.loading" height="100%" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column prop="import_type" label="类型" width="120">
         <template #default="{ row }">{{ typeLabel(row.import_type) }}</template>
@@ -542,11 +550,11 @@ watch(() => props.sessionKey, () => {
       <el-table-column prop="name" label="文件" min-width="220" show-overflow-tooltip />
       <el-table-column prop="academic_year" label="学年" width="110" />
       <el-table-column prop="semester" label="学期" width="70" />
-      <el-table-column label="进度" width="130">
+      <el-table-column column-key="progress" label="进度" width="130">
         <template #default="{ row }"><el-progress :percentage="Number(row.progress || 0)" :stroke-width="8" /></template>
       </el-table-column>
-      <el-table-column label="状态" width="110"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
-      <el-table-column label="数量" width="180"><template #default="{ row }"><span v-if="row.total_rows == null">—</span><span v-else>{{ row.total_rows }} / 有效 {{ row.valid_rows }} / 无效 {{ row.invalid_rows }}</span></template></el-table-column>
+      <el-table-column column-key="status" label="状态" width="110"><template #default="{ row }"><el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
+      <el-table-column column-key="total_rows" label="数量" width="180"><template #default="{ row }"><span v-if="row.total_rows == null">—</span><span v-else>{{ row.total_rows }} / 有效 {{ row.valid_rows }} / 无效 {{ row.invalid_rows }}</span></template></el-table-column>
       <el-table-column row-actions label="操作">
         <template #default="{ row }">
           <el-button link type="primary" @click="openBatch(row)">详情</el-button>
@@ -559,20 +567,20 @@ watch(() => props.sessionKey, () => {
       </el-table-column>
     </el-table>
 
-    <el-table :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" :delete-resource="({student: 'edu.student', teaching_plan: 'edu.teachingPlan', course_offering: 'edu.courseOffering'})[state.tab]" @records-deleted="loadSource(1)" stripe size="small" v-loading="state.sourceLoading" height="100%" class="edu-data-table">
+    <el-table v-bind="sourceOrder" :width-storage-key="`edu-data-panel:state-sourceItems:${state.tab}`" v-else-if="['student', 'teaching_plan', 'course_offering'].includes(state.tab)" :data="state.sourceItems" :delete-resource="({student: 'edu.student', teaching_plan: 'edu.teachingPlan', course_offering: 'edu.courseOffering'})[state.tab]" @records-deleted="loadSource(1)" stripe size="small" v-loading="state.sourceLoading" height="100%" class="edu-data-table">
       <el-table-column type="index" label="序号" width="60" />
       <el-table-column v-if="state.tab === 'student'" prop="student_num" label="学号" width="120" />
       <el-table-column v-if="state.tab === 'student'" prop="student_name" label="学生" width="110" />
       <el-table-column v-if="state.tab !== 'student'" prop="course_code" label="课程代码" width="130" />
       <el-table-column v-if="state.tab !== 'student'" prop="course_name" label="课程名称" min-width="190" show-overflow-tooltip />
       <el-table-column v-if="state.tab !== 'student'" prop="academic_year" label="学年" width="120" />
-      <el-table-column v-if="state.tab !== 'student'" label="学期" width="100"><template #default="{ row }">{{ semesterLabel(row.semester) }}</template></el-table-column>
+      <el-table-column v-if="state.tab !== 'student'" column-key="semester" label="学期" width="100"><template #default="{ row }">{{ semesterLabel(row.semester) }}</template></el-table-column>
       <el-table-column prop="grade_name" label="年级" width="90" />
-      <el-table-column label="学院" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ row.dep_name || row.open_dep_name || '-' }}</template></el-table-column>
+      <el-table-column column-key="dep_name" label="学院" min-width="150" show-overflow-tooltip><template #default="{ row }">{{ row.dep_name || row.open_dep_name || '-' }}</template></el-table-column>
       <el-table-column prop="profession_name" label="专业" min-width="160" show-overflow-tooltip />
       <el-table-column v-if="state.tab === 'student'" prop="class_name" label="班级" min-width="160" />
-      <el-table-column label="来源状态" width="120"><template #default="{ row }">{{ ({ active: '有效', missing: '本批次未出现', deleted: '已删除', inactive: '已失效' })[row.source_status] || row.source_status || '-' }}</template></el-table-column>
-      <el-table-column label="映射状态" width="100"><template #default="{ row }">{{ ({ matched: '已匹配', pending: '待匹配', failed: '匹配失败' })[row.mapping_status] || row.mapping_status || '-' }}</template></el-table-column>
+      <el-table-column column-key="source_status" label="来源状态" width="120"><template #default="{ row }">{{ ({ active: '有效', missing: '本批次未出现', deleted: '已删除', inactive: '已失效' })[row.source_status] || row.source_status || '-' }}</template></el-table-column>
+      <el-table-column column-key="mapping_status" label="映射状态" width="100"><template #default="{ row }">{{ ({ matched: '已匹配', pending: '待匹配', failed: '匹配失败' })[row.mapping_status] || row.mapping_status || '-' }}</template></el-table-column>
     </el-table>
 
     <section v-else-if="state.tab === 'candidates'" class="edu-candidate-section">
@@ -581,7 +589,7 @@ watch(() => props.sessionKey, () => {
           <el-option label="待生成" value="pending" /><el-option label="来源待变更" value="change_pending" /><el-option label="已生成" value="generated" /><el-option label="已忽略" value="ignored" />
         </el-select>
       </div>
-      <el-table width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" delete-resource="edu.candidate" @records-deleted="loadCandidates(1)" stripe size="small" v-loading="state.candidateLoading" height="100%" class="edu-data-table">
+      <el-table v-bind="candidateOrder" width-storage-key="edu-data-panel:state-candidates" :data="state.candidates" delete-resource="edu.candidate" @records-deleted="loadCandidates(1)" stripe size="small" v-loading="state.candidateLoading" height="100%" class="edu-data-table">
         <el-table-column v-if="state.candidateStatus === 'pending'" label="选择" width="60">
           <template #default="{ row }"><el-checkbox :aria-label="`选择${row.name || '课程'}`" :disabled="!props.canConfirm || state.candidateSubmitting" :model-value="state.selectedCandidateIds.includes(Number(row.id))" @change="value => toggleCandidate(row, value)" /></template>
         </el-table-column>
@@ -595,7 +603,7 @@ watch(() => props.sessionKey, () => {
         </el-table-column>
         <el-table-column prop="classification_reason" label="分类依据" min-width="210" show-overflow-tooltip />
         <el-table-column prop="mapping_status" label="映射" width="100" />
-        <el-table-column v-if="['change_pending', 'generated'].includes(state.candidateStatus)" label="业务计划" width="160">
+        <el-table-column v-if="['change_pending', 'generated'].includes(state.candidateStatus)" column-key="generated_business_id" label="业务计划" width="160">
           <template #default="{ row }">
             <span v-if="row.generated_business_id">计划 #{{ row.generated_business_id }}</span>
             <span v-if="!row.source_change && state.candidateStatus === 'change_pending'">待学校管理员核对</span>
@@ -610,13 +618,13 @@ watch(() => props.sessionKey, () => {
       </el-table>
     </section>
 
-    <el-table width-storage-key="edu-data-panel:state-issues" v-else :data="state.issues" stripe size="small" height="100%" class="edu-data-table">
+    <el-table v-bind="issueOrder" width-storage-key="edu-data-panel:state-issues" v-else :data="state.issues" stripe size="small" height="100%" class="edu-data-table">
       <el-table-column prop="batch_id" label="批次" width="80" />
       <el-table-column prop="row_number" label="行号" width="80" />
       <el-table-column prop="field_name" label="字段" width="140" />
       <el-table-column prop="issue_type" label="类型" width="120" />
       <el-table-column prop="message" label="问题" min-width="260" />
-      <el-table-column label="查阅状态" width="100"><template #default="{ row }">{{ String(row.resolved) === 'true' ? '已阅' : '待查阅' }}</template></el-table-column>
+      <el-table-column column-key="resolved" label="查阅状态" width="100"><template #default="{ row }">{{ String(row.resolved) === 'true' ? '已阅' : '待查阅' }}</template></el-table-column>
       <el-table-column row-actions label="操作">
         <template #default="{ row }">
           <el-button v-if="props.canIssue && String(row.resolved) !== 'true'" link type="primary" @click="resolveIssue(row)">标记已阅</el-button>
@@ -674,15 +682,15 @@ watch(() => props.sessionKey, () => {
         <el-alert v-if="Number(state.detail.invalid_rows) > 0" type="warning" :closable="false" title="批次含无效行，请按问题表修正文件，取消原批次后重新上传。" />
         <el-tabs>
           <el-tab-pane label="差异">
-            <el-table width-storage-key="edu-data-panel:state-detail-changes-items" :data="state.detail.changes?.items || []" size="small" max-height="54vh">
-              <el-table-column label="类型" width="80"><template #default="{ row }">{{ ({ created: '新增', updated: '更新', unchanged: '未变化', missing: '缺失', deleted: '删除' })[row.change_type] || row.change_type }}</template></el-table-column>
-              <el-table-column label="数据记录" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ row.after_json?.course_name || row.after_json?.student_name || row.before_json?.course_name || row.source_key }}</template></el-table-column>
-              <el-table-column label="字段差异" min-width="380"><template #default="{ row }"><details class="edu-change-detail"><summary>查看字段变更</summary><EduFieldChanges :value="row.diff_json" /></details></template></el-table-column>
+            <el-table v-bind="changeOrder" width-storage-key="edu-data-panel:state-detail-changes-items" :data="state.detail.changes?.items || []" size="small" max-height="54vh">
+              <el-table-column column-key="change_type" label="类型" width="80"><template #default="{ row }">{{ ({ created: '新增', updated: '更新', unchanged: '未变化', missing: '缺失', deleted: '删除' })[row.change_type] || row.change_type }}</template></el-table-column>
+              <el-table-column column-key="source_key" label="数据记录" min-width="190" show-overflow-tooltip><template #default="{ row }">{{ row.after_json?.course_name || row.after_json?.student_name || row.before_json?.course_name || row.source_key }}</template></el-table-column>
+              <el-table-column column-key="diff_json" label="字段差异" min-width="380"><template #default="{ row }"><details class="edu-change-detail"><summary>查看字段变更</summary><EduFieldChanges :value="row.diff_json" /></details></template></el-table-column>
             </el-table>
             <ListPagination layout="total, prev, pager, next" :current-page="state.detail.changes?.pagination?.page || 1" :page-size="20" :total="state.detail.changes?.pagination?.total || 0" @current-change="loadDetailPage('changes', $event)" />
           </el-tab-pane>
           <el-tab-pane label="问题">
-            <el-table width-storage-key="edu-data-panel:state-detail-issues-items" :data="state.detail.issues?.items || []" size="small"><el-table-column prop="row_number" label="行号" width="80" /><el-table-column prop="field_name" label="字段" width="130" /><el-table-column prop="message" label="问题" min-width="320" /></el-table>
+            <el-table v-bind="detailIssueOrder" width-storage-key="edu-data-panel:state-detail-issues-items" :data="state.detail.issues?.items || []" size="small"><el-table-column prop="row_number" label="行号" width="80" /><el-table-column prop="field_name" label="字段" width="130" /><el-table-column prop="message" label="问题" min-width="320" /></el-table>
             <ListPagination layout="total, prev, pager, next" :current-page="state.detail.issues?.pagination?.page || 1" :page-size="20" :total="state.detail.issues?.pagination?.total || 0" @current-change="loadDetailPage('issues', $event)" />
           </el-tab-pane>
         </el-tabs>

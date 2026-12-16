@@ -7,7 +7,7 @@ import { request } from '../api/client';
 
 const groups = [
   { name: '教务网关', fields: [
-    { key: 'education_origins', label: '允许的教务网关来源', type: 'list', help: '每行一个 HTTPS 来源，可含端口。学校在“教务同步”中选择网关域名，系统按资源添加接口路径。留空会停止所有教务网关取数。' },
+    { key: 'education_origins', label: '允许的教务网关来源', type: 'list', help: '每行一个 HTTPS 来源，可含端口，不含接口路径。临时 HTTP 必须使用私有 IPv4 地址和端口，并由服务器为对应学校单独授权。留空会停止所有教务网关取数。' },
   ] },
   { name: '企业微信代理', fields: [
     { key: 'wechat_proxy_hosts', label: '允许的代理主机', type: 'list', help: '每行一个主机名。实际代理地址在本校企业微信设置中填写，留空会停用所有代理。' },

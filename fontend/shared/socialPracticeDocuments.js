@@ -1,4 +1,4 @@
-import { filterAcademicClasses, filterAcademicProfessions } from './academicCascade';
+import { filterAcademicClasses, listProfessions } from './academicCascade';
 
 export function isHistoricalPractice(row) {
   return Boolean(row.historical_grade) || row.practice_mode === 'historical_grade' || row.source_type === 'historical_grade';
@@ -52,7 +52,7 @@ export function courseExportFields(options, filters) {
   return [
     { key: 'grade_id', label: '年级', options: options.grades.map(item => ({ value: item.grade_id, label: item.grade_name })) },
     { key: 'dep_id', label: '学院', options: options.departments.map(item => ({ value: item.dep_id, label: item.dep_name })) },
-    { key: 'profession_id', label: '专业', options: filterAcademicProfessions(options, filters).map(item => ({ value: item.profession_id, label: item.profession_name })) },
+    { key: 'profession_id', label: '专业', placeholder: '请选择专业', options: listProfessions(options, filters).map(item => ({ value: item.profession_id, label: item.profession_name })) },
     { key: 'class_id', label: '班级', options: filterAcademicClasses(options, filters).map(item => ({ value: item.class_id, label: item.class_name })) },
     { key: 'plan_id', label: '实践计划', options: options.plans.filter(item => !filters.grade_id || item.source_type === 'historical_grade' || Number(item.grade_id) === Number(filters.grade_id) || item.grade_ids?.some(id => Number(id) === Number(filters.grade_id))).map(item => ({ value: item.id, label: item.display_name || item.title })) },
   ];

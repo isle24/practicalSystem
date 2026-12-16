@@ -45,12 +45,12 @@
       </aside>
 
       <section class="support-table">
-        <el-table width-storage-key="doc-center:articles" :data="articles" delete-resource="doc.article" @records-deleted="loadArticles(1)" height="100%" stripe v-loading="loading" @row-click="openDetail">
+        <el-table v-bind="articleOrder" width-storage-key="doc-center:articles" :data="articles" delete-resource="doc.article" @records-deleted="loadArticles(1)" height="100%" stripe v-loading="loading" @row-click="openDetail">
           <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
           <el-table-column prop="title" label="标题" min-width="220" />
           <el-table-column prop="category_name" label="分类" width="130" />
           <el-table-column prop="version" label="版本" width="90" />
-          <el-table-column label="状态" width="96">
+          <el-table-column column-key="status" label="状态" width="96">
             <template #default="{ row }">
               <el-tag :type="statusTagType(row.status)">{{ articleStatusText(row.status) }}</el-tag>
             </template>
@@ -213,6 +213,7 @@
 </template>
 
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BusinessCardList from '../../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../../shared/components/BusinessRecordCheck.vue';
@@ -232,6 +233,8 @@ import {
 } from '../api/system';
 import OperationDialog from './OperationDialog.vue';
 import { tableSequence } from '../utils/table';
+
+const articleOrder = useListOrder(page => loadArticles(page));
 
 const { enabled: directListDelete } = useBusinessRecords('doc.article');
 const props = defineProps({
@@ -318,6 +321,7 @@ async function loadArticles(page = 1) {
   message.value = '';
   try {
     const data = await fetchDocList({
+      ...articleOrder.listSort,
       page,
       page_size: pagination.page_size,
       category_id: filters.category_id || '',

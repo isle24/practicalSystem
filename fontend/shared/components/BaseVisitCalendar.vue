@@ -33,7 +33,9 @@
             :class="{ outside: !day.inMonth, chosen: !calendar.pending && day.date === calendar.date, today: day.date === today }">
             <button type="button" class="day-hit" :aria-label="day.date + '，' + day.items.length + ' 项走访'"
               :aria-pressed="!calendar.pending && day.date === calendar.date" :aria-current="day.date === today ? 'date' : undefined"
-              :disabled="day.date < '2000-01-01' || day.date > '2999-12-31'" @click="pick(day.date)" />
+              :disabled="day.date < '2000-01-01' || day.date > '2999-12-31'"
+              :title="canCreate ? '双击新增走访安排' : undefined"
+              @click="$event.detail < 2 && pick(day.date)" @dblclick="canCreate && emit('create', calendar.date)" />
             <div class="day-heading">
               <span>{{ day.number }}</span><small v-if="day.date === today">今天</small>
               <TriangleAlert v-if="day.conflict" class="warning" :size="14" aria-label="人员时间冲突" />
@@ -65,7 +67,7 @@
             {{ calendar.pending ? '暂无待填时间的安排' : '当天暂无走访安排' }}
           </p>
           <article v-for="row in agenda" :key="row.id" :class="[row.status, { active: activeId === row.id }]">
-            <button class="entry" type="button" :aria-pressed="activeId === row.id" @click="choose(row)">
+            <button class="entry" type="button" aria-haspopup="dialog" @click="act('detail', row)">
               <span class="when"><Clock3 :size="15" /><time>{{ timeText(row) }}</time><span class="badge">{{ statusLabel[row.status] }}</span></span>
               <strong>{{ row.base_name }}</strong>
               <span class="fact"><UserRound :size="15" />{{ [row.teacher_name, row.teacher_department].filter(Boolean).join(' · ') || '未指定负责教师' }}</span>
@@ -95,9 +97,10 @@ import { localDate, visitStatuses } from '../baseVisitCalendar';
 const props = defineProps({
   calendar: { type: Object, required: true },
   mobile: Boolean,
+  canCreate: Boolean,
   canManage: { type: Boolean, default: true },
 });
-const emit = defineEmits(['locate', 'action', 'refresh']);
+const emit = defineEmits(['locate', 'action', 'create', 'refresh']);
 const grid = ref(null);
 const stream = ref(null);
 const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];

@@ -194,7 +194,7 @@
 | --- | --- | --- |
 | `archive.import` | 上传 type=profession/class；确认用返回 type/file_id，无 rows/skip_errors | 最多 5000 行；名称匹配/新增缺失学院、年级、专业/班级，重复跳过。失败行可能已新增依赖；核对逐行/依赖计数，再 archive.list 核对。 |
 | `archive.profession.import` | 上传可带 skip_errors；确认用返回 file_id、用户指定布尔 skip_errors（默认 false） | 只匹配既有有效学院，不建学院/更新重复专业；未同意跳错即停。首100行外仍看完整 C 预览，archive.list（type=profession）回查。 |
-| `internship.base.import` | 上传无附加参数；确认用返回 import_file_id、用户指定布尔 skip_errors（默认 false） | 最多1000行；创建/复用企业、基地、专业关系、年份申报、预算、接纳统计，同年申报不覆盖。未同意跳错即停；internship.bases、internship.base.detail 回查和核对计数。 |
+| `internship.base.import` | 上传无附加参数；确认用返回 import_file_id、用户指定布尔 skip_errors（默认 false） | 最多1000行；按名称新增或更新基地，重名时核对学院和合作单位，空白清空相应资料。不发起申报，不覆盖历史人数。未同意跳错即停；internship.bases、internship.base.detail 回查和核对计数。 |
 | `internship.plan.import` | 上传无附加参数；确认用返回 import_file_id/rows（1至5000行），保留 row_key/完整源字段，用户指定 business_type/business_type_confirmed/duplicate_action | 分类 internship/training/lab/social_practice/ignore；仅 internship 写草稿，其余只记 classified，不代表其他模块已导入。duplicate_action=update 才尝试更新可修改重复项，否则跳过。保留用户选行，internship.plans 核对 ID/草稿/内容。 |
 | `social-practice.plan.import` | 上传无附加参数；确认用返回 import_file_id/rows（1至500行），保留 row_number/完整源字段/有效 approval_flow_id | arguments.rows 已过滤错误行，须展示 preview.items/summary 的错误/未纳入行让用户决定，不静默当作全量。按 source_key 新增/更新草稿并替换范围/默认材料要求/评分规则，已提交/发布跳过。流程/组织无法核实转原界面；social-practice.list、social-practice.detail（plan）回查。 |
 

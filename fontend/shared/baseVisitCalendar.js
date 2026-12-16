@@ -16,13 +16,22 @@ export function localDate(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
 }
 
-export function useBaseVisitCalendar(fetchVisits, reloadList) {
-  const initial = () => ({
-    mode: 'list', date: localDate(), id: null, pending: false, filters: {},
-    loading: false, error: '', items: [],
-  });
+export function useBaseVisitCalendar(fetchVisits, reloadList, sessionKey) {
+  const modeKey = () => `practical:base-visit:mode:${sessionKey()}`;
+  const initial = () => {
+    let mode = 'calendar';
+    try { if (localStorage.getItem(modeKey()) === 'list') mode = 'list'; } catch {}
+    return {
+      mode, date: localDate(), id: null, pending: false, filters: {},
+      loading: false, error: '', items: [],
+    };
+  };
   const calendar = reactive(initial());
   let pageToReload = 0;
+
+  watch(() => calendar.mode, mode => {
+    try { localStorage.setItem(modeKey(), mode); } catch {}
+  });
 
   function locate(row) {
     calendar.mode = 'calendar';

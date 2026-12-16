@@ -24,19 +24,19 @@
     </div>
 
     <section ref="targetRegion" class="support-table" :aria-label="focused.id ? `任务 #${focused.id}` : undefined" :tabindex="focused.id ? -1 : undefined">
-      <el-table ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
+      <el-table v-bind="taskOrder" ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
         <el-table-column v-if="focused.id" prop="id" label="任务号" width="80" align="center" />
         <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <el-table-column prop="file_name" label="文件名" min-width="220">
           <template #default="{ row }">{{ exportTaskName(row) }}</template>
         </el-table-column>
         <el-table-column prop="type" label="类型" width="140" />
-        <el-table-column label="状态" width="100">
+        <el-table-column column-key="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="进度" width="160">
+        <el-table-column column-key="progress" label="进度" width="160">
           <template #default="{ row }">
             <el-progress :percentage="Number(row.progress || 0)" :stroke-width="8" />
           </template>
@@ -45,7 +45,7 @@
         <el-table-column prop="user_name" label="创建人" width="120" />
         <el-table-column prop="created_at" label="创建时间" width="168" />
         <el-table-column prop="finished_at" label="完成时间" width="168" />
-        <el-table-column label="失败原因" min-width="180">
+        <el-table-column column-key="error_message" label="失败原因" min-width="180">
           <template #default="{ row }">
             <span class="log-payload" :title="row.error_message || '-'">{{ row.error_message || '-' }}</span>
           </template>
@@ -78,6 +78,7 @@
 </template>
 
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import FilterToolbar from './FilterToolbar.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ArrowLeft, RefreshCw, Search } from '@lucide/vue';
@@ -85,6 +86,8 @@ import { fetchExportTask, fetchExportTasks, retryExportTask } from '../api/syste
 import { request } from '../api/client';
 import { acknowledgeExportTask, downloadExportTask, exportTaskName } from '../../../shared/exportDownload';
 import { tableSequence } from '../utils/table';
+
+const taskOrder = useListOrder(page => loadTasks(page));
 
 const props = defineProps({ canRetry: Boolean, accountId: Number, target: Object });
 const loading = ref(false);
@@ -210,7 +213,7 @@ async function locateTask({ id, action = 'locate' }) {
 }
 
 function loadTasks(page = 1) {
-  listQuery = { page, page_size: pagination.page_size, status: filters.status, keyword: filters.keyword };
+  listQuery = { ...taskOrder.listSort, page, page_size: pagination.page_size, status: filters.status, keyword: filters.keyword };
   return fetchTaskList();
 }
 

@@ -1,4 +1,5 @@
 <script setup>
+import { orderedRows, useListOrder } from '../utils/tableOrder';
 import { computed, reactive, ref, watch } from 'vue';
 import { Download, Upload } from '@lucide/vue';
 import { ElMessage } from 'element-plus';
@@ -27,7 +28,9 @@ const state = reactive({
 });
 
 const canConfirm = computed(() => Boolean(state.fileId && Number(state.summary?.valid_rows) > 0 && !state.loading && !state.previewLoading));
-const visibleItems = computed(() => state.items.slice((previewPage.value - 1) * previewPageSize, previewPage.value * previewPageSize));
+const visibleItemsOrder = useListOrder(page => { previewPage.value = page; });
+const visibleItemsRows = computed(() => orderedRows(state.items, visibleItemsOrder.listSort));
+const visibleItems = computed(() => visibleItemsRows.value.slice((previewPage.value - 1) * previewPageSize, previewPage.value * previewPageSize));
 
 function reset() {
   previewPage.value = 1;
@@ -107,12 +110,12 @@ watch(() => props.visible, (visible) => {
           <span>重复行 {{ state.summary.duplicate_rows || 0 }}</span>
         </div>
         <el-alert v-if="state.summary.error_rows" title="存在错误行。确认时可选择跳过错误行，只导入可导入的数据。" type="warning" :closable="false" />
-        <el-table width-storage-key="profession-import-dialog:visibleItems" :data="visibleItems" height="360" stripe size="small">
+        <el-table width-storage-key="profession-import-dialog:visibleItems" v-bind="visibleItemsOrder" :data="visibleItems" height="360" stripe size="small">
           <el-table-column prop="row_number" label="行号" width="68" />
           <el-table-column prop="dep_name" label="所属学院" min-width="150" />
           <el-table-column prop="profession_code" label="专业代码" width="110" />
           <el-table-column prop="profession_name" label="专业名称" min-width="170" />
-          <el-table-column label="校验结果" min-width="260">
+          <el-table-column column-key="errors" label="校验结果" min-width="260">
             <template #default="{ row }">
               <span v-if="row.errors?.length" class="profession-import-error">{{ row.errors.join('；') }}</span>
               <span v-else-if="row.duplicate" class="profession-import-warning">重复数据将跳过</span>
@@ -120,7 +123,7 @@ watch(() => props.visible, (visible) => {
             </template>
           </el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="previewPage" layout="total, prev, pager, next" :page-size="previewPageSize" :total="state.items.length" />
+        <ListPagination v-model:current-page="previewPage" layout="total, prev, pager, next" :page-size="previewPageSize" :total="visibleItemsRows.length" />
       </template>
     </div>
     <template #footer>

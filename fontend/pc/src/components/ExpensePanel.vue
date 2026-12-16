@@ -1,4 +1,5 @@
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import { Plus, RefreshCw } from '@lucide/vue';
 import ExpenseWorkspace from '../../../shared/components/ExpenseWorkspace.vue';
 import ExpenseSubjectPanel from '../../../shared/components/ExpenseSubjectPanel.vue';
@@ -14,6 +15,8 @@ import WorkflowInbox from '../../../shared/components/WorkflowInbox.vue';
 import { workflowSnapshot } from '../../../shared/workflowPresentation';
 import ListPagination from './ListPagination.vue';
 import { uploadFile } from '../api/system';
+
+const expenseOrder = useListOrder(page => load(page));
 
 const props = defineProps({ request: { type: Function, required: true }, backendUrl: { type: Function, default: value => value }, accountId: { type: [Number, String], required: true }, openInboxItem: { type: Object, default: null }, canBudget: Boolean, canManageBudget: Boolean, canView: { type: Boolean, default: false }, canCreate: { type: Boolean, default: false }, canExport: { type: Boolean, default: false } });
 const emit = defineEmits(['close-inbox-item']);
@@ -100,7 +103,7 @@ function chineseAmount(cents) {
 async function refreshData(page = pagination.page) {
   if (!alive) return;
   if (!props.canView) { rows.value = []; return; }
-  const list = await props.request(`/expense/list?page=${page}&page_size=${pagination.page_size}`);
+  const list = await props.request(`/expense/list?${new URLSearchParams(expenseOrder.listSort)}&page=${page}&page_size=${pagination.page_size}`);
   if (!alive) return;
   Object.assign(pagination, list.pagination);
   const lastPage = Math.max(1, Math.ceil(pagination.total / pagination.page_size));
@@ -278,7 +281,7 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
       v-bind="view === 'plan' || view === 'college' ? { collegeDetails: view === 'college' } : {}" @open-college="changeView('college')" />
     <template v-else-if="view === 'applications'">
     <ExpenseExcelTools kind="applications" :request="request" :can-export="canExport" :can-import="canCreate" :disabled="busy" @imported="load(1)" />
-    <el-table v-if="rows.length" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" height="100%" class="expense-table expense-list" width-storage-key="expense-list">
+    <el-table v-bind="expenseOrder" v-if="rows.length || expenseOrder.listSort.list_filters" :data="rows" delete-resource="expense.record" @records-deleted="refreshData(1)" row-key="id" height="100%" class="expense-table expense-list" width-storage-key="expense-list">
       <el-table-column prop="code" column-key="code" label="审批编号" min-width="140"><template #default="{ row }">{{ row.code || row.id }}</template></el-table-column>
       <el-table-column prop="title" column-key="title" label="基地" min-width="180"><template #default="{ row }">{{ row.title || row.name || '—' }}</template></el-table-column>
       <el-table-column prop="name" column-key="name" label="单位" min-width="180"><template #default="{ row }">{{ row.name || '—' }}</template></el-table-column>

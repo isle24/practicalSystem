@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 const refreshEvents = new Map([
   ['workflow_inbox', 'practical:workflow-inbox-changed'],
   ['export_tasks', 'practical:export-task-changed'],
+  ['module_sidebar', 'practical:module-sidebar-changed'],
 ]);
 
 /** 单个登录会话的实时通知、重连和离线补取。 */

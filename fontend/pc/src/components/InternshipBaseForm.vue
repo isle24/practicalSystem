@@ -6,8 +6,8 @@
       <template v-if="activeTab === 'profile'">
         <div class="internship-section-head">
           <div>
-            <FormFieldLabel v-if="!readonly" :required="false">基地类型</FormFieldLabel><strong v-else>{{ local.name || '未命名基地' }}</strong>
-            <small>{{ local.base_type === 'temporary' ? '临时基地仅维护必要联系和服务范围' : '长期基地维护完整申报资料' }}</small>
+            <FormFieldLabel v-if="!readonly" :required="false">基地性质</FormFieldLabel><strong v-else>{{ local.name || '未命名基地' }}</strong>
+            <small>{{ local.base_type === 'temporary' ? '临时基地仅维护必要联系和服务范围' : '长期基地可补充指导人员、合作资料和建设预算' }}</small>
           </div>
           <el-segmented v-if="!readonly" v-model="local.base_type" :options="baseTypeOptions" />
           <el-tag v-else :type="local.base_type === 'temporary' ? 'warning' : 'success'">
@@ -50,12 +50,12 @@
 
         <div v-else class="operation-form base-main-form">
           <label>
-            <FormFieldLabel :required="local.base_type !== 'temporary'" :help="local.base_type === 'temporary' ? '留空时按基地地址和负责人生成名称' : ''">基地名称</FormFieldLabel>
-            <input v-model="local.name" :placeholder="local.base_type === 'temporary' ? '留空后按位置和负责人自动生成' : ''">
+            <FormFieldLabel :required="!local.id" help="最多 180 字">基地名称</FormFieldLabel>
+            <input v-model.trim="local.name" maxlength="180" placeholder="请输入基地名称">
           </label>
           <label v-if="local.base_type === 'long_term'"><FormFieldLabel :required="false">基地编号</FormFieldLabel><input v-model="local.code"></label>
           <label><FormFieldLabel :required="false">是否立项</FormFieldLabel><el-switch v-model="local.is_project_approved" active-text="已立项" inactive-text="未立项" aria-label="是否立项" /></label>
-          <label><FormFieldLabel :required="false">启用状态</FormFieldLabel><el-switch v-model="local.status" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="关闭" aria-label="基地启用状态" /></label>
+          <label><FormFieldLabel :required="false">启用状态</FormFieldLabel><el-switch v-model="local.status" :disabled="detail.profile?.base_state === '非正常'" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="关闭" aria-label="基地启用状态" /></label>
           <label>
             <FormFieldLabel :required="false">所属学院</FormFieldLabel>
             <el-select v-model="local.dep_id" clearable filterable placeholder="请选择所属学院">
@@ -284,7 +284,7 @@ const tabs = computed(() => {
     items.push(
       { key: 'people', label: '指导人员', icon: UsersRound, count: local.teachers.length + local.mentors.length },
       { key: 'cooperation', label: '合作单位', icon: Handshake, count: local.existing_sites.length },
-      { key: 'declarations', label: '年度申报', icon: CalendarRange, count: local.declarations.length },
+      { key: 'declarations', label: '历史年度申报', icon: CalendarRange, count: local.declarations.length },
       { key: 'construction', label: '建设与预算', icon: ClipboardList, count: local.budgets.length },
     );
   }

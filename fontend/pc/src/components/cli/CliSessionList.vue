@@ -1,9 +1,12 @@
 <script setup>
+import { useListOrder } from '../../utils/tableOrder';
 import { computed, ref, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { RefreshCw } from '@lucide/vue';
 import { request } from '../../api/client';
 import { cliError, cliMutation, cliTime, cliTimestamp, useCliScope } from '../../utils/cli';
+
+const sessionOrder = useListOrder(page => load(page));
 
 const props = defineProps({ sessionKey: { type: String, required: true }, admin: Boolean });
 const begin = useCliScope(() => props.sessionKey);
@@ -35,7 +38,7 @@ async function load(page = 1) {
   loading.value = true;
   error.value = '';
   try {
-    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ page, page_size: pageSize })}`;
+    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ ...sessionOrder.listSort, page, page_size: pageSize })}`;
     const data = await request(path, scope.options);
     if (!scope.current() || version !== listVersion) return;
     items.value = Array.isArray(data.items) ? data.items : [];
@@ -97,13 +100,13 @@ watch(() => props.sessionKey, key => {
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="message" :title="message" type="success" :closable="false" show-icon />
-    <el-table :data="items" v-loading="loading" stripe empty-text="暂无 CLI 会话" width-storage-key="cli:sessions">
-      <el-table-column v-if="admin" label="账号" min-width="155"><template #default="{ row }"><span>{{ row.account_name || '—' }}</span><small class="cli-cell-secondary">{{ row.login_name }}</small></template></el-table-column>
-      <el-table-column label="设备 / 客户端" min-width="190"><template #default="{ row }"><span>{{ row.device_name || '未命名设备' }}</span><small class="cli-cell-secondary">{{ row.client_name || '—' }} · {{ row.platform || '—' }}</small></template></el-table-column>
-      <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag :type="active(row) ? 'success' : 'info'">{{ status(row) }}</el-tag></template></el-table-column>
-      <el-table-column label="创建时间" min-width="180"><template #default="{ row }">{{ cliTime(row.created_at) }}</template></el-table-column>
-      <el-table-column label="最近使用" min-width="180"><template #default="{ row }">{{ cliTime(row.last_seen_at) }}</template></el-table-column>
-      <el-table-column label="到期时间" min-width="180"><template #default="{ row }">{{ cliTime(row.expires_at) }}</template></el-table-column>
+    <el-table v-bind="sessionOrder" :data="items" v-loading="loading" stripe empty-text="暂无 CLI 会话" width-storage-key="cli:sessions">
+      <el-table-column v-if="admin" column-key="account_name" label="账号" min-width="155"><template #default="{ row }"><span>{{ row.account_name || '—' }}</span><small class="cli-cell-secondary">{{ row.login_name }}</small></template></el-table-column>
+      <el-table-column column-key="device_name" label="设备 / 客户端" min-width="190"><template #default="{ row }"><span>{{ row.device_name || '未命名设备' }}</span><small class="cli-cell-secondary">{{ row.client_name || '—' }} · {{ row.platform || '—' }}</small></template></el-table-column>
+      <el-table-column column-key="status" label="状态" width="90"><template #default="{ row }"><el-tag :type="active(row) ? 'success' : 'info'">{{ status(row) }}</el-tag></template></el-table-column>
+      <el-table-column column-key="created_at" label="创建时间" min-width="180"><template #default="{ row }">{{ cliTime(row.created_at) }}</template></el-table-column>
+      <el-table-column column-key="last_seen_at" label="最近使用" min-width="180"><template #default="{ row }">{{ cliTime(row.last_seen_at) }}</template></el-table-column>
+      <el-table-column column-key="expires_at" label="到期时间" min-width="180"><template #default="{ row }">{{ cliTime(row.expires_at) }}</template></el-table-column>
       <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="danger" :disabled="!active(row) || Boolean(revoking) || !sessionKey" :loading="revoking === row.session_id" @click="revoke(row)">撤销</el-button></template></el-table-column>
     </el-table>
     <ListPagination :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total"

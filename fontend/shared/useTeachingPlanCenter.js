@@ -30,7 +30,7 @@ export function useTeachingPlanCenter(props) {
     options: {}, rows: [], pagination: { page: 1, page_size: 20, total: 0 },
     filters: { keyword: '', academic_year: '', semester: '', stage: '', classification: '', owner_dep_id: '' },
     detail: null, classification: '', supplement: { category_id: '', graduation_cohort_id: '' }, change: null,
-    batches: [], batchPagination: { page: 1, page_size: 10, total: 0 }, batch: null,
+    batchOrder: {}, batches: [], batchPagination: { page: 1, page_size: 10, total: 0 }, batch: null,
     upload: { academic_year: '', semester: '', file: null }, confirmation: '', retainReason: '',
   });
   let alive = true;
@@ -137,7 +137,7 @@ export function useTeachingPlanCenter(props) {
   }
   async function loadBatches(page = 1) {
     state.loading = true;
-    if (await read('batches', () => get('batches', { page, page_size: 10 }), data => {
+    if (await read('batches', () => get('batches', { ...state.batchOrder, page, page_size: 10 }), data => {
       state.batches = data.items || []; state.batchPagination = { ...state.batchPagination, ...data.pagination, page };
     })) state.loading = false;
   }

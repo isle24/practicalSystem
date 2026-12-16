@@ -104,7 +104,7 @@
 <script setup>
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { filterAcademicProfessions, listDepartments } from '../../../shared/academicCascade';
+import { listProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Copy, Plus, Settings, Trash2 } from '@lucide/vue';
 import { ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox } from 'element-plus';
 import {
@@ -150,7 +150,7 @@ const listFilters = computed(() => [
   { key: 'evaluation_status', label: '评价状态', type: 'select', options: [{ value: 'pending', label: '待评价' }, { value: 'submitted', label: '已评价' }] },
   { key: 'keyword', label: '关键词', placeholder: '学生、学号、任务或课程' },
 ]);
-const filteredProfessions = computed(() => filterAcademicProfessions(props.options, filters));
+const filteredProfessions = computed(() => listProfessions(props.options, filters));
 const graduationArrangements = computed(() => (props.options.arrangements || []).filter(item => (
   item.type === 'graduation' || item.category_code === 'graduation' || item.scope_type === 'cohort'
 ) && ['graduation_cohort_id', 'dep_id', 'profession_id'].every(key => !filters[key] || Number(item[key]) === Number(filters[key]))));
@@ -399,7 +399,7 @@ async function saveRule() {
 }
 
 function emptyFilters() {
-  return { graduation_cohort_id: '', dep_id: '', profession_id: '', arrangement_id: '', evaluation_status: '', keyword: '' };
+  return { list_filters: '', sort_by: '', sort_dir: '', graduation_cohort_id: '', dep_id: '', profession_id: '', arrangement_id: '', evaluation_status: '', keyword: '' };
 }
 
 function emptyList() {

@@ -14,7 +14,7 @@ const valueOf = (row, column) => (column.value ? column.value(row) : row[column.
   <component :is="desktopTable" v-if="desktopTable" class="expense-ledger-data" :data="rows" :row-key="rowKey"
     :width-storage-key="storageKey" :empty-text="emptyText" :max-height="maxHeight" size="small">
     <component :is="desktopColumn" v-if="showIndex" type="index" column-key="sequence" label="序号" fixed="left" width="64" align="center" :resizable="false" />
-    <component :is="desktopColumn" v-for="c in columns" :key="c.key" :column-key="c.key" :label="c.label"
+    <component :is="desktopColumn" v-for="c in columns" :key="c.key" :column-key="c.key" :sort-value="c.value" :label="c.label"
       :min-width="c.width || 120" :align="c.align" :fixed="c.fixed">
       <template #default="{ row, $index }"><slot :name="c.key" :row="row" :index="$index">{{ valueOf(row,c) }}</slot></template>
     </component>

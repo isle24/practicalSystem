@@ -417,6 +417,14 @@ export function fetchAdminMenus() {
   return request('/admin/menus');
 }
 
+export function fetchModuleSidebar(module) {
+  return request('/module-sidebar?' + new URLSearchParams({ module }));
+}
+
+export function saveModuleSidebar(payload) {
+  return request('/module-sidebar', { method: 'POST', body: JSON.stringify(payload) });
+}
+
 export function saveMenu(payload) {
   return request('/admin/save-menu', {
     method: 'POST',
@@ -518,6 +526,13 @@ export function saveArchiveItem(payload) {
   return request('/archive/save', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export function moveDepartment(depId, targetId) {
+  return request('/archive/move-department', {
+    method: 'POST',
+    body: JSON.stringify({ dep_id: depId, target_id: targetId }),
   });
 }
 

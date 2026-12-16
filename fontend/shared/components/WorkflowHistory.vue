@@ -5,6 +5,7 @@ import SocialImplementationFields from './SocialImplementationFields.vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { workflowEntityLabels, workflowEventOutcome, workflowPlanFields, workflowSnapshot } from '../workflowPresentation';
+import { profileValue, receptionFields } from '../baseProfile';
 
 const props = defineProps({
   collapseSnapshots: Boolean, initialDecision: String, initialOpinion: String,
@@ -174,6 +175,26 @@ defineExpose({ reload });
     </section>
     <article v-for="instance in items" :key="instance.id" class="workflow-round">
       <div class="workflow-round-title"><strong>第 {{ instance.round }} 轮</strong><span>{{ statusNames[instance.status] || instance.status }}</span><time>{{ instance.created_at }}</time></div>
+      <details v-if="entityType === 'base_application'" class="base-application-snapshot" :open="!collapseSnapshots && instance.id === current?.id">
+        <summary>查看本轮基地申报资料</summary>
+        <dl class="workflow-snapshot">
+          <template v-if="workflowSnapshot(instance).profile_fields">
+            <template v-for="(value, label) in workflowSnapshot(instance).profile_fields" :key="label">
+              <dt>{{ label }}</dt><dd>{{ profileValue(value) }}</dd>
+            </template>
+          </template>
+          <template v-else>
+            <dt>实习基地</dt><dd>{{ instance.snapshot_json.base?.name || workflowSnapshot(instance).base_name || '—' }}</dd>
+            <dt>申报内容</dt><dd>{{ String(workflowSnapshot(instance).description || workflowSnapshot(instance).content || '').replace(/<[^>]*>/g, '') || '—' }}</dd>
+          </template>
+        </dl>
+        <strong>基地当前接纳人数</strong>
+        <dl class="workflow-snapshot">
+          <template v-for="field in receptionFields(instance.reception_stats)" :key="field.label">
+            <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+          </template>
+        </dl>
+      </details>
       <details v-if="entityType === 'practice_expense_plan'" :open="!collapseSnapshots && instance.id === current?.id">
         <summary>查看本轮经费使用计划</summary>
         <p>{{ workflowSnapshot(instance).dep_name }} · {{ workflowSnapshot(instance).academic_year }} 学年 · 第 {{ workflowSnapshot(instance).version_no }} 版 · 合计 {{ formatBudgetAmount(workflowSnapshot(instance).total_cents) }} 元</p>
@@ -234,6 +255,7 @@ defineExpose({ reload });
 .workflow-round { margin-top: 16px; padding: 14px; border: 1px solid var(--line, #e2e7ef); border-radius: 8px; }
 .workflow-round-title { flex-wrap: wrap; }
 .workflow-snapshot { display: grid; grid-template-columns: minmax(76px, auto) minmax(0, 1fr); gap: 8px 12px; }
+.base-application-snapshot dt { max-width: min(12em, 32vw); overflow-wrap: anywhere; }
 .workflow-snapshot dt,.workflow-snapshot small { color: var(--muted, #657185); }
 .workflow-snapshot dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-history time,.workflow-muted,.workflow-events small { font-size: 12px; color: var(--muted, #657185); }

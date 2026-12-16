@@ -176,14 +176,18 @@
         :initially-maximized="win.module.id === 'educationSync' && canViewEducationPlanInbox"
         :active="focusedWindowId === win.id"
         :appearance="desktopStyleMode"
-        :tour-enabled="Boolean(moduleTourKey(win.module))"
+        :tour-enabled="!win.sidebarPreview && Boolean(moduleTourKey(win.module))"
         @focus="focusWindow(win.id)"
         @minimize="minimizeWindow(win.id)"
         @close="closeWindow(win.id)"
         @tour="(element, force) => startModuleTour(win, element, force)"
       >
         <template v-if="win.module.id !== 'profile'" #actions>
-          <button type="button" class="window-guide-button" title="操作说明" @click="openGuide(win)">
+          <button v-if="isDirectSchoolAdmin && hasPermission('log:view') && sidebarItems(win).length" type="button" class="window-guide-button" title="查看模块菜单操作日志" @click="openSidebarLogs">
+            <FileClock :size="14" />
+            <span>操作日志</span>
+          </button>
+          <button v-if="!win.sidebarPreview" type="button" class="window-guide-button" title="操作说明" @click="openGuide(win)">
             <BookOpen :size="14" />
             <span>操作说明</span>
           </button>
@@ -400,14 +404,19 @@
         <div v-else class="app-body" :class="{ 'no-sidebar': !sidebarItems(win).length }">
           <ModuleSidebar
             v-if="sidebarItems(win).length"
+            :key="workspaceContextKey"
+            :module-key="win.module.id"
+            :can-edit="isDirectSchoolAdmin"
+            :role-type="currentRoleType"
             :items="sidebarItems(win)"
             :active-key="practiceSidebarActiveKey(win)"
             :label="win.module.id === 'config' ? '设置' : '模块'"
             :storage-key="moduleSidebarStorageKey(win)"
+            @preview="value => win.sidebarPreview = value"
             @select="panel => activateWindowPanel(win, panel)"
           />
 
-          <BusinessPage class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)" :inline-guide="win.module.id !== 'expenseManage'">
+          <BusinessPage v-show="!win.sidebarPreview" class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)" :inline-guide="win.module.id !== 'expenseManage'">
             <el-alert
               v-if="permissionState.error"
               type="warning"
@@ -449,8 +458,8 @@
                     :title="internshipState.dialog.title"
                     :busy="internshipState.loading"
                     :dialog-class="{
-                        'task-detail-dialog': ['arrangementDetail', 'planDetail', 'implementationDetail', 'base', 'contentDetail', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
-                        'internship-complex-dialog': ['planDetail', 'implementationDetail', 'base', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
+                        'task-detail-dialog': editingBaseApplication || ['catalog', 'arrangementDetail', 'planDetail', 'implementationDetail', 'base', 'contentDetail', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
+                        'internship-complex-dialog': editingBaseApplication || ['catalog', 'planDetail', 'implementationDetail', 'base', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
                     }"
                     @close="closeInternshipDialog"
                   >
@@ -465,6 +474,59 @@
                         @cancel="closeInternshipDialog"
                         @submit="submitInternshipBase"
                       />
+
+                      <InternshipBaseProfile
+                        v-else-if="internshipState.dialog.type === 'catalog'"
+                        v-model="internshipState.baseDetail.profile"
+                        :base="internshipState.baseDetail.item"
+                        :options="internshipState.options"
+                        :source="internshipState.baseDetail.source"
+                        :statistics="internshipState.baseDetail.reception_stats"
+                        :readonly="internshipState.dialog.readonly"
+                        :message="internshipState.message"
+                        :loading="internshipState.loading"
+                        ready
+                        @close="closeInternshipDialog"
+                        @submit="saveCatalogBase"
+                      >
+                        <template v-if="internshipState.dialog.entity === 'base_application'">
+                          <div class="submission-meta">
+                            <el-tag :type="statusTagType(internshipState.dialog.row.status)">{{ statusText(internshipState.dialog.row.status) }}</el-tag>
+                            <span>提交人 {{ internshipState.dialog.row.submitter_name || '—' }}</span>
+                            <span>创建时间 {{ internshipState.dialog.row.created_at || '—' }}</span>
+                            <span>{{ internshipState.dialog.row.profile_json ? '申报资料 · 接纳人数按当前统计显示' : '旧申报未保存完整资料，以下展示当前基地资料' }}</span>
+                          </div>
+                        </template>
+                        <template v-if="internshipState.dialog.entity === 'base_application'" #history>
+                          <div v-if="!internshipState.dialog.row.profile_json" class="legacy-application">
+                            <strong>原申报内容</strong>
+                            <div class="rich-content-view" v-html="safeRichHtml(internshipState.dialog.row.content)" />
+                          </div>
+                          <WorkflowHistory v-if="internshipState.dialog.row.workflow" collapse-snapshots entity-type="base_application" :entity-id="internshipState.dialog.row.id" :account-id="businessAccountId" :request="request" :backend-url="backendUrl" @updated="loadInternshipPanel('baseApplications', 1)" />
+                        </template>
+                      </InternshipBaseProfile>
+
+                      <InternshipBaseProfile
+                        v-else-if="editingBaseApplication"
+                        v-model="internshipState.baseFlowForm.profile"
+                        :base="internshipState.baseDetail.item"
+                        :options="internshipState.options"
+                        :message="internshipState.message"
+                        :source="internshipState.baseDetail.source"
+                        :statistics="internshipState.baseDetail.reception_stats"
+                        :ready="!!internshipState.baseDetail.item && !internshipState.baseDetail.disabled_reason"
+                        :loading="internshipState.loading || internshipState.baseFlowBaseLoading"
+                        application
+                        @close="closeInternshipDialog"
+                        @submit="submitBaseFlow"
+                      >
+                        <label class="picker">
+                          <FormFieldLabel :required="true">实习基地</FormFieldLabel>
+                          <el-select-v2 v-model="internshipState.baseFlowForm.base_id" filterable clearable
+                            :disabled="internshipState.loading || internshipState.baseFlowBaseLoading" placeholder="请选择尚未申报的基地" no-data-text="暂无可申报的基地" no-match-text="没有匹配的可申报基地" :options="applicationBaseOptions"
+                            @change="loadBaseFlowBaseAvailability()" />
+                        </label>
+                      </InternshipBaseProfile>
 
                       <InternshipPlanDetail
                         v-else-if="internshipState.dialog.type === 'planDetail'"
@@ -550,6 +612,8 @@
 
                       <div v-else-if="internshipState.dialog.type === 'baseImport'" class="plan-import-preview">
                         <div class="plan-import-header">
+                          <el-alert type="warning" :closable="false" show-icon
+                            title="同名基地将更新，表中空白会清空对应旧值。导入仅维护基地列表，不发起申报，不更改历史接纳人数。" />
                           <div class="base-import-actions">
                             <span>{{ internshipState.baseImport.file?.name || '实习基地汇总表' }}</span>
                             <el-button :icon="Download" :disabled="internshipState.loading" @click="downloadBaseImportTemplate">下载模板</el-button>
@@ -559,7 +623,7 @@
                             <article><span>基地资料</span><strong>{{ internshipState.baseImport.summary.source_rows }}</strong></article>
                             <article><span>错误行</span><strong>{{ internshipState.baseImport.summary.error_rows }}</strong></article>
                             <article><span>警告行</span><strong>{{ internshipState.baseImport.summary.warning_rows }}</strong></article>
-                            <article><span>重复申报</span><strong>{{ internshipState.baseImport.summary.duplicate_rows }}</strong></article>
+                            <article><span>更新基地</span><strong>{{ internshipState.baseImport.summary.duplicate_rows }}</strong></article>
                           </div>
                           <el-alert
                             v-if="internshipState.message"
@@ -586,16 +650,14 @@
                           </el-table-column>
                           <el-table-column prop="company_name" label="合作或依托单位" min-width="210" />
                           <el-table-column prop="base_category" label="基地类别" min-width="150" />
-                          <el-table-column prop="base_level" label="基地等级" width="100" />
+                          <el-table-column prop="base_level" label="基地类型" width="100" />
                           <el-table-column label="校验结果" width="300" fixed="right">
                             <template #default="{ row }">
                               <div v-if="row.errors?.length || row.warnings?.length" class="import-validation-message">
                                 <p v-for="(message, index) in row.errors || []" :key="`error-${index}`" class="import-error-text">错误：{{ message }}</p>
                                 <p v-for="(message, index) in row.warnings || []" :key="`warning-${index}`" class="import-warning-text">警告：{{ message }}</p>
                               </div>
-                              <span v-else-if="row.duplicate?.declaration_exists">重复申报，将跳过</span>
-                              <span v-else-if="row.duplicate?.base_exists">复用基地，新增年度申报</span>
-                              <span v-else class="import-ok-text">可导入</span>
+                              <span v-if="!row.errors?.length" class="import-ok-text">{{ row.duplicate?.base_id ? '更新基地' : '新增基地' }}</span>
                             </template>
                           </el-table-column>
                         </el-table>
@@ -621,7 +683,6 @@
                           </div>
                           <pre v-else>{{ detailFieldText(field.value) }}</pre>
                         </section>
-                        <WorkflowHistory v-if="internshipState.dialog.entity === 'base_application' && internshipState.dialog.row?.workflow" entity-type="base_application" :entity-id="internshipState.dialog.row.id" :account-id="businessAccountId" :request="request" :backend-url="backendUrl" @updated="loadInternshipPanel('baseApplications', 1)" />
                       </div>
 
                       <div v-else-if="internshipState.dialog.type === 'syllabusGuide'" class="operation-form single syllabus-guide-form">
@@ -851,12 +912,7 @@
                         </label>
                         <label>
                           <FormFieldLabel :required="true">实习基地</FormFieldLabel>
-                          <el-select-v2 v-model="internshipState.baseFlowForm.base_id" clearable filterable placeholder="请选择实习基地" :options="baseFlowBaseOptions" :props="{ label: 'name', value: 'id' }" @change="loadBaseFlowBaseAvailability" />
-                        </label>
-                        <label v-if="internshipState.baseFlowForm.type === 'application'">
-                          <FormFieldLabel :required="false">基地启用状态</FormFieldLabel>
-                          <el-switch v-model="internshipState.baseFlowForm.base_status" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="关闭" :loading="internshipState.baseFlowBaseLoading" :disabled="!internshipState.baseFlowCanManage || internshipState.baseFlowBaseLoading || internshipState.loading" aria-label="关联基地启用状态" />
-                          <small>{{ internshipState.baseFlowCanManage ? '保存时同步修改关联基地的可用状态' : '请选择管理范围内的基地' }}</small>
+                          <el-select-v2 v-model="internshipState.baseFlowForm.base_id" clearable filterable placeholder="请选择实习基地" :options="baseFlowBaseOptions" :props="{ label: 'name', value: 'id' }" />
                         </label>
                         <label>
                           <FormFieldLabel :required="false" help="留空时使用基地所属学院。">学院</FormFieldLabel>
@@ -865,13 +921,6 @@
                         <label>
                           <FormFieldLabel :required="true">标题</FormFieldLabel>
                           <input v-model="internshipState.baseFlowForm.title">
-                        </label>
-                        <label v-if="internshipState.baseFlowForm.type === 'application'">
-                          <FormFieldLabel :required="false" help="默认固定基地。">基地类型</FormFieldLabel>
-                          <el-select v-model="internshipState.baseFlowForm.base_type" placeholder="请选择基地类型">
-                            <el-option label="固定基地" value="fixed" />
-                            <el-option label="实习点" value="spot" />
-                          </el-select>
                         </label>
                         <label v-if="internshipState.baseFlowForm.type === 'usage'">
                           <FormFieldLabel :required="false">使用类型</FormFieldLabel>
@@ -1032,7 +1081,7 @@
                         </div>
                       </div>
 
-                      <footer v-if="!['base', 'planDetail', 'implementationDetail'].includes(internshipState.dialog.type)">
+                      <footer v-if="!editingBaseApplication && !['base', 'catalog', 'planDetail', 'implementationDetail'].includes(internshipState.dialog.type)">
                         <el-button @click="closeInternshipDialog">{{ internshipState.dialog.type === 'contentDetail' ? '关闭' : '取消' }}</el-button>
                         <template v-if="internshipState.dialog.type === 'plan'">
                           <el-button :disabled="internshipState.loading" :loading="internshipState.loading" @click="submitInternshipPlan('draft')">保存草稿</el-button>
@@ -1189,48 +1238,51 @@
                     />
                   </template>
 
-                  <template v-else-if="win.panel === 'baseFlows'">
-                    <DataListPanel page-toolbar :delete-resource="internshipResource('baseFlows')"
-                      :columns="internshipListConfigs.baseFlows.columns"
-                      :filters="internshipListConfigs.baseFlows.filters"
-                      :filter-values="internshipState.filters.baseFlows"
+                  <template v-else-if="['baseCatalog', 'baseFlows'].includes(win.panel)">
+                    <DataListPanel page-toolbar :delete-resource="win.panel === 'baseCatalog' ? internshipResource(win.panel) : ''"
+                      :columns="internshipListConfigs[win.panel].columns"
+                      :filters="internshipListConfigs[win.panel].filters"
+                      :filter-values="internshipState.filters[win.panel]"
 
                       :reserve-selection="false"
                       :loading="internshipState.loading"
-                      :pagination="internshipState.lists.baseFlows.pagination"
-                      :rows="internshipState.lists.baseFlows.items"
-                      :storage-key="dataListStorageKey(win, 'baseFlows')"
-                      @filter-change="setInternshipFilter('baseFlows', $event)"
-                      @page-change="page => loadInternshipPanel('baseFlows', page)"
-                      @reset="resetInternshipFilters('baseFlows')"
-                      @search="loadInternshipPanel('baseFlows', 1)"
+                      :pagination="internshipState.lists[win.panel].pagination"
+                      :rows="internshipState.lists[win.panel].items"
+                      :storage-key="dataListStorageKey(win, win.panel)"
+                      @filter-change="setInternshipFilter(win.panel, $event)"
+                      @page-change="page => loadInternshipPanel(win.panel, page)"
+                      @reset="resetInternshipFilters(win.panel)"
+                      @search="loadInternshipPanel(win.panel, 1)"
 
                     >
                       <template #toolbar>
-                        <el-button v-if="canManageInternship" :icon="Plus" @click="openBaseDialog()">
+                        <span v-if="win.panel === 'baseFlows'">年度接纳人数按预算学年起始年统计，有已通过的实施表时以审批合计为准。</span>
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Plus" @click="openBaseDialog()">
                           新增基地
                         </el-button>
-                        <el-button v-if="canManageInternship" :icon="Download" :loading="internshipState.loading" @click="downloadBaseImportTemplate">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Download" :loading="internshipState.loading" @click="downloadBaseImportTemplate">
                           下载模板
                         </el-button>
-                        <el-button v-if="canManageInternship" :icon="Upload" :loading="internshipState.importing" @click="chooseBaseImportExcel">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Upload" :loading="internshipState.importing" @click="chooseBaseImportExcel">
                           导入基地
                         </el-button>
                       </template>
                       <template #cell-status="{ row }">
-                        <el-switch :model-value="row.status === 'enabled'" active-text="启用" inactive-text="关闭" inline-prompt :width="54" :loading="Boolean(internshipState.baseStatusSaving[row.id])" :disabled="!canManageInternship || internshipState.loading" :aria-label="`${row.name}启用状态`" :before-change="() => changeBaseAvailability(row.id, row.status === 'enabled' ? 'disabled' : 'enabled', 'baseFlows')" />
+                        <span v-if="win.panel === 'baseFlows'">{{ row.status === 'enabled' ? '启用' : '停用' }}</span>
+                        <el-switch v-else :model-value="row.status === 'enabled'" active-text="启用" inactive-text="停用" inline-prompt :width="54" :loading="Boolean(internshipState.baseStatusSaving[row.id])" :disabled="!canManageInternship || internshipState.loading || row.base_state === '非正常'" :title="row.base_state === '非正常' ? '请先修改非正常的基地状态' : ''" :aria-label="`${row.name}启用状态`" :before-change="() => changeBaseAvailability(row.id, row.status === 'enabled' ? 'disabled' : 'enabled', win.panel)" />
                       </template>
                       <template #actions="{ row }">
-                        <el-button size="small" type="primary" plain @click="openBaseDialog(row, true)">
+                        <el-button size="small" type="primary" plain @click="openBaseDialog(row, 'view')">
                           查看
                         </el-button>
-                        <el-button v-if="canManageInternship" link type="primary" @click="openBaseDialog(row)">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="primary" @click="openBaseDialog(row)">
                           编辑
                         </el-button>
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="primary" @click="openBaseDialog(row, 'base')">扩展资料</el-button>
                         <el-button v-if="canManageInternship && row.base_type === 'long_term'" link type="success" @click="exportBaseDocument(row)">
                           导出 Word
                         </el-button>
-                        <el-button v-if="canManageInternship" link type="danger" @click="removeSingleBase(row)">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="danger" @click="removeSingleBase(row, win.panel)">
                           删除
                         </el-button>
                       </template>
@@ -1260,8 +1312,7 @@
                         </el-button>
                       </template>
                       <template #cell-base_status="{ row }">
-                        <el-switch v-if="row.base_status" :model-value="row.base_status === 'enabled'" active-text="启用" inactive-text="关闭" inline-prompt :width="54" :loading="Boolean(internshipState.baseStatusSaving[row.base_id])" :disabled="!canManageInternship || !row.can_manage_base || internshipState.loading" :aria-label="`${row.base_name}启用状态`" :before-change="() => changeBaseAvailability(row.base_id, row.base_status === 'enabled' ? 'disabled' : 'enabled', win.panel)" />
-                        <span v-else>—</span>
+                        <span>{{ row.base_status === 'enabled' ? '启用' : row.base_status === 'disabled' ? '停用' : '—' }}</span>
                       </template>
                       <template #actions="{ row }">
                         <el-button size="small" type="primary" plain @click="openInternshipContentDetail(win.panel, row)">
@@ -1281,9 +1332,6 @@
                         </el-button>
                         <el-button link type="primary" @click="openTimelineDialog(baseFlowEntity(row), row)">
                           记录
-                        </el-button>
-                        <el-button v-if="win.panel === 'baseApplications' && canManageInternship && row.can_manage_base" link type="danger" @click="removeSingleBase({ id: row.base_id, name: row.base_name }, win.panel)">
-                          删除基地
                         </el-button>
                       </template>
                     </DataListPanel>
@@ -2295,7 +2343,7 @@
                           <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.dep_id" class="filter-select" clearable filterable placeholder="请选择学院" @change="refreshPracticeScheduleBoard(win.module.id)" :options="listDepartments(practiceModuleState(win.module.id).options, 'practice')" :props="{ label: 'dep_name', value: 'dep_id' }" />
                         </label>
                         <label class="data-list-filter-field">
-                          <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.profession_id" class="filter-select" clearable filterable placeholder="请选择专业" @change="refreshPracticeScheduleBoard(win.module.id)" :options="practiceScheduleProfessionOptions(win.module.id)" :props="{ label: 'profession_name', value: 'profession_id' }" />
+                          <el-select-v2 v-model="practiceModuleState(win.module.id).filters.schedules.profession_id" :disabled="!practiceModuleState(win.module.id).filters.schedules.dep_id" class="filter-select" clearable filterable placeholder="请选择专业" @change="refreshPracticeScheduleBoard(win.module.id)" :options="practiceScheduleProfessionOptions(win.module.id)" :props="{ label: 'profession_name', value: 'profession_id' }" />
                         </label>
                       </FilterToolbar>
                       <div class="data-list-actions">
@@ -2605,22 +2653,22 @@
                         <el-alert v-if="userAdminState.message" :title="userAdminState.message" type="warning" :closable="false" />
                         <template v-if="userAdminState.detailMode === 'logs'">
                           <el-table :width-storage-key="`app:userAdminState-detail-logs:${win.module.id}:${win.panel}`"
-                            :data="userAdminState.detail.logs"
+                            v-bind="userLogOrder" :data="userAdminState.detail.logs"
                             height="340"
                             stripe
                             v-loading="userAdminState.detailLoading"
                           >
                             <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, userAdminState.detailPagination)" />
                             <el-table-column prop="id" label="ID" width="76" />
-                            <el-table-column label="操作" min-width="180">
+                            <el-table-column column-key="action" label="操作" min-width="180">
                               <template #default="{ row }">
                                 {{ row.operation || row.action || row.path || '-' }}
                               </template>
                             </el-table-column>
-                            <el-table-column label="登录方式 / 结果" width="155" :formatter="logLoginText" />
-                            <el-table-column label="终端" width="165" :formatter="row => row.terminal || '—'" />
+                            <el-table-column column-key="login_method" label="登录方式 / 结果" width="155" :formatter="logLoginText" />
+                            <el-table-column column-key="terminal" label="终端" width="165" :formatter="row => row.terminal || '—'" />
                             <el-table-column prop="ip" label="IP" width="130" />
-                            <el-table-column label="内容" min-width="240">
+                            <el-table-column column-key="request" label="内容" min-width="240">
                               <template #default="{ row }">
                                 {{ logPayloadText(row.payload) }}
                               </template>
@@ -2686,7 +2734,7 @@
                   <small v-if="userAdminState.message">{{ userAdminState.message }}</small>
                 </div>
 
-                <div v-else-if="isArchiveManageWindow(win)" class="admin-panel archive-panel">
+                <div v-else-if="isArchiveManageWindow(win)" class="admin-panel archive-panel" :class="{ 'department-archive': archiveTypeForWindow(win) === 'department' }">
                   <PageHeading :title="archiveDefinitionForWindow(win).name + '管理'">
                     <el-button :icon="RefreshCw" :loading="archiveStateForWindow(win).loading" @click="loadArchiveItems(archiveTypeForWindow(win), archiveStateForWindow(win).pagination.page)">
                       刷新
@@ -2754,15 +2802,21 @@
                     </div>
                     </div>
                   </div>
-                  <el-table :width-storage-key="`app:archiveStateForWindow-win-items:${win.module.id}:${win.panel}`" :data="archiveStateForWindow(win).items" :delete-resource="'archive.' + archiveTypeForWindow(win)" @records-deleted="loadArchiveItems(archiveTypeForWindow(win), 1)" height="100%" stripe highlight-current-row @row-click="archiveStateForWindow(win).message = ''">
-                    <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, archiveStateForWindow(win).pagination)" />
+                  <el-table :width-storage-key="`app:archiveStateForWindow-win-items:${win.module.id}:${win.panel}`" :data="archiveTypeForWindow(win) === 'department' ? orderedDepartments : archiveStateForWindow(win).items" :list-sort="archiveStateForWindow(win).filters" @list-sort="sort => sortArchive(archiveTypeForWindow(win), sort)" :row-key="archiveTypeForWindow(win) === 'department' ? 'dep_id' : undefined" :delete-resource="'archive.' + archiveTypeForWindow(win)" @records-deleted="loadArchiveItems(archiveTypeForWindow(win), 1)" height="100%" stripe highlight-current-row @row-click="archiveStateForWindow(win).message = ''">
+                    <DepartmentOrderColumn
+                      v-if="archiveTypeForWindow(win) === 'department' && canOrderDepartments && !archiveStates.department.pagination.filtered && !archiveStates.department.filters.sort_by && !archiveStates.department.filters.list_filters"
+                      :items="archiveStates.department.items"
+                      :loading="archiveStates.department.loading"
+                      @move="moveDepartmentRow"
+                    />
+                    <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, archiveStateForWindow(win).pagination)" />
                     <el-table-column :prop="archiveIdFieldForWindow(win)" label="ID" width="76" />
                     <el-table-column
                       v-for="field in archiveTableFieldsForWindow(win)"
                       :key="field.key"
                       :prop="field.key"
                       :label="field.label"
-                      min-width="120"
+                      :min-width="field.minWidth || 120"
                     >
                       <template #default="{ row }">
                         {{ archiveFieldText(field, row[field.key]) }}
@@ -2777,7 +2831,15 @@
                   </el-table>
                   <div class="archive-pagination data-list-pagination">
                     <span>共 {{ archiveStateForWindow(win).pagination.total || 0 }} 条</span>
+                    <template v-if="archiveTypeForWindow(win) === 'department'">
+                      <template v-if="canOrderDepartments">
+                        <el-button v-if="archiveStates.department.pagination.filtered" link type="primary" :disabled="archiveStates.department.loading" @click="resetArchiveFilters('department')">显示全部并排序</el-button>
+                        <span v-else-if="archiveStates.department.filters.sort_by || archiveStates.department.filters.list_filters">取消表头排序和筛选后，可拖动序号保存学院顺序</span>
+                        <span v-else-if="archiveStates.department.items.length > 1">拖动序号旁的手柄调整顺序，松开即保存</span>
+                      </template>
+                    </template>
                     <ListPagination
+                      v-else
                       size="small"
                       layout="prev, pager, next"
                       :current-page="archiveStateForWindow(win).pagination.page || 1"
@@ -2968,6 +3030,7 @@
                 />
                 <NotebookPanel page-heading="PageHeading" v-else-if="win.module.id === 'notebook'" :key="noteSessionKey" :ref="el => setNotebookRef(win.id, el)" :request="request" :session-key="noteSessionKey" />
                 <ReleaseNotesPanel page-heading="PageHeading" v-else-if="win.module.id === 'releaseNotes'" :request="request" />
+                <ListFilterSettings v-else-if="win.module.id === 'config' && win.panel === 'listFilters' && canManageConfig" :key="workspaceContextKey" :catalog="filterCatalog" />
                 <SchoolSettingsPanel v-else-if="win.module.id === 'config' && win.panel === 'schoolAppearance' && canManageConfig" :super-admin="permissionState.context.role_type === 'super_admin' && !permissionState.context.sso_impersonated" @updated="applyLoginPageData" />
                 <CliPolicyPanel v-else-if="win.module.id === 'config' && win.panel === 'cliAuthorization' && canManageConfig" :key="cliSessionKey" :session-key="cliSessionKey" :public-origin="publicSchoolOrigin" />
                 <SsoClientPanel v-else-if="win.module.id === 'config' && win.panel === 'ssoClients' && canManageConfig" />
@@ -3362,7 +3425,7 @@
                         </div>
                       </div>
                       <div class="message-template-table">
-                        <el-table :width-storage-key="`app:messageState-templates:${win.module.id}:${win.panel}`" :data="messageState.templates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageState.templateLoading">
+                        <el-table v-bind="templateOrder" :width-storage-key="`app:messageState-templates:${win.module.id}:${win.panel}`" :data="messageState.templates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageState.templateLoading">
                           <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, messageState.templatePagination)" />
                           <template #empty>
                             <div class="template-empty-state">
@@ -3381,14 +3444,14 @@
                           </template>
                           <el-table-column prop="name" label="模板名称" min-width="150" />
                           <el-table-column prop="code" label="模板编码" min-width="180" />
-                          <el-table-column label="类型" width="100">
+                          <el-table-column column-key="type" label="类型" width="100">
                             <template #default="{ row }">{{ messageTypeText(row.type) }}</template>
                           </el-table-column>
-                          <el-table-column label="级别" width="90">
+                          <el-table-column column-key="level" label="级别" width="90">
                             <template #default="{ row }">{{ messageLevelText(row.level) }}</template>
                           </el-table-column>
                           <el-table-column prop="title_tpl" label="标题模板" min-width="210" show-overflow-tooltip />
-                          <el-table-column label="状态" width="90">
+                          <el-table-column column-key="status" label="状态" width="90">
                             <template #default="{ row }">
                               <el-tag :type="row.status === 'enabled' ? 'success' : 'info'" size="small">{{ row.status === 'enabled' ? '启用' : '停用' }}</el-tag>
                             </template>
@@ -3474,9 +3537,9 @@
                       读取
                     </el-button>
                   </template></FilterToolbar>
-                  <el-table :width-storage-key="`app:fileState-items:${win.module.id}:${win.panel}`" :data="fileState.items" delete-resource="file.item" @records-deleted="loadFiles(1)" height="100%" stripe>
+                  <el-table v-bind="fileOrder" :width-storage-key="`app:fileState-items:${win.module.id}:${win.panel}`" :data="fileState.items" delete-resource="file.item" @records-deleted="loadFiles(1)" height="100%" stripe>
                     <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, fileState.pagination)" />
-                    <el-table-column label="文件" min-width="220">
+                    <el-table-column column-key="name" label="文件" min-width="220">
                       <template #default="{ row }">
                         <div class="file-cell">
                           <FolderOpen :size="17" />
@@ -3487,23 +3550,23 @@
                         </div>
                       </template>
                     </el-table-column>
-                    <el-table-column label="分类" width="110">
+                    <el-table-column column-key="category" label="分类" width="110">
                       <template #default="{ row }">
                         <el-tag>{{ fileCategoryText(row.category) }}</el-tag>
                       </template>
                     </el-table-column>
-                    <el-table-column label="大小" width="100">
+                    <el-table-column column-key="size" label="大小" width="100">
                       <template #default="{ row }">
                         {{ formatFileSize(row.blob.size) }}
                       </template>
                     </el-table-column>
-                    <el-table-column label="上传人" min-width="140">
+                    <el-table-column column-key="uploader_name" label="上传人" min-width="140">
                       <template #default="{ row }">
                         {{ row.uploader.name || row.uploader.login_name || '-' }}
                       </template>
                     </el-table-column>
                     <el-table-column prop="created_at" label="上传时间" width="168" />
-                    <el-table-column label="设备信息" min-width="220">
+                    <el-table-column column-key="client" label="设备信息" min-width="220">
                       <template #default="{ row }">
                         <div class="device-cell">
                           <HardDrive :size="16" />
@@ -3514,7 +3577,7 @@
                         </div>
                       </template>
                     </el-table-column>
-                    <el-table-column label="状态" width="96">
+                    <el-table-column column-key="status" label="状态" width="96">
                       <template #default="{ row }">
                         <el-tag :type="row.status === 'deleted' ? 'info' : 'success'">
                           {{ row.status === 'deleted' ? '已删除' : '正常' }}
@@ -3768,8 +3831,8 @@
                       </template>
                     </el-table-column>
                     <el-table-column label="操作" width="90" fixed="right">
-                      <template #default="{ $index }">
-                        <el-button link type="danger" @click="removeScopeRow($index)">
+                      <template #default="{ row }">
+                        <el-button link type="danger" @click="removeScopeRow(row)">
                           移除
                         </el-button>
                       </template>
@@ -3872,19 +3935,19 @@
                     <template #actions><el-button type="primary" :icon="Search" :loading="logState.loading" @click="loadLogs(1)">
                       查询
                     </el-button>
-                    <el-button :icon="RefreshCw" :loading="logState.loading" @click="resetLogFilters">
+                    <el-button :icon="RefreshCw" :loading="logState.loading" @click="resetLogFilters()">
                       重置
                     </el-button>
                   </template></FilterToolbar>
-                  <el-table :width-storage-key="`app:logState-items:${win.module.id}:${win.panel}`" :data="logState.items" height="100%" stripe>
+                  <el-table :width-storage-key="`app:logState-items:${win.module.id}:${win.panel}`" v-bind="logOrder" :data="logState.items" height="100%" stripe>
                     <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, logState.pagination)" />
                     <el-table-column prop="created_at" label="时间" width="168" />
-                    <el-table-column label="账号" min-width="150">
+                    <el-table-column column-key="user_name" label="账号" min-width="150">
                       <template #default="{ row }">
                         {{ row.user_name || row.login_name || row.account_id || '-' }}
                       </template>
                     </el-table-column>
-                    <el-table-column label="操作 / 接口" min-width="280">
+                    <el-table-column column-key="action" label="操作 / 接口" min-width="280">
                       <template #default="{ row }">
                         <span class="log-endpoint">
                           <em>{{ row.method || logMethodText(row.action) }}</em>
@@ -3895,36 +3958,36 @@
                         </span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="登录方式 / 结果" width="155" :formatter="logLoginText" />
-                    <el-table-column label="终端" width="165" :formatter="row => row.terminal || '—'" />
-                    <el-table-column label="HTTP" width="96">
+                    <el-table-column column-key="login_method" label="登录方式 / 结果" width="155" :formatter="logLoginText" />
+                    <el-table-column column-key="terminal" label="终端" width="165" :formatter="row => row.terminal || '—'" />
+                    <el-table-column column-key="http_status" label="HTTP" width="96">
                       <template #default="{ row }">
                         <el-tag :type="logStatusTagType(row.status_code)">
                           {{ row.status_code || '-' }}
                         </el-tag>
                       </template>
                     </el-table-column>
-                    <el-table-column label="业务码" width="96">
+                    <el-table-column column-key="response_code" label="业务码" width="96">
                       <template #default="{ row }">
                         <el-tag :type="row.response_code == null ? 'info' : Number(row.response_code) === 0 ? 'success' : 'warning'">
                           {{ row.response_code ?? '-' }}
                         </el-tag>
                       </template>
                     </el-table-column>
-                    <el-table-column label="耗时" width="98">
+                    <el-table-column column-key="duration_ms" label="耗时" width="98">
                       <template #default="{ row }">
                         {{ logDurationText(row.duration_ms) }}
                       </template>
                     </el-table-column>
                     <el-table-column prop="ip" label="IP" width="140" />
-                    <el-table-column label="响应消息" min-width="220">
+                    <el-table-column column-key="response_message" label="响应消息" min-width="220">
                       <template #default="{ row }">
                         <span class="log-payload" :title="row.payload?.login_failure_reason || row.response_message || row.error || '-'">
                           {{ row.payload?.login_failure_reason || row.response_message || row.error || '-' }}
                         </span>
                       </template>
                     </el-table-column>
-                    <el-table-column label="请求摘要" min-width="240">
+                    <el-table-column column-key="request" label="请求摘要" min-width="240">
                       <template #default="{ row }">
                         <span class="log-payload" :title="payloadText(row.payload)">{{ payloadText(row.payload) }}</span>
                       </template>
@@ -4003,7 +4066,7 @@
                       </label>
                       <label :class="{ 'filter-active': hasFilterValue(statState.filters.profession_id) }">
                         <span>专业</span>
-                        <el-select-v2 v-model="statState.filters.profession_id" class="filter-select" :class="{ 'is-filter-active': hasFilterValue(statState.filters.profession_id) }" clearable filterable placeholder="全部" @change="handleStatFilterChange('profession_id')" :options="statProfessionOptions()" :props="{ label: 'label', value: 'value' }" />
+                        <el-select-v2 v-model="statState.filters.profession_id" class="filter-select" :class="{ 'is-filter-active': hasFilterValue(statState.filters.profession_id) }" clearable filterable placeholder="请选择专业" :disabled="!statState.filters.dep_id" @change="handleStatFilterChange('profession_id')" :options="statProfessionOptions()" :props="{ label: 'label', value: 'value' }" />
                       </label>
                       <label :class="{ 'filter-active': hasFilterValue(statState.filters.class_id) }">
                         <span>班级</span>
@@ -4096,6 +4159,7 @@
                         </div>
                         <div class="course-score-scroll">
                           <CourseScoreTable
+                            v-bind="statOrder"
                             :rows="statState.rows"
                             v-model:selected-student-ids="statState.selectedStudentIds"
                             :attendance-indexes="scoreSheetAttendanceIndexes"
@@ -4112,7 +4176,7 @@
                           <span>生成时间：{{ statState.generated_at || '-' }}</span>
                         </footer>
                       </section>
-                      <el-table :width-storage-key="`app:statState-rows:${win.module.id}:${win.panel}:${currentStatReport.key}`" v-else :data="statState.rows" height="100%" stripe v-loading="statState.loading">
+                      <el-table v-bind="statOrder" :width-storage-key="`app:statState-rows:${win.module.id}:${win.panel}:${currentStatReport.key}`" v-else :data="statState.rows" height="100%" stripe v-loading="statState.loading">
                         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, statState.pagination)" />
                         <el-table-column
                           v-for="column in currentStatColumns"
@@ -4548,17 +4612,19 @@
 </template>
 
 <script setup>
+import { orderedRows, useListOrder } from './utils/tableOrder';
 import '../../shared/loginIcons.css';
 import BusinessCardList from '../../shared/components/BusinessCardList.vue';
 import BusinessRecordCheck from '../../shared/components/BusinessRecordCheck.vue';
 import { BUSINESS_RECORD_SESSION, internshipResource, isSchoolWideAdminRole, practiceResource } from '../../shared/businessRecords';
 import { useWechatBinding } from '../../shared/useWechatBinding';
-import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listDepartments } from '../../shared/academicCascade.js';
+import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listProfessions, listDepartments } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
 import { closeFilePreview, previewFile } from '../../shared/filePreview';
 import ClientDownloadButton from './components/ClientDownloadButton.vue';
 import RemoteAccountSelect from './components/RemoteAccountSelect.vue';
 import { normalizeTimelineCycles, trustedImportHistory } from '../../shared/workflowPresentation';
+import { profileValue, receptionYears } from '../../shared/baseProfile';
 import SchoolDemoSwitcher from '../../shared/components/SchoolDemoSwitcher.vue';
 import { schoolDemo } from '../../shared/schoolDemo';
 import BusinessPage from './components/BusinessPage.vue';
@@ -4580,6 +4646,7 @@ import WechatLogin from '../../shared/components/WechatLogin.vue';
 import IamLogin from '../../shared/components/IamLogin.vue';
 import EmbeddedExternalPage from './components/EmbeddedExternalPage.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
+import { provideTableFilters } from './utils/tableFilters';
 import { TABLE_WIDTH_SCOPE } from './utils/tableWidths';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
@@ -4654,6 +4721,7 @@ import DesktopDownloadTaskStrip from './components/DesktopDownloadTaskStrip.vue'
 import IconUpload from './components/IconUpload.vue';
 import ModuleCollection from './components/ModuleCollection.vue';
 import ModuleSidebar from './components/ModuleSidebar.vue';
+import DepartmentOrderColumn from './components/DepartmentOrderColumn.vue';
 import OperationDialog from './components/OperationDialog.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
 import { DEFAULT_DESKTOP_MODULE_IDS, useDesktopLauncher } from './composables/useDesktopLauncher';
@@ -4780,6 +4848,7 @@ import {
   resetAdminAccountPassword,
   reviewPracticeItem,
   saveArchiveItem,
+  moveDepartment,
   saveAdminAccount,
   saveInternshipArrangement,
   saveInternshipArrangementChange,
@@ -4820,6 +4889,12 @@ import {
 } from './api/system';
 import { asyncPanel } from '../../shared/asyncPanel';
 
+const templateOrder = useListOrder(page => loadMessageTemplates(page));
+const logOrder = useListOrder(page => loadLogs(page));
+const userLogOrder = useListOrder(page => loadUserDetailPage(page));
+const fileOrder = useListOrder(page => loadFiles(page));
+const statOrder = useListOrder(page => loadStats(page));
+
 const PreviewCacheSettings = asyncPanel(() => import('./components/PreviewCacheSettings.vue'));
 const CliPolicyPanel = asyncPanel(() => import('./components/cli/CliPolicyPanel.vue'));
 const CliAccessEntry = asyncPanel(() => import('./components/cli/CliAccessEntry.vue'));
@@ -4851,10 +4926,12 @@ const EnterpriseEvaluationPanel = asyncPanel(() => import('./components/Enterpri
 const ExportTaskCenter = asyncPanel(() => import('./components/ExportTaskCenter.vue'));
 const InternshipArchiveDetail = asyncPanel(() => import('./components/InternshipArchiveDetail.vue'));
 const InternshipArchiveRequirementDialog = asyncPanel(() => import('./components/InternshipArchiveRequirementDialog.vue'));
+const InternshipBaseProfile = asyncPanel(() => import('./components/InternshipBaseProfile.vue'));
 const InternshipBaseForm = asyncPanel(() => import('./components/InternshipBaseForm.vue'));
 const InternshipImplementationDetail = asyncPanel(() => import('./components/InternshipImplementationDetail.vue'));
 const InternshipPlanDetail = asyncPanel(() => import('./components/InternshipPlanDetail.vue'));
 const MenuEditDialog = asyncPanel(() => import('./components/MenuEditDialog.vue'));
+const ListFilterSettings = asyncPanel(() => import('./components/ListFilterSettings.vue'));
 const DepartmentFilterSettings = asyncPanel(() => import('./components/DepartmentFilterSettings.vue'));
 const TeachingPlanCenter = asyncPanel(() => import('./components/TeachingPlanCenter.vue'));
 const StudentOwnPanel = asyncPanel(() => import('./components/StudentOwnPanel.vue'));
@@ -5222,9 +5299,6 @@ const adminState = reactive({
     professions: [],
     classes: [],
     companies: [],
-    base_categories: [],
-    base_levels: [],
-    base_declaration_years: [],
   },
   scope: {
     account_id: null,
@@ -5556,10 +5630,10 @@ const modules = [
     name: '基地管理',
     icon: Building2,
     color: 'amber',
-    scope: '基地申报 / 基地审批 / 基地巡查 / 走访记录 / 基地统计',
+    scope: '基地列表 / 基地申报 / 基地审批 / 基地巡查 / 走访记录 / 基地统计',
     viewPermission: 'internship:view',
     managePermission: 'internship:manage',
-    defaultPanel: 'baseApplications',
+    defaultPanel: 'baseCatalog',
     adminOnly: true,
     collectionParent: 'dataCenter',
   },
@@ -5757,12 +5831,12 @@ const archiveDefinitions = [
     name: '学院',
     idField: 'dep_id',
     fields: [
-      { key: 'dep_name', label: '学院名称', required: true },
+      { key: 'dep_name', label: '学院名称', required: true, minWidth: 180 },
       { key: 'dep_short_name', label: '学院简称', required: false },
-      { key: 'dep_code', label: '学院代码', required: false },
+      { key: 'dep_code', label: '学院代码', required: false, minWidth: 104 },
       { key: 'is_teaching_unit', label: '是否为教学单位', options: 'boolean', required: false, help: '新增默认否。启用的教学单位会出现在普通列表的学院筛选中。' },
       { key: 'sort', label: '排序', inputType: 'number', required: false },
-      { key: 'flag', label: '状态', options: 'flag', required: false },
+      { key: 'flag', label: '状态', options: 'flag', required: false, minWidth: 76 },
     ],
   },
   {
@@ -6075,6 +6149,7 @@ const socialPracticeSidebarItems = [
 ];
 const syllabusGuidePanels = ['syllabuses', 'guides'];
 const baseManagementSidebarItems = [
+  { key: 'baseCatalog', name: '基地列表', icon: Building2 },
   { key: 'baseApplications', name: '基地申报', icon: FileText },
   { key: 'baseUsage', name: '基地审批', icon: ClipboardList },
   { key: 'baseVisits', name: '基地巡查', icon: CalendarCheck },
@@ -6099,8 +6174,6 @@ const internshipState = reactive({
   baseDetail: {},
   baseStatusSaving: {},
   baseFlowBaseLoading: false,
-  baseFlowCanManage: false,
-  baseFlowOriginalStatus: null,
   planDetail: {},
   implementationDetail: emptyImplementationDetail(),
   planImport: emptyPlanImportState(),
@@ -6132,6 +6205,7 @@ const internshipState = reactive({
     courseScores: emptyInternshipFilters(),
     inspections: emptyInternshipFilters(),
     archiveMaterials: emptyInternshipFilters(),
+    baseCatalog: emptyInternshipFilters(),
     baseFlows: emptyInternshipFilters(),
     baseApplications: { ...emptyInternshipFilters(), type: 'application' },
     baseUsage: { ...emptyInternshipFilters(), type: 'usage' },
@@ -6156,6 +6230,7 @@ const internshipState = reactive({
     courseScores: emptyPagedList(),
     inspections: emptyPagedList(),
     archiveMaterials: emptyPagedList(),
+    baseCatalog: emptyPagedList(),
     baseFlows: emptyPagedList(),
     baseApplications: emptyPagedList(),
     baseUsage: emptyPagedList(),
@@ -6199,7 +6274,7 @@ const moduleSearchKeywords = {
   departmentManage: '学院 院系 部门',
   professionManage: '专业',
   classManage: '班级',
-  companyManage: '基地管理 基地统计 基地申报 基地审批 合作单位 企业',
+  companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 合作单位 企业',
   teachingPlanCenter: '教学计划 开课计划 导入 分类 学院 分配 补齐 来源 变更',
   eduData: '教务数据 学生 教师 开课计划 开课情况 导入 模板 差异 候选',
   educationSync: '教务数据同步 行政班 学生 教职工 教学班 开课情况 执行计划课程 实习计划 网关 接口 任务 诊断',
@@ -6213,6 +6288,7 @@ const launcherModuleIds = modules.filter(module => !module.collectionParent && !
 const launcherModuleIdSet = new Set(launcherModuleIds);
 const configSidebarDefinitions = [
   { key: 'schoolAppearance', name: '学校设置', permission: 'config:manage', schoolConfig: true, icon: Building2 },
+  { key: 'listFilters', name: '列表筛选配置', permission: 'config:manage', schoolConfig: true, icon: SlidersHorizontal },
   { key: 'cliAuthorization', name: 'CLI 授权', permission: 'config:manage', schoolConfig: true, icon: ShieldCheck },
   { key: 'ssoClients', name: '授权应用', permission: 'config:manage', schoolConfig: true, icon: Globe2 },
   { key: 'iamConfig', name: '统一身份认证', permission: 'iam:manage', schoolConfig: true, icon: ShieldCheck },
@@ -6324,6 +6400,7 @@ const businessAccountId = computed(() => schoolDemo.subject?.id || permissionSta
 const downloadReminderScope = computed(() => JSON.stringify([publicSchoolOrigin,
   permissionState.context.school_database_id || permissionState.context.school_id, businessAccountId.value]));
 const currentRoleType = computed(() => schoolDemo.subject?.role_type || permissionState.context.role_type || '');
+const isDirectSchoolAdmin = computed(() => isSchoolConfigRole() && !schoolDemo.selection && !permissionState.context.sso_impersonated);
 provide(BUSINESS_RECORD_SESSION, { role: currentRoleType, request, key: tableWidthScope });
 const isStudentRole = computed(() => currentRoleType.value === 'student');
 const isTeacherRole = computed(() => currentRoleType.value === 'teacher');
@@ -6375,6 +6452,8 @@ watch([focusedWindow, moduleTourAvailable], ([win, available]) => {
 const taskbarWindows = computed(() => openWindows.filter(win => win.module.id !== 'message'
   && !(desktopStyleMode.value === 'mac' && visibleDesktopModules.value.some(module => module.id === win.module.id))));
 const canManageConfig = computed(() => hasPermission('config:manage') && ['super_admin', 'school_admin'].includes(permissionState.context.role_type));
+provideTableFilters(tableWidthScope, canManageConfig);
+const canOrderDepartments = computed(() => isDirectSchoolAdmin.value && canManageConfig.value && hasPermission('config:department'));
 const canManageWorkflows = computed(() => ['super_admin', 'school_admin'].includes(currentRoleType.value) && (hasPermission('workflow:manage') || hasPermission('config:manage')));
 const cliSessionKey = computed(() => isLoggedIn.value && !workspaceFrozen.value && !wechatBlocked.value && !desktopIsLocked.value
   ? JSON.stringify([workspaceContextKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes]) : '');
@@ -6772,33 +6851,71 @@ function syllabusGuideListConfig(listKey, filename) {
   };
 }
 
-const internshipListConfigs = reactive({
-  baseFlows: computed(() => ({
-    listKey: 'baseFlows',
-    filename: '基地统计',
-    filters: internshipListFilters('baseFlows', [
+function baseProfileColumns(application) {
+  const options = internshipState.options;
+  const defaults = application
+    ? ['declaration_year', 'base_level', 'planned_content']
+    : ['base_category', 'base_level', 'declaration_year', 'company_name', 'profession_text', 'manager_name', 'manager_phone'];
+  const aliases = { profession_text: 'profession_names', expected_student_visits: 'annual_student_count' };
+  const fields = Object.entries(options.base_profile_fields)
+    .filter(([key]) => !['dep_id', 'base_name', 'base_state'].includes(key))
+    .map(([key, [label, type]]) => ({
+      key, label, filterType: ['money', 'count'].includes(type) ? 'number' : '', minWidth: type === 'multiline' || key === 'company_name' ? 196 : 128, defaultVisible: defaults.includes(key),
+      formatter: row => {
+        const profile = application ? row.profile_json : row.profile;
+        if (profile && Object.hasOwn(profile, key)) return profile[key] ?? '—';
+        if (!application) return row[aliases[key] || key] ?? '—';
+        if (key === 'base_level') return baseFlowDetailText(row);
+        return key === 'planned_content' ? contentSummary(row.content) : '—';
+      },
+    }));
+  const sources = Object.entries(options.base_profile_sources).map(([key, label]) => ({
+    key, label, minWidth: 154, defaultVisible: false,
+    formatter: row => profileValue((application ? row.profile_json?.source : row.source)?.[key]),
+  }));
+  return [...fields, ...sources];
+}
+
+function baseReceptionColumns(listKey) {
+  const years = internshipState.lists[listKey].items.flatMap(row => Object.keys(row.reception_stats || {}));
+  if (listKey === 'baseFlows') years.push(String(new Date().getFullYear()));
+  return receptionYears(years).reverse().map(year => ({
+    key: 'reception_' + year, label: year + '年接纳人数', minWidth: 146, defaultVisible: listKey === 'baseFlows',
+    formatter: row => {
+      const stat = row.reception_stats?.[year];
+      return stat?.student_count ?? '—';
+    },
+  }));
+}
+
+function baseListConfig(listKey) {
+  const statistics = listKey === 'baseFlows';
+  return {
+    listKey,
+    filename: statistics ? '基地统计' : '基地列表',
+    filters: internshipListFilters(listKey, [
       'dep_id', 'profession_id', 'base_type', 'status', 'base_category',
       'base_level', 'is_project_approved', 'company_id', 'declaration_year', 'keyword',
     ]),
     columns: [
-      { prop: 'name', label: '基地名称', minWidth: 180 },
-      { key: 'base_type', label: '基地类型', width: 100, tag: true, tagType: row => row.base_type === 'temporary' ? 'warning' : 'success', formatter: row => row.base_type === 'temporary' ? '临时基地' : '长期基地' },
-      { prop: 'dep_name', label: '学院', minWidth: 130 },
-      { prop: 'profession_names', label: '服务专业', minWidth: 180 },
-      { prop: 'company_name', label: '合作单位', minWidth: 170 },
-      { prop: 'declaration_year', label: '申报年份', width: 92 },
-      { prop: 'base_category', label: '基地类别', minWidth: 150 },
-      { prop: 'base_level', label: '基地等级', width: 100 },
+      { prop: 'name', label: '基地名称', minWidth: 210, formatter: row => row.name || '未命名基地 #' + row.id },
+      { prop: 'dep_name', label: '依托学院', minWidth: 130 },
+      ...baseReceptionColumns(listKey),
+      { prop: 'base_state', label: '基地状态', width: 100 },
+      { prop: 'base_type', label: '基地性质', minWidth: 110, defaultVisible: false,
+        formatter: row => ({ long_term: '长期基地', temporary: '临时基地' })[row.base_type] || row.base_type || '—' },
+      { prop: 'status', label: '启用状态', width: 104, tooltip: false, formatter: row => row.status === 'enabled' ? '启用' : '停用' },
+      ...baseProfileColumns(false),
       { prop: 'is_project_approved', label: '是否立项', width: 100, formatter: row => row.is_project_approved ? '是' : '否' },
-      { prop: 'address', label: '基地位置', minWidth: 200 },
-      { prop: 'service_courses', label: '服务课程', minWidth: 180, formatter: row => contentSummary(row.service_courses) },
-      { prop: 'manager_name', label: '负责人', width: 110 },
-      { prop: 'manager_phone', label: '联系电话', width: 130 },
-      { prop: 'capacity', label: '可接收人数', width: 100 },
-      { prop: 'status', label: '启用状态', width: 148, tooltip: false, tag: true, tagType: row => row.status === 'enabled' ? 'success' : 'info', formatter: row => row.status === 'enabled' ? '启用' : '停用' },
       { prop: 'created_at', label: '创建时间', width: 168 },
+      { prop: 'reception_source', label: '接纳人数来源', minWidth: 240, defaultVisible: statistics },
     ],
-  })),
+  };
+}
+
+const internshipListConfigs = reactive({
+  baseCatalog: computed(() => baseListConfig('baseCatalog')),
+  baseFlows: computed(() => baseListConfig('baseFlows')),
   baseApplications: computed(() => baseManagementFlowConfig('baseApplications', 'application', '基地申报')),
   baseUsage: computed(() => baseManagementFlowConfig('baseUsage', 'usage', '基地审批')),
   arrangements: computed(() => ({
@@ -7106,6 +7223,22 @@ const internshipListConfigs = reactive({
   })),
 });
 
+const filterCatalog = computed(() => {
+  const lists = Object.entries(internshipListConfigs).map(([key, config]) => {
+    const base = ['baseCatalog', 'baseFlows', 'baseApplications', 'baseUsage'].includes(key);
+    return { list: (base ? 'companyManage:' : 'internship:') + key,
+      label: (base ? '基地管理 / ' : '实习管理 / ') + config.filename,
+      columns: config.columns, filters: config.filters, profile: base && key !== 'baseUsage' };
+  });
+  const practice = [...practiceSidebarItems().slice(1), { key: 'gradeRules', name: '成绩方案' }, { key: 'courseScores', name: '课程汇总' }];
+  for (const { key, name } of practice) {
+    const config = practiceListConfig('practice', key);
+    lists.push({ list: 'practice:' + key, label: '实验实训 / ' + name, columns: config.columns, filters: config.filters });
+  }
+  lists.push({ list: 'userManage:users', label: '用户管理', columns: userListColumns, filters: userListFilters.value });
+  return lists;
+});
+
 function internshipRolePanelName(key) {
   if (!isStudentRole.value) {
     return internshipSidebarItems.find(item => item.key === key)?.name || '实习管理';
@@ -7171,19 +7304,8 @@ function hasInternshipContentDetail(panel) {
 }
 
 function openInternshipContentDetail(panel, row) {
+  if (panel === 'baseApplications') return openBaseDialog(row, 'application');
   const definitions = {
-    baseApplications: {
-      title: row.title || '基地申报',
-      fields: [
-        { label: '实习基地', value: row.base_name },
-        { label: '所属学院', value: row.dep_name },
-        { label: '基地类型', value: baseFlowDetailText(row) },
-        { label: '提交人', value: row.submitter_name },
-        { label: '状态', value: statusText(row.status) },
-        { label: '申报内容', value: row.content, rich: true },
-        { label: '创建时间', value: row.created_at },
-      ],
-    },
     baseUsage: {
       title: row.title || '基地审批',
       fields: [
@@ -7268,7 +7390,6 @@ function openInternshipContentDetail(panel, row) {
     title: definition.title,
     fields: definition.fields,
     row,
-    entity: panel === 'baseApplications' ? 'base_application' : '',
   };
 }
 
@@ -7296,7 +7417,17 @@ function internshipListFilters(listKey, adminKeys) {
   if (isTeacherRole.value) {
     return listKey === 'arrangements' ? [] : internshipFilters(['grade_id', 'student_keyword'], internshipState.filters[listKey] || {});
   }
-  return internshipFilters(adminKeys, internshipState.filters[listKey] || {}, listKey);
+  const filters = internshipFilters(adminKeys, internshipState.filters[listKey] || {}, listKey);
+  if (['baseCatalog', 'baseFlows'].includes(listKey)) {
+    for (const filter of filters) {
+      if (filter.key === 'keyword') filter.placeholder = '基地、单位、专业、负责人';
+      if (filter.key === 'status') {
+        filter.label = '启用状态';
+        filter.options = [{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }];
+      }
+    }
+  }
+  return filters;
 }
 
 function internshipPlanFilters() {
@@ -7542,7 +7673,7 @@ function sidebarItems(win) {
 
 /** 返回当前账号的模块侧栏缓存键 */
 function moduleSidebarStorageKey(win) {
-  const revision = win.module.id === 'companyManage' ? ':base-menu-v2' : '';
+  const revision = win.module.id === 'companyManage' ? ':base-menu-v3' : '';
   return `practical:pc:sidebar:${Number(permissionState.context.account_id || 0)}:${win.module.id}${revision}`;
 }
 
@@ -7963,6 +8094,7 @@ async function loadMessageTemplates(page = messageState.templatePagination.page 
       await ensureDefaultMessageTemplates();
     }
     let data = await fetchMessageTemplates({
+      ...templateOrder.listSort,
       page,
       page_size: messageState.templatePagination.page_size,
       type: messageState.templateFilters.type,
@@ -7978,6 +8110,7 @@ async function loadMessageTemplates(page = messageState.templatePagination.page 
     if (shouldAutoSync) {
       await syncDefaultMessageTemplates(false);
       data = await fetchMessageTemplates({
+      ...templateOrder.listSort,
         page,
         page_size: messageState.templatePagination.page_size,
         type: messageState.templateFilters.type,
@@ -9018,7 +9151,7 @@ function normalizeInternshipPanel(panel) {
 }
 
 function normalizeBaseManagementPanel(panel) {
-  return baseManagementSidebarItems.some(item => item.key === panel) ? panel : 'baseApplications';
+  return baseManagementSidebarItems.some(item => item.key === panel) ? panel : 'baseCatalog';
 }
 
 function internshipRequestEntity(tab) {
@@ -10415,6 +10548,7 @@ async function loadUserDetailData(row, page = 1) {
   userAdminState.detailLoading = true;
   try {
     const data = await fetchAdminAccountDetail({
+      ...userLogOrder.listSort,
       id: row.id,
       page,
       page_size: userAdminState.detailPagination.page_size || 20,
@@ -10825,8 +10959,8 @@ function addScopeRow() {
   adminState.scope.scopes.push(scopeRow());
 }
 
-function removeScopeRow(index) {
-  adminState.scope.scopes.splice(index, 1);
+function removeScopeRow(row) {
+  adminState.scope.scopes.splice(adminState.scope.scopes.indexOf(row), 1);
 }
 
 async function saveScopeConfig() {
@@ -10928,14 +11062,24 @@ function archiveTableFieldsForWindow(win) {
   return archiveFieldsForWindow(win).filter(field => field.key !== 'sort');
 }
 
+const orderedDepartments = computed(() => orderedRows(archiveStates.department.items, archiveStates.department.filters));
+
+function sortArchive(type, sort) {
+  Object.assign(archiveStateByType(type).filters, sort);
+  if (type !== 'department') loadArchiveItems(type, 1);
+}
+
 function archiveRequestParams(type, page = null) {
   const state = archiveStateByType(type);
+  if (type === 'department') return { all_departments: 1, ...state.filters, list_filters: '' };
   return {
     page: page || state.pagination.page || 1,
     page_size: state.pagination.page_size || 20,
     keyword: state.filters.keyword,
     filter_flag: state.filters.filter_flag || 'all',
-    ...(type === 'department' ? { filter_teaching: state.filters.filter_teaching } : {}),
+    list_filters: state.filters.list_filters || '',
+    sort_by: state.filters.sort_by,
+    sort_dir: state.filters.sort_dir,
   };
 }
 
@@ -10964,6 +11108,7 @@ function resetArchiveFilters(type) {
   const state = archiveStateByType(type);
   state.filters.keyword = '';
   state.filters.filter_flag = 'all';
+  state.filters.list_filters = '';
   if (type === 'department') state.filters.filter_teaching = 'all';
   state.pagination.page = 1;
   loadArchiveItems(type, 1);
@@ -11081,6 +11226,27 @@ async function loadArchiveItems(type = 'department', page = null) {
 function invalidateDepartmentFilters() {
   internshipOptionsLoader.clear();
   practiceOptionsLoader.clear();
+}
+
+async function moveDepartmentRow({ id, target, done }) {
+  const state = archiveStates.department;
+  if (state.loading || !canOrderDepartments.value) return;
+  state.loading = true;
+  state.message = '';
+  try {
+    const data = await moveDepartment(id, target);
+    applyArchivePage('department', data);
+    invalidateDepartmentFilters();
+    const ranks = new Map(data.items.map(row => [Number(row.dep_id), row.sort]));
+    adminState.options.departments.sort((a, b) => ranks.get(Number(a.dep_id)) - ranks.get(Number(b.dep_id)));
+  } catch (error) {
+    ElMessage.error(error.message);
+    return;
+  } finally {
+    state.loading = false;
+  }
+  await nextTick();
+  done();
 }
 
 async function saveArchiveConfig(type) {
@@ -11327,6 +11493,7 @@ async function loadFiles(page = 1) {
   fileState.message = '';
   try {
     const data = await fetchFileList({
+      ...fileOrder.listSort,
       page,
       page_size: fileState.pagination.page_size,
       keyword: fileState.filters.keyword,
@@ -11391,6 +11558,7 @@ async function loadLogs(page = 1) {
   logState.message = '';
   try {
     const data = await fetchOperationLogs({
+      ...logOrder.listSort,
       page,
       page_size: logState.pagination.page_size,
       ...logState.filters,
@@ -11474,7 +11642,7 @@ async function loadStats(page = 1) {
     if (!current()) return;
     applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions()));
     normalizeStatCascade();
-    const data = await fetchInternshipStats(statQueryParams(page));
+    const data = await fetchInternshipStats({ ...statQueryParams(page), ...statOrder.listSort });
     if (!current()) return;
     statState.cards = data.cards || [];
     statState.columns = data.columns || [];
@@ -11503,10 +11671,15 @@ function statQueryParams(page = 1) {
   };
 }
 
-function resetLogFilters() {
+function openSidebarLogs() {
+  openModuleWindow(modules.find(item => item.id === 'log'), { reuse: true });
+  resetLogFilters('模块菜单');
+}
+
+function resetLogFilters(action = '') {
   Object.assign(logState.filters, {
     keyword: '',
-    action: '',
+    action,
     ip: '',
     date_from: '',
     date_to: '',
@@ -11816,6 +11989,11 @@ function emptyInternshipOptions() {
     teachers: [],
     students: [],
     bases: [],
+    base_profile_fields: {},
+    base_profile_sources: {},
+    base_categories: [],
+    base_levels: [],
+    base_declaration_years: [],
     plans: [],
     arrangements: [],
     report_templates: [],
@@ -12012,7 +12190,7 @@ function emptyBaseFlowForm(row = {}) {
     type: row.flow_type || row.type || 'application',
     base_id: row.base_id || null,
     base_name: row.base_name || '',
-    base_status: row.base_status || null,
+    profile: {},
     dep_id: row.dep_id || null,
     title: row.title || '',
     content: row.content || '',
@@ -12235,7 +12413,7 @@ function practicePeriodEndOptions(module) {
 
 function practiceScheduleProfessionOptions(module) {
   const state = practiceModuleState(module);
-  return filterAcademicProfessions(state.options, state.filters.schedules);
+  return listProfessions(state.options, state.filters.schedules);
 }
 
 function changePracticeModuleType(module, value, panel) {
@@ -12761,7 +12939,7 @@ function practiceFilterDefinitions(module, panel, keys) {
     keyword: () => ({ key: 'keyword', label: '关键词', placeholder: '标题、课程、学生、内容' }),
     grade_id: () => ({ key: 'grade_id', label: '年级', type: 'select', options: optionItems(options.grades, 'grade_id', 'grade_name') }),
     dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(listDepartments(options, departmentListKey('practice', panel)), 'dep_id', 'dep_name') }),
-    profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(filterAcademicProfessions(options, values), 'profession_id', 'profession_name') }),
+    profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(listProfessions(options, values), 'profession_id', 'profession_name') }),
     class_id: () => ({ key: 'class_id', label: '班级', type: 'select', options: optionItems(filterAcademicClasses(options, values), 'class_id', 'class_name') }),
     plan_id: () => ({ key: 'plan_id', label: '教学计划', type: 'select', options: optionItems(filterAcademicItems(options.plans, values, ['grade_id', 'dep_id', 'profession_id', 'class_id']), 'id', 'title') }),
     project_id: () => ({ key: 'project_id', label: '项目', type: 'select', options: optionItems(filterAcademicItems(options.projects || [], values, ['grade_id', 'dep_id', 'profession_id', 'class_id', 'plan_id']), 'id', 'title') }),
@@ -14166,14 +14344,14 @@ function internshipFilters(keys, values = {}, listKey = '') {
     base_type: () => ({ key: 'base_type', label: '基地性质', type: 'select', options: [{ value: 'long_term', label: '长期基地' }, { value: 'temporary', label: '临时基地' }] }),
     base_category: () => ({ key: 'base_category', label: '基地类别', type: 'select', options: valueOptions(options.base_categories) }),
     is_project_approved: () => ({ key: 'is_project_approved', label: '是否立项', type: 'select', options: [{ value: '1', label: '是' }, { value: '0', label: '否' }] }),
-    base_level: () => ({ key: 'base_level', label: '基地等级', type: 'select', options: valueOptions(options.base_levels) }),
+    base_level: () => ({ key: 'base_level', label: '基地类型', type: 'select', options: valueOptions(options.base_levels) }),
     company_id: () => ({ key: 'company_id', label: '合作单位', type: 'select', options: optionItems(options.companies, 'company_id', 'company_name') }),
     declaration_year: () => ({ key: 'declaration_year', label: '申报年份', type: 'select', options: valueOptions(options.base_declaration_years) }),
     category_id: () => ({ key: 'category_id', label: '实习类别', type: 'select', options: optionItems(options.internship_categories, 'id', 'name') }),
     grade_id: () => ({ key: 'grade_id', label: '年级', type: 'select', options: optionItems(options.grades, 'grade_id', 'grade_name') }),
     graduation_cohort_id: () => ({ key: 'graduation_cohort_id', label: '毕业届次', type: 'select', options: optionItems(options.graduation_cohorts, 'cohort_id', 'cohort_name') }),
     dep_id: () => ({ key: 'dep_id', label: '学院', type: 'select', options: optionItems(listDepartments(options, departmentListKey('internship', listKey)), 'dep_id', 'dep_name') }),
-    profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(filterAcademicProfessions(options, values), 'profession_id', 'profession_name') }),
+    profession_id: () => ({ key: 'profession_id', label: '专业', type: 'select', options: optionItems(listProfessions(options, values), 'profession_id', 'profession_name') }),
     class_id: () => ({ key: 'class_id', label: '班级', type: 'select', options: optionItems(filterAcademicClasses(options, values), 'class_id', 'class_name') }),
     plan_id: () => ({ key: 'plan_id', label: '实习计划', type: 'select', options: optionItems(filterAcademicItems(options.plans, values, ['grade_id', 'dep_id', 'profession_id']), 'id', 'course_name') }),
     arrangement_id: () => ({ key: 'arrangement_id', label: '实习任务', type: 'select', options: optionItems(filterAcademicItems(options.arrangements, values, ['grade_id', 'dep_id', 'profession_id', 'class_id']), 'id', 'title') }),
@@ -14201,15 +14379,16 @@ function baseManagementFlowConfig(listKey, flowType, filename) {
     filters: baseFlowFilters(listKey),
     columns: [
       { prop: 'title', label: filename, minWidth: 190 },
-      { prop: 'base_name', label: '实习基地', minWidth: 180 },
-      { prop: 'dep_name', label: '学院', minWidth: 130 },
-      {
-        key: 'flow_detail',
-        label: flowType === 'application' ? '基地类型' : '使用类型',
-        minWidth: 130,
-        formatter: row => baseFlowDetailText(row),
-      },
-      { prop: 'content', label: '内容摘要', minWidth: 220, formatter: row => contentSummary(row.content) },
+      { prop: 'base_name', label: '基地名称', minWidth: 180 },
+      { prop: 'dep_name', label: '依托学院', minWidth: 130 },
+      ...(flowType === 'application' ? [
+        { key: 'base_state', label: '基地状态', width: 100, defaultVisible: false, formatter: row => row.profile_json?.base_state || '—' },
+        ...baseProfileColumns(true),
+        ...baseReceptionColumns(listKey),
+      ] : [
+        { key: 'flow_detail', label: '使用类型', minWidth: 130, formatter: row => baseFlowDetailText(row) },
+        { prop: 'content', label: '内容摘要', minWidth: 220, formatter: row => contentSummary(row.content) },
+      ]),
       { prop: 'submitter_name', label: '提交人', width: 110 },
       ...(flowType === 'application' ? [{ prop: 'base_status', label: '基地启用状态', width: 148, tooltip: false, required: true }] : []),
       { prop: 'status', label: '审批状态', width: 92, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) },
@@ -14299,6 +14478,12 @@ function findSelectedArrangement(values = {}, options = {}) {
 }
 
 function normalizeFilterCascade(values = {}, options = {}, changedKey = '', departmentKey = '') {
+  if (departmentKey && changedKey === 'dep_id') {
+    values.profession_id = '';
+    values.class_id = '';
+    values.plan_id = '';
+    values.arrangement_id = '';
+  }
   const selectedPlan = findSelectedPlan(values, options);
   if (changedKey === 'plan_id' && selectedPlan) {
     ['grade_id', 'dep_id', 'profession_id', 'class_id'].forEach((key) => {
@@ -14352,7 +14537,7 @@ function normalizeFilterCascade(values = {}, options = {}, changedKey = '', depa
   }
 
   if (hasFilterValue(values.profession_id)) {
-    const professionVisible = filterAcademicProfessions(options, values)
+    const professionVisible = (departmentKey ? listProfessions : filterAcademicProfessions)(options, values)
       .some(item => sameFilterValue(item.profession_id, values.profession_id));
     if (!professionVisible) {
       values.profession_id = '';
@@ -14415,7 +14600,7 @@ function statDepartmentOptions() {
 }
 
 function statProfessionOptions() {
-  return optionItems(filterAcademicProfessions(statAcademicOptions(), statState.filters), 'profession_id', 'profession_name');
+  return optionItems(listProfessions(statAcademicOptions(), statState.filters), 'profession_id', 'profession_name');
 }
 
 function statClassOptions() {
@@ -14876,6 +15061,7 @@ function internshipReviewPanel(entity) {
 }
 
 function baseFlowDetailText(row) {
+  if (row.profile_json) return row.profile_json.base_level || '—';
   if (row.base_type) {
     return row.base_type === 'fixed' ? '固定基地' : '实习点';
   }
@@ -15522,6 +15708,17 @@ function openCourseScoreDialog(row) {
   };
 }
 
+const editingBaseApplication = computed(() => internshipState.dialog.type === 'baseFlow' && internshipState.baseFlowForm.type === 'application');
+const applicationBases = ref([]);
+const applicationBaseOptions = computed(() => {
+  const options = internshipState.options;
+  const departments = new Map(options.departments.map(row => [row.dep_id, row.dep_name]));
+  const companies = new Map(options.companies.map(row => [row.company_id, row.company_name]));
+  return applicationBases.value.map(base => ({
+    value: base.id, disabled: !!base.disabled_reason,
+    label: [base.disabled_reason, base.name, departments.get(base.dep_id), companies.get(base.company_id)].filter(Boolean).join(' · '),
+  }));
+});
 const baseFlowBaseOptions = computed(() => {
   const options = [...internshipState.options.bases];
   const form = internshipState.baseFlowForm;
@@ -15533,24 +15730,47 @@ const baseFlowBaseOptions = computed(() => {
 let baseFlowBaseRequest = 0;
 let baseOperationGeneration = 0;
 
-async function loadBaseFlowBaseAvailability() {
+async function loadBaseFlowBaseAvailability(snapshot = null, refresh = false) {
   const requestId = ++baseFlowBaseRequest;
   const session = internshipFoundationSessionKey();
   const baseId = Number(internshipState.baseFlowForm.base_id || 0);
-  internshipState.baseFlowCanManage = false;
-  internshipState.baseFlowOriginalStatus = null;
   internshipState.baseFlowBaseLoading = false;
-  if (!baseId || internshipState.baseFlowForm.type !== 'application') return;
+  internshipState.baseDetail = {};
+  internshipState.baseFlowForm.profile = {};
+  internshipState.message = '';
+  if (!editingBaseApplication.value || (!baseId && !refresh)) return;
+  const current = () => requestId === baseFlowBaseRequest && session === internshipFoundationSessionKey() && editingBaseApplication.value;
   internshipState.baseFlowBaseLoading = true;
   try {
-    const detail = await fetchInternshipBaseDetail({ id: baseId });
-    if (requestId !== baseFlowBaseRequest || session !== internshipFoundationSessionKey() || internshipState.dialog.type !== 'baseFlow') return;
-    internshipState.baseFlowForm.base_name = detail.item.name;
-    internshipState.baseFlowForm.base_status = detail.item.status;
-    internshipState.baseFlowOriginalStatus = detail.item.status;
-    internshipState.baseFlowCanManage = canManageInternship.value;
+    if (refresh) {
+      applicationBases.value = [];
+      const params = { for_application: 1 };
+      if (internshipState.baseFlowForm.id) params.application_id = internshipState.baseFlowForm.id;
+      const options = await fetchInternshipOptions(params);
+      if (!current()) return;
+      applicationBases.value = options.base_application_options;
+    }
+    if (!baseId) return;
+    const detail = await fetchInternshipBaseDetail({ id: baseId, for_application: 1 });
+    if (!current()) return;
+    if (detail.has_application && baseId !== Number(internshipState.dialog.row?.base_id)) {
+      applicationBases.value = applicationBases.value.filter(item => Number(item.id) !== baseId);
+      internshipState.baseFlowForm.base_id = null;
+      internshipState.message = '该基地已有申报，请在基地申报列表中查看或修改原记录';
+      return;
+    }
+    internshipState.baseDetail = detail;
+    if (snapshot?.source) internshipState.baseDetail.source = snapshot.source;
+    if (detail.disabled_reason) {
+      internshipState.message = detail.disabled_reason;
+      return;
+    }
+    const profile = { ...(snapshot || detail.profile) };
+    if (detail.item.name) profile.base_name = detail.item.name;
+    if (detail.item.dep_id) profile.dep_id = detail.item.dep_id;
+    internshipState.baseFlowForm.profile = profile;
   } catch (error) {
-    if (requestId === baseFlowBaseRequest) internshipState.message = error.message;
+    if (requestId === baseFlowBaseRequest && editingBaseApplication.value) internshipState.message = error.message;
   } finally {
     if (requestId === baseFlowBaseRequest) internshipState.baseFlowBaseLoading = false;
   }
@@ -15559,9 +15779,11 @@ async function loadBaseFlowBaseAvailability() {
 function openBaseFlowDialog(row = null, flowType = '') {
   const form = emptyBaseFlowForm(row || {});
   if (!row) {
-    form.base_id = internshipState.options.bases[0]?.id || null;
-    form.dep_id = defaultScopedFilters().dep_id || internshipState.options.departments[0]?.dep_id || null;
     form.type = flowType || 'application';
+    if (form.type !== 'application') {
+      form.base_id = internshipState.options.bases[0]?.id || null;
+      form.dep_id = defaultScopedFilters().dep_id || internshipState.options.departments[0]?.dep_id || null;
+    }
   } else if (flowType) {
     form.type = flowType;
   }
@@ -15572,7 +15794,7 @@ function openBaseFlowDialog(row = null, flowType = '') {
     title: `${row ? '编辑' : '新增'}${baseFlowTypeText(form.type)}`,
     row,
   };
-  loadBaseFlowBaseAvailability();
+  loadBaseFlowBaseAvailability(row?.profile_json, true);
 }
 
 async function finishInsuranceRegistration() {
@@ -15581,16 +15803,29 @@ async function finishInsuranceRegistration() {
   await loadInternshipPanel('insurances', 1);
 }
 
-async function openBaseDialog(row = null, readonly = false) {
+async function openBaseDialog(row = null, mode = 'catalog') {
+  const application = mode === 'application';
+  const readonly = mode === 'view' || application;
+  const session = internshipFoundationSessionKey();
   internshipState.loading = true;
   internshipState.message = '';
   internshipState.savedMessage = '';
   try {
-    if (row?.id) {
-      internshipState.baseDetail = await fetchInternshipBaseDetail({ id: row.id });
+    if (application && row.profile_json) {
+      internshipState.baseDetail = {
+        item: { id: row.base_id, dep_name: row.dep_name },
+        profile: row.profile_json,
+        source: row.profile_json.source,
+        reception_stats: row.reception_stats,
+      };
+    } else if (row?.id) {
+      const detail = await fetchInternshipBaseDetail({ id: application ? row.base_id : row.id });
+      if (session !== internshipFoundationSessionKey()) return;
+      internshipState.baseDetail = detail;
     } else {
       const defaults = defaultScopedFilters();
       internshipState.baseDetail = {
+        profile: { dep_id: defaults.dep_id || null },
         item: {
           base_type: 'long_term',
           dep_id: defaults.dep_id || null,
@@ -15604,11 +15839,30 @@ async function openBaseDialog(row = null, readonly = false) {
     }
     internshipState.dialog = {
       ...emptyOperationDialog(),
-      type: 'base',
-      title: `${readonly ? '查看' : row ? '编辑' : '新增'}实习基地`,
+      type: mode === 'base' ? 'base' : 'catalog',
+      entity: application ? 'base_application' : '',
+      title: application ? row.title || '查看基地申报' : `${readonly ? '查看' : row ? '编辑' : '新增'}实习基地`,
       readonly,
       row,
     };
+  } catch (error) {
+    internshipState.message = error.message;
+  } finally {
+    internshipState.loading = false;
+  }
+}
+
+async function saveCatalogBase() {
+  if (!canManageInternship.value || internshipState.loading) return;
+  internshipState.loading = true;
+  internshipState.message = '';
+  try {
+    const { item, profile } = internshipState.baseDetail;
+    const result = await saveInternshipBase({ id: item.id, profile });
+    closeInternshipDialog();
+    invalidateInternshipFoundation();
+    await loadInternshipPanel('baseCatalog', item.id ? internshipState.lists.baseCatalog.pagination.page : 1);
+    internshipState.savedMessage = ['基地资料已保存', ...(result.warnings || [])].join('。');
   } catch (error) {
     internshipState.message = error.message;
   } finally {
@@ -15620,8 +15874,8 @@ async function submitInternshipBase(form) {
   if (!canManageInternship.value || internshipState.loading) {
     return;
   }
-  if (form.base_type === 'long_term' && !String(form.name || '').trim()) {
-    internshipState.message = '请填写长期基地名称';
+  if (!form.id && !String(form.name || '').trim()) {
+    internshipState.message = '请填写基地名称';
     return;
   }
   const legacyCourses = !internshipState.baseDetail.courses?.length && String(form.service_courses || '').trim();
@@ -15654,7 +15908,7 @@ async function submitInternshipBase(form) {
     });
     closeInternshipDialog();
     invalidateInternshipFoundation();
-    await loadInternshipPanel('baseFlows', 1);
+    await loadInternshipPanel('baseCatalog', 1);
     internshipState.savedMessage = '实习基地已保存';
   } catch (error) {
     internshipState.message = error.message;
@@ -15673,10 +15927,11 @@ async function changeBaseAvailability(id, status, panel) {
   try {
     const result = await setInternshipBaseStatus({ id, status });
     if (!current()) return false;
-    for (const key of ['baseFlows', 'baseApplications', 'baseUsage']) {
+    for (const key of ['baseCatalog', 'baseFlows', 'baseApplications', 'baseUsage']) {
       for (const item of internshipState.lists[key].items) {
-        if (Number(key === 'baseFlows' ? item.id : item.base_id) === Number(id)) {
-          item[key === 'baseFlows' ? 'status' : 'base_status'] = result.status;
+        const isBase = ['baseCatalog', 'baseFlows'].includes(key);
+        if (Number(isBase ? item.id : item.base_id) === Number(id)) {
+          item[isBase ? 'status' : 'base_status'] = result.status;
         }
       }
     }
@@ -15691,7 +15946,7 @@ async function changeBaseAvailability(id, status, panel) {
   return false;
 }
 
-async function removeSingleBase(row, panel = 'baseFlows') {
+async function removeSingleBase(row, panel) {
   if (!canManageInternship.value || internshipState.loading) return;
   const session = internshipFoundationSessionKey();
   const generation = baseOperationGeneration;
@@ -15715,8 +15970,8 @@ async function removeSingleBase(row, panel = 'baseFlows') {
     if (!current()) return;
     internshipState.savedMessage = '已删除实习基地';
     invalidateInternshipFoundation();
-    for (const key of ['baseFlows', 'baseApplications', 'baseUsage']) {
-      internshipState.lists[key].items = internshipState.lists[key].items.filter(item => Number(key === 'baseFlows' ? item.id : item.base_id) !== id);
+    for (const key of ['baseCatalog', 'baseFlows', 'baseApplications', 'baseUsage']) {
+      internshipState.lists[key].items = internshipState.lists[key].items.filter(item => Number(['baseCatalog', 'baseFlows'].includes(key) ? item.id : item.base_id) !== id);
     }
     await loadInternshipPanel(panel, 1);
   } catch (error) {
@@ -15925,8 +16180,8 @@ async function confirmBaseImportPreview(skipErrors = false) {
     const result = await confirmInternshipBaseImport({ import_file_id: fileId, skip_errors: skipErrors });
     closeInternshipDialog();
     invalidateInternshipFoundation();
-    await loadInternshipPanel('baseFlows', 1);
-    internshipState.savedMessage = `基地导入完成：新增基地 ${result.created_bases || 0}，新增年度申报 ${result.created_declarations || 0}，复用基地 ${result.reused_bases || 0}，跳过重复申报 ${result.skipped_declarations || 0}`;
+    await loadInternshipPanel('baseCatalog', 1);
+    internshipState.savedMessage = '基地导入完成，新增 ' + result.created_bases + ' 个，更新 ' + result.updated_bases + ' 个，跳过 ' + (result.skipped_errors || 0) + ' 行';
   } catch (error) {
     internshipState.message = error.message;
   } finally {
@@ -16705,8 +16960,8 @@ async function loadInternshipPanel(panel = 'overview', page = 1) {
       applyPage('arrangements', await fetchInternshipArrangements(params('arrangements')));
     } else if (panel === 'arrangementChanges') {
       applyPage('arrangementChanges', await fetchInternshipArrangementChanges(params('arrangementChanges')));
-    } else if (panel === 'baseFlows') {
-      applyPage('baseFlows', await fetchInternshipBases(params('baseFlows')));
+    } else if (['baseCatalog', 'baseFlows'].includes(panel)) {
+      applyPage(panel, await fetchInternshipBases(params(panel)));
     } else if (isBaseManagementFlowPanel(panel)) {
       const flowType = baseManagementFlowType(panel);
       const data = await fetchInternshipBaseFlows({
@@ -16804,8 +17059,6 @@ async function saveBaseFlow() {
   try {
     await saveInternshipBaseFlow({
       ...internshipState.baseFlowForm,
-      base_status: internshipState.baseFlowForm.type === 'application' && internshipState.baseFlowCanManage && internshipState.baseFlowForm.base_status !== internshipState.baseFlowOriginalStatus
-        ? internshipState.baseFlowForm.base_status : undefined,
       status: ['draft', 'wait'].includes(internshipState.baseFlowForm.status) ? internshipState.baseFlowForm.status : 'draft',
       amount: numericOrNull(internshipState.baseFlowForm.amount),
     });
@@ -17544,8 +17797,6 @@ function resetInternshipState() {
   baseFlowBaseRequest++;
   internshipState.baseStatusSaving = {};
   internshipState.baseFlowBaseLoading = false;
-  internshipState.baseFlowCanManage = false;
-  internshipState.baseFlowOriginalStatus = null;
   internshipState.loading = false;
   statRequest++;
   Object.assign(statState, createStatState());
