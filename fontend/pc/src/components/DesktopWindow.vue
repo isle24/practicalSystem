@@ -30,7 +30,8 @@
       </div>
     </header>
 
-    <main class="window-content">
+    <slot name="cover" />
+    <main v-show="!covered" class="window-content">
       <slot />
     </main>
 
@@ -67,6 +68,7 @@ const props = defineProps({
   active: { type: Boolean, default: false },
   appearance: { type: String, default: 'windows' },
   tourEnabled: Boolean,
+  covered: Boolean,
 });
 
 const emit = defineEmits(['close', 'focus', 'minimize', 'tour']);
@@ -114,7 +116,7 @@ async function requestTour(force = false) {
   if (force) focusWindow();
   const element = windowRef.value;
   await opening;
-  if (element === windowRef.value && props.active) emit('tour', element, force);
+  if (element === windowRef.value && props.active && props.tourEnabled) emit('tour', element, force);
 }
 
 function startResize(event, direction) {
@@ -284,16 +286,14 @@ onMounted(() => {
   if (props.initiallyMaximized) toggleMaximize();
   workspaceObserver = new ResizeObserver(fitToWorkspace);
   workspaceObserver.observe(windowRef.value.parentElement);
-  if (props.tourEnabled) {
-    opening = Promise.allSettled(windowRef.value.getAnimations()
-      .filter(animation => 'animationName' in animation)
-      .map(animation => animation.finished))
-      .then(() => new Promise(resolve => requestAnimationFrame(resolve)));
-    if (props.active) requestTour();
-  }
+  opening = Promise.allSettled(windowRef.value.getAnimations()
+    .filter(animation => 'animationName' in animation)
+    .map(animation => animation.finished))
+    .then(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  if (props.active) requestTour();
 });
 
-watch(() => props.active, active => { if (active) requestTour(); }, { flush: 'post' });
+watch(() => props.active && props.tourEnabled, enabled => { if (enabled) requestTour(); }, { flush: 'post' });
 
 onBeforeUnmount(() => {
   stop();

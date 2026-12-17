@@ -13,7 +13,7 @@
         @keydown="handleKeydown"
       >
         <header>
-          <strong>{{ title }}</strong>
+          <strong><slot name="title">{{ title }}</slot></strong>
           <div class="operation-dialog-controls">
             <button v-if="resizable" type="button" title="放大" aria-label="放大" :disabled="maximized" @click="enlarge">
               <ZoomIn :size="16" />

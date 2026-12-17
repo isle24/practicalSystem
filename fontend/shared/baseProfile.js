@@ -1,4 +1,4 @@
-const groups = [
+export const baseProfileGroups = [
   ['profile', '基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year']],
   ['budget', '经费与立项', ['approved_amount', 'project_time']],
   ['teaching', '专业与课程', ['industry_cobuilt', 'service_profession_count', 'profession_text', 'service_courses', 'curriculum_in_plan', 'manager_name', 'manager_phone']],
@@ -35,7 +35,7 @@ export function receptionFields(statistics = {}) {
 export function baseProfileSections(options, detail) {
   const fields = options.base_profile_fields;
   const profile = detail.profile;
-  return groups.map(([key, name, keys]) => {
+  return baseProfileGroups.map(([key, name, keys]) => {
     let items;
     if (key === 'reception') {
       items = receptionFields(detail.reception_stats);

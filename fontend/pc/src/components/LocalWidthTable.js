@@ -99,6 +99,20 @@ export default defineComponent({
       has: (target, key) => Reflect.has(target, key) || Boolean(table.value && key in table.value),
     }));
 
+    function fitHeading(column, id) {
+      if (column['column-group'] !== undefined || !column.label) return;
+      const key = column['column-key'] || column.columnKey || column.prop || id;
+      const filter = fields.value.some(item => item.field === key) || (key === id && !props.listSort);
+      const text = Array.from(String(column.label)).reduce((n, c) => n + (c.charCodeAt(0) < 128 ? 8 : 14), 0);
+      const minimum = 50 + (filter ? 17 : 0) + Math.min(112, text);
+      if (column.width) {
+        if (Number(column.width) < minimum) column.width = minimum;
+      } else {
+        const prop = 'min-width' in column ? 'min-width' : 'minWidth';
+        if (Number(column[prop] || 0) < minimum) column[prop] = minimum;
+      }
+    }
+
     function header(node, id, ids, slot) {
       const column = node.props;
       const field = column['column-key'] || column.columnKey || column.prop || id;
@@ -209,6 +223,7 @@ export default defineComponent({
         const children = node.children;
         if (dataColumn) {
           const column = { ...node.props, ...sizing };
+          if (!validColumnWidth(width)) fitHeading(column, key);
           const content = { ...children, header: slot => [header(node, key, ids, slot)] };
           if (column['column-group'] !== undefined) content.default = (...args) => columns(children.default(...args), true);
           delete column['column-group'];

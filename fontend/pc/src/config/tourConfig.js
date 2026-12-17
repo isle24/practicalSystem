@@ -79,31 +79,6 @@ export const tourConfig = {
       description: '点击应用卡片上的桌面快捷方式按钮，下次即可从桌面进入。',
     },
   ],
-  pluginCenter: [
-    {
-      target: '.plugin-search',
-      title: '查找已开放的插件',
-      description: '按名称查询学校提供的插件，打开前可查看用途和权限说明。',
-    },
-    {
-      target: '[data-tour="plugin-open"] .row-action-trigger',
-      title: '打开可用插件',
-      description: '在插件卡片的「操作」菜单中选择「打开」，按应用提示继续。',
-      unavailable: '当前列表尚未显示可打开的插件，可按名称查询其他插件。',
-    },
-  ],
-  favorite: [
-    {
-      target: '.favorites-toolbar',
-      title: '查找个人和共享收藏',
-      description: '按标题或网址搜索，并通过范围筛选查找个人、学校或学院共享的入口。',
-    },
-    {
-      target: '.business-page-actions > button',
-      title: '保存常用入口',
-      description: '点击「新增收藏」保存常用网址。需要频繁访问时，可勾选「添加到我的桌面」。',
-    },
-  ],
   notebook: [
     {
       target: 'button[title="新建笔记"]',
@@ -191,50 +166,9 @@ export const tourConfig = {
       description: '进入「消息通知」，根据个人安排选择通知渠道与企业微信接收时间。',
     },
   ],
-  educationSystem: [
-    {
-      target: '[data-tour="external-open"]',
-      title: '进入学校教务系统',
-      description: '点击「打开」进入学校配置的教务系统，按该系统的页面提示登录。',
-    },
-    {
-      target: null,
-      title: '按学期查询教学信息',
-      description: '进入教务系统后，按学期查看课表、开课情况或教学班信息，具体范围由教务账号权限决定。',
-    },
-  ],
-  thesisManagement: [
-    {
-      target: '[data-tour="external-open"]',
-      title: '进入论文管理',
-      description: '点击「打开」后按页面提示登录。学校启用授权登录时，首次使用可能需要确认账号绑定。',
-    },
-    {
-      target: null,
-      title: '核对论文办理进度',
-      description: '进入论文系统后，按当前届次与角色查看选题、开题或材料提交要求及截止时间。',
-    },
-  ],
 };
 
-const externalModuleKeys = new Map([
-  ['教务系统', 'educationSystem'],
-  ['教务管理系统', 'educationSystem'],
-  ['论文管理', 'thesisManagement'],
-  ['论文系统', 'thesisManagement'],
-  ['论文管理系统', 'thesisManagement'],
-  ['毕业论文管理', 'thesisManagement'],
-  ['毕业论文管理系统', 'thesisManagement'],
-]);
-
-export function externalModuleTourKey(name, id) {
-  if (id === 'educationSystem' || id === 'thesisManagement') return id;
-  return externalModuleKeys.get(name?.trim()) || '';
-}
-
 export function moduleTourKey(module) {
-  if (module.type === 'favoriteLink' || module.source === 'menu') {
-    return externalModuleTourKey(module.name, module.id);
-  }
+  if (module.type === 'favoriteLink' || module.source === 'menu') return '';
   return Object.prototype.hasOwnProperty.call(tourConfig, module.id) ? module.id : '';
 }

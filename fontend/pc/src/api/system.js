@@ -600,6 +600,14 @@ export function saveOrganizationScopes(payload) {
   });
 }
 
+export function fetchModuleAccess(params) {
+  return request(`/admin/module-access?${new URLSearchParams(params)}`);
+}
+
+export function saveModuleAccess(payload) {
+  return request('/admin/module-access', { method: 'POST', body: JSON.stringify(payload) });
+}
+
 export function fetchEducationPlanSyncConfig() {
   return request('/education-plan-sync/config');
 }

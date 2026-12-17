@@ -1,6 +1,7 @@
 import { computed, reactive } from 'vue';
 import { fetchContext, fetchDataScope, fetchMenus } from '../api/system';
 import { request } from '../api/client';
+import { hasModulePermission } from '../../../shared/moduleAccess';
 import { businessPermissions, loadSchoolDemo, mergeDemoMenus } from '../../../shared/schoolDemo';
 
 const state = reactive({
@@ -16,12 +17,7 @@ let loadVersion = 0;
 export function usePermissions() {
   const permissionSet = computed(() => new Set(state.permissions));
 
-  const hasPermission = (code) => {
-    if (!code) {
-      return true;
-    }
-    return permissionSet.value.has(code);
-  };
+  const hasPermission = (code, moduleKey) => hasModulePermission(state.context, permissionSet.value, code, moduleKey);
 
   const invalidateLoad = () => {
     loadVersion++;

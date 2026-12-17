@@ -96,6 +96,7 @@
 .business-page-header:has(.operation-route-details[open]) > .business-page-actions { grid-row: 1; }
 .business-page :is(.internship-panel, .admin-panel, .internship-overview-work, .practice-overview-work, .message-center-panel, .menu-module-card) { gap: 12px; }
 .business-page > .el-alert { flex: none; }
+.business-page .module-content-panel:has(> .directive-manager) { background: transparent; }
 .business-page > .module-collection-grid,
 .business-page .message-center-panel > .assistant-panel,
 .business-page .message-center-panel > .workflow-inbox { flex: 1; min-height: 0; }

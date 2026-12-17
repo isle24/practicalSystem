@@ -1,4 +1,5 @@
 <script setup>
+import { previewFile } from '../filePreview';
 import ExpensePlanRows from './ExpensePlanRows.vue';
 import { formatBudgetAmount } from '../expenseBudget';
 import SocialImplementationFields from './SocialImplementationFields.vue';
@@ -41,8 +42,12 @@ const staleRevision = computed(() => props.reviewAllowed && pendingTask.value &&
 const canReview = computed(() => props.reviewAllowed && pendingTask.value && !staleRevision.value);
 const reviewForm = ref(null);
 const signatureMissing = computed(() => canReview.value && activeNode.value?.signature_required && !signature.value);
+const baseAction = computed(() => ['base_withdrawal', 'base_change'].includes(props.entityType));
 const nextAction = computed(() => {
   if (staleRevision.value) return '进度已更新，请返回列表重新打开。';
+  if (props.entityType === 'base_application' && current.value.status === 'cancelled') return '提交人已撤销这次申报，可重新申报。';
+  if (baseAction.value && current.value.status === 'modify') return '本轮申请已退回，原申报继续有效。请在基地申报中重新申请。';
+  if (baseAction.value && current.value.status === 'accept') return props.entityType === 'base_change' ? '变更已生效。' : '本次申报已撤销，基地状态保留，可重新申报。';
   if (current.value.status === 'modify' || current.value.status === 'cancelled') return '请返回原业务表单核对意见，修改后重新提交。';
   if (current.value.status !== 'wait') return '本轮审批已完成。';
   if (!canReview.value) return '等待当前节点审批人处理，可刷新查看进度。';
@@ -149,7 +154,7 @@ defineExpose({ reload });
 
 <template>
   <section class="workflow-history" :aria-busy="busy">
-    <header><strong>审批流程</strong><button type="button" :disabled="busy" @click="reload">刷新</button></header>
+    <header><strong>{{ baseAction ? workflowEntityLabels[entityType] : '审批流程' }}</strong><button type="button" :disabled="busy" @click="reload">刷新</button></header>
     <p v-if="message" class="workflow-feedback" role="status">{{ message }}</p>
     <div v-if="current" class="workflow-progress" :class="{ blocked: staleRevision || signatureMissing }" role="status">
       <div>
@@ -175,6 +180,35 @@ defineExpose({ reload });
     </section>
     <article v-for="instance in items" :key="instance.id" class="workflow-round">
       <div class="workflow-round-title"><strong>第 {{ instance.round }} 轮</strong><span>{{ statusNames[instance.status] || instance.status }}</span><time>{{ instance.created_at }}</time></div>
+      <template v-if="baseAction">
+        <dl class="workflow-snapshot base-application-snapshot">
+          <dt>原申报</dt><dd>{{ instance.snapshot_json.application_title }}</dd>
+          <dt>依托学院</dt><dd>{{ instance.snapshot_json.dep_name }}</dd>
+          <dt>申请人</dt><dd>{{ instance.snapshot_json.applicant_name }}{{ instance.snapshot_json.exempt ? '（管理员免审）' : '' }}</dd>
+          <template v-if="instance.snapshot_json.reason"><dt>撤销说明</dt><dd>{{ instance.snapshot_json.reason }}</dd></template>
+          <template v-if="instance.snapshot_json.application_attachments?.length">
+            <dt>原申报附件</dt>
+            <dd><button v-for="file in instance.snapshot_json.application_attachments" :key="file.file_id" type="button" @click="previewFile(file)">预览 {{ file.name }}</button></dd>
+          </template>
+          <template v-if="instance.snapshot_json.attachments?.length">
+            <dt>撤销附件</dt>
+            <dd><button v-for="file in instance.snapshot_json.attachments" :key="file.file_id" type="button" @click="previewFile(file)">预览 {{ file.name }}</button></dd>
+          </template>
+          <template v-for="change in instance.snapshot_json.changes" :key="change.label">
+            <dt>{{ change.label }}</dt>
+            <dd><small>原值</small> {{ profileValue(change.before) }}<br><small>申请值</small> {{ profileValue(change.after) }}</dd>
+          </template>
+        </dl>
+        <details>
+          <summary>查看申请时的原申报资料</summary>
+          <dl class="workflow-snapshot base-application-snapshot">
+            <template v-for="(value, label) in instance.snapshot_json.profile_fields" :key="label">
+              <dt>{{ label }}</dt><dd>{{ profileValue(value) }}</dd>
+            </template>
+            <dt>原申报内容</dt><dd>{{ String(instance.snapshot_json.content || '').replace(/<[^>]*>/g, '') || '—' }}</dd>
+          </dl>
+        </details>
+      </template>
       <details v-if="entityType === 'base_application'" class="base-application-snapshot" :open="!collapseSnapshots && instance.id === current?.id">
         <summary>查看本轮基地申报资料</summary>
         <dl class="workflow-snapshot">
@@ -257,6 +291,7 @@ defineExpose({ reload });
 .workflow-snapshot { display: grid; grid-template-columns: minmax(76px, auto) minmax(0, 1fr); gap: 8px 12px; }
 .base-application-snapshot dt { max-width: min(12em, 32vw); overflow-wrap: anywhere; }
 .workflow-snapshot dt,.workflow-snapshot small { color: var(--muted, #657185); }
+.workflow-snapshot dd button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .workflow-snapshot dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-history time,.workflow-muted,.workflow-events small { font-size: 12px; color: var(--muted, #657185); }
 .workflow-nodes { padding-left: 20px; }

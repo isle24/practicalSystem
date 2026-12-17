@@ -1,0 +1,226 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import FormFieldLabel from './FormFieldLabel.vue';
+import { baseProfileGroups } from '../baseProfile';
+import { previewFile } from '../filePreview';
+
+const props = defineProps({
+  row: { type: Object, required: true },
+  action: { type: String, required: true },
+  request: { type: Function, required: true },
+});
+const emit = defineEmits(['cancel', 'saved', 'busy']);
+const recall = props.action === 'recall';
+const change = props.action === 'base_change';
+const label = change ? '变更' : '撤销';
+const requestId = 'base-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+const flow = ref(null);
+const loading = ref(true);
+const busy = ref(false);
+const blocked = ref('');
+const message = ref('');
+const files = ref([]);
+const reason = ref('');
+const fields = ref({});
+const profile = ref({});
+const original = ref({});
+const version = ref('');
+const managers = ref([]);
+const initialIds = ref([]);
+const keyword = ref('');
+const results = ref([]);
+const searching = ref(false);
+const searched = ref(false);
+const peoplePath = '/internship/base-manager-options?id=' + props.row.id;
+const groups = computed(() => baseProfileGroups.filter(([, , keys]) => keys).map(([key, name, keys]) => ({
+  key, name, keys: (key === 'budget' ? [...Object.keys(fields.value).filter(k => k.startsWith('budget_')), ...keys] : keys)
+    .filter(k => fields.value[k] && !['dep_id', 'manager_name'].includes(k)),
+})));
+const help = { money: '金额（元），最多 10 位整数、2 位小数', count: '非负整数', year: '2000 至 2100 年' };
+const required = key => key === 'base_name' || String(original.value[key] ?? '').trim() !== '';
+const managerIds = computed(() => managers.value.map(person => Number(person.id)));
+const changed = computed(() => managerIds.value.join(',') !== initialIds.value.join(',')
+  || Object.keys(fields.value).some(key => String(profile.value[key] ?? '').trim() !== String(original.value[key] ?? '').trim()));
+const hint = computed(() => {
+  if (recall) return '';
+  if (!change) return flow.value?.exempt || files.value.length ? '' : '请上传撤销申请附件';
+  if (initialIds.value.length && !managers.value.length) return '请至少保留一名校内负责人';
+  if (managerIds.value.join(',') !== initialIds.value.join(',') && managers.value.some(p => p.unavailable)) return '变更负责人前，请移除已失效的账号';
+  if (managers.value.map(person => person.name).join('；').length > 80) return '负责人姓名合计最多 80 字';
+  return changed.value ? '' : '请先修改资料或负责人';
+});
+let searchId = 0;
+let closed = false;
+onBeforeUnmount(() => { closed = true; searchId++; });
+onMounted(async () => {
+  try {
+    if (recall) return;
+    flow.value = await props.request('/workflow/preview?entity_type=' + props.action + '&entity_id=' + props.row.id);
+    if (!change || closed) return;
+    const data = await props.request(peoplePath);
+    fields.value = data.fields;
+    original.value = data.profile;
+    profile.value = { ...data.profile };
+    version.value = data.version;
+    managers.value = data.items;
+    initialIds.value = data.manager_ids;
+  } catch (error) { blocked.value = error.message; }
+  finally { loading.value = false; }
+});
+function selectionIssue(person) {
+  if (managerIds.value.includes(Number(person.id))) return '已选择';
+  if (managers.value.some(item => item.user_id === person.user_id)) return '同一人已选择';
+  return '';
+}
+function revealField(event) {
+  const group = event.target.closest('details');
+  if (group) group.open = true;
+}
+function resetSearch() {
+  searchId++;
+  results.value = [];
+  searched.value = searching.value = false;
+}
+async function search() {
+  const term = keyword.value.trim();
+  if (!term) return;
+  const id = ++searchId;
+  searching.value = true;
+  message.value = '';
+  try {
+    const data = await props.request(peoplePath + '&keyword=' + encodeURIComponent(term));
+    if (id === searchId) { results.value = data.items; searched.value = true; }
+  } catch (error) { if (id === searchId) message.value = error.message; }
+  finally { if (id === searchId) searching.value = false; }
+}
+function setBusy(value) {
+  busy.value = value;
+  if (!closed) emit('busy', value);
+}
+async function upload(event) {
+  const selection = [...event.target.files];
+  event.target.value = '';
+  message.value = '';
+  setBusy(true);
+  try {
+    for (const file of selection) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      const limit = ['pdf', 'docx', 'xlsx'].includes(ext) ? 30 : 10;
+      if (!['pdf', 'docx', 'xlsx', 'jpg', 'jpeg', 'gif', 'webp', 'png'].includes(ext) || !file.size || file.size > limit * 1024 * 1024) {
+        throw new Error(file.name + ' 的格式或大小不符合要求');
+      }
+      const body = new FormData();
+      body.append('id', props.row.id);
+      body.append('file', file);
+      files.value.push(await props.request('/internship/base-withdrawal-upload', { method: 'POST', body }));
+      if (closed) return;
+    }
+  } catch (error) { message.value = error.message; }
+  finally { setBusy(false); }
+}
+async function submit() {
+  if (busy.value || blocked.value || loading.value || hint.value) return;
+  setBusy(true);
+  message.value = '';
+  try {
+    const body = { id: props.row.id, action: props.action, request_id: requestId };
+    if (change) Object.assign(body, { profile: profile.value, version: version.value, manager_ids: managerIds.value });
+    else if (!recall) Object.assign(body, { file_ids: files.value.map(file => Number(file.file_id)), reason: reason.value });
+    const result = await props.request('/internship/' + (recall ? 'base-recall' : 'base-action'), { method: 'POST', body: JSON.stringify(body) });
+    setBusy(false);
+    if (!closed) emit('saved', result.status === 'wait' ? label + '申请已提交，可在记录中查看进度' : change ? '基地资料已变更' : '本次申报已撤销，可重新申报');
+  } catch (error) { message.value = error.message; setBusy(false); }
+}
+</script>
+
+<template>
+  <form class="base-action" @submit.prevent="submit" @invalid.capture="revealField">
+    <main>
+      <strong>{{ row.base_name || row.title }}</strong>
+      <p>{{ row.dep_name }} · {{ row.title }}</p>
+      <p v-if="loading" role="status">正在核对申报状态和审批人…</p>
+      <p v-else-if="blocked" class="error" role="alert">{{ blocked }}</p>
+      <fieldset v-else :disabled="busy">
+        <div class="progress">
+          <strong v-if="recall">原提交人可直接撤销这次待审申报。</strong>
+          <strong v-else-if="flow.exempt">管理员免审，确认后立即{{ change ? '更新资料和负责人' : '撤销本次申报' }}。</strong>
+          <template v-else>
+            <strong>提交申请</strong>
+            <span v-for="(node, index) in flow.nodes" :key="index"> → {{ node.name }}（{{ node.candidates.map(p => p.name).join('、') }}{{ node.signature_required ? '，需签名' : '' }}）</span>
+            <p>终审通过后自动{{ change ? '更新资料和负责人' : '撤销本次申报' }}，审批期间原资料继续有效。</p>
+          </template>
+          <p v-if="!change">保留基地原状态、历次记录和附件。撤销后可重新申报。</p>
+        </div>
+        <template v-if="change">
+          <FormFieldLabel :required="!!initialIds.length" help="可选多人，首位为主要负责人。变更生效后，所选教师可查看和办理本基地申报。">校内负责人</FormFieldLabel>
+          <p>原负责人 {{ original.manager_name || '未登记' }}。保留原有校外姓名，联系电话可在「专业与课程」中修改。</p>
+          <div v-for="(person, i) in managers" :key="person.id" class="line">
+            <span v-if="person.unavailable" class="error">{{ person.name }} 已失效或缺少教师档案</span>
+            <span v-else>{{ person.name }} · {{ person.teacher_num || "无工号" }} · {{ person.dep_name || "未登记学院" }} · 账号 {{ person.id }}{{ i ? '' : '（主要）' }}</span>
+            <button v-if="i && !person.unavailable" type="button" @click="managers.unshift(...managers.splice(i, 1))">设为主要</button>
+            <button type="button" @click="managers.splice(i, 1)">移除</button>
+          </div>
+          <div class="line">
+            <input v-model="keyword" maxlength="80" placeholder="输入教师姓名或工号" aria-label="查找校内负责人" @input="resetSearch" @keydown.enter.prevent="search">
+            <button type="button" :disabled="searching || !keyword.trim()" @click="search">{{ searching ? '查询中' : '查找教师' }}</button>
+          </div>
+          <p v-if="searched && !results.length">可选范围内没有匹配的在用教师账号。</p>
+          <div v-for="person in results" :key="person.id" class="line">
+            <span>{{ person.name }} · {{ person.teacher_num || "无工号" }} · {{ person.dep_name || "未登记学院" }} · 账号 {{ person.id }}</span>
+            <button type="button" :disabled="!!selectionIssue(person)" @click="managers.push(person)">{{ selectionIssue(person) || '添加' }}</button>
+          </div>
+          <details v-for="group in groups" :key="group.key" :open="group.key === 'profile'">
+            <summary>{{ group.name }}</summary>
+            <div class="fields">
+              <label v-for="key in group.keys" :key="key" :class="{ wide: fields[key][1] === 'multiline' }">
+                <FormFieldLabel :required="required(key)" :help="help[fields[key][1]] || ''">{{ fields[key][0] }}</FormFieldLabel>
+                <select v-if="fields[key][1] === 'choice'" v-model="profile[key]" :required="required(key)"><option value="">请选择</option><option>是</option><option>否</option></select>
+                <textarea v-else-if="fields[key][1] === 'multiline'" v-model="profile[key]" rows="3" maxlength="10000" :required="required(key)" />
+                <input v-else-if="['year', 'count', 'money'].includes(fields[key][1])" v-model="profile[key]" type="number" :required="required(key)"
+                  :min="fields[key][1] === 'year' ? 2000 : 0" :max="({ year: 2100, count: 4294967295, money: 9999999999.99 })[fields[key][1]]" :step="fields[key][1] === 'money' ? '0.01' : '1'">
+                <input v-else v-model="profile[key]" :maxlength="fields[key][2]" :required="required(key)">
+              </label>
+            </div>
+          </details>
+        </template>
+        <template v-else-if="!recall">
+          <label>
+            <FormFieldLabel :required="!flow.exempt" help="支持多份附件。PDF、DOCX、XLSX 每份不超过 30 MB，JPG、PNG、GIF、WEBP 每张不超过 10 MB。">撤销申请附件</FormFieldLabel>
+            <input type="file" multiple accept=".pdf,.docx,.xlsx,.jpeg,.jpg,.png,.gif,.webp" @change="upload">
+          </label>
+          <div v-for="(file, i) in files" :key="file.file_id" class="line">
+            <span>{{ file.name }}</span><button type="button" @click="previewFile(file)">预览</button><button type="button" @click="files.splice(i, 1)">移除</button>
+          </div>
+          <label><FormFieldLabel :required="false" help="最多 2000 字">撤销说明</FormFieldLabel><textarea v-model="reason" rows="4" maxlength="2000" /></label>
+        </template>
+      </fieldset>
+    </main>
+    <p v-if="message || (!blocked && !loading && hint)" :class="{ error: message }" role="status">{{ message || hint }}</p>
+    <footer>
+      <button type="button" :disabled="busy" @click="emit('cancel')">{{ blocked ? '关闭' : '取消' }}</button>
+      <button v-if="!blocked" class="submit" :disabled="busy || loading || !!hint">{{ busy ? '处理中…' : (recall || flow?.exempt ? '确认' + label : '提交' + label + '申请') }}</button>
+    </footer>
+  </form>
+</template>
+
+<style scoped>
+.base-action { display: flex; flex-direction: column; min-height: 0; max-height: 75vh; font-size: 14px; line-height: 1.6; color: var(--text, inherit); overflow-wrap: anywhere; }
+main { overflow: auto; padding: 0 3px 10px; min-height: 0; }
+fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.progress { margin: 12px 0; padding: 10px 14px; border-radius: var(--control-radius, 6px); background: var(--primary-soft, #edf4ff); }
+p { color: var(--muted, #65748a); margin: 6px 0; }
+details { border-top: 1px solid var(--line, #d4dce6); }
+summary { font-weight: 600; padding: 12px 0; cursor: pointer; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; padding-bottom: 12px; }
+.wide { grid-column: 1 / -1; }
+label { display: grid; align-content: start; gap: 5px; min-width: 0; }
+fieldset > label { margin: 12px 0; }
+.line, footer { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.line span, .line input { flex: 1; }
+input, select, textarea, button { border: 1px solid var(--line, #cfd9e6); border-radius: var(--control-radius, 6px); color: inherit; font: inherit; padding: 7px 10px; background: var(--input-bg, transparent); box-sizing: border-box; min-width: 0; max-width: 100%; }
+button { cursor: pointer; color: var(--primary-ink, var(--primary, #235fbb)); }
+button:disabled { opacity: .55; cursor: default; }
+footer { justify-content: end; padding-top: 10px; margin-bottom: 0; border-top: 1px solid var(--line, #d4dce6); }
+.submit { color: #fff; border-color: transparent; background: var(--primary, #245fc3); }
+.error { color: var(--danger, #b52d43); }
+</style>

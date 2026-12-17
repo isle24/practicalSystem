@@ -11,6 +11,7 @@ import {
   ElInput,
   ElInputNumber,
   ElLoading,
+  ElMessage,
   ElOption,
   ElPagination,
   ElProgress,
@@ -84,6 +85,10 @@ import './business-page.css';
 import { configureFilePreview } from '../../shared/filePreview';
 import { request, backendUrl } from './api/client';
 configureFilePreview({ request, backendUrl });
+
+window.addEventListener('practical-list-timeout', ({ detail }) => {
+  if (detail.path !== '/admin/accounts') ElMessage.warning({ message: detail.message, grouping: true, duration: 6000 });
+});
 
 const app = createApp(App);
 if (import.meta.env.MODE === 'desktop' && window.__PRACTICAL_DESKTOP__?.platform === 'windows' && window.__PRACTICAL_DESKTOP__.windowLabel === 'school') {

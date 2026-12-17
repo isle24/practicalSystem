@@ -70,7 +70,7 @@
     </div>
 
     <slot name="alternate" />
-    <el-table v-show="!$slots.alternate" ref="recordsTable" :filter-columns="fields" @open-filter="(anchor, key) => filterBar?.open(anchor, key)" :width-storage-key="storageKey" :list-sort="filterValues" @list-sort="sortList" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" @selection-change="selectionChanged" @row-click="(row, column, event) => emit('row-click', row, column, event)">
+    <el-table v-show="!$slots.alternate" ref="recordsTable" :filter-columns="fields" @open-filter="(anchor, key) => filterBar?.open(anchor, key)" :width-storage-key="storageKey" :list-sort="filterValues" @list-sort="sortList" :data="rows" :row-key="rowIdentity" height="100%" size="small" stripe v-loading="loading" :element-loading-text="slowQuery ? '仍在查询，请稍候…' : ''" @selection-change="selectionChanged" @row-click="(row, column, event) => emit('row-click', row, column, event)">
       <el-table-column v-if="selectable || canDelete" :selectable="row => selectable || Boolean(businessRecordId(deleteResource, row))" type="selection" width="44" align="center" fixed="left" :reserve-selection="selectable && reserveSelection" />
       <el-table-column type="index" label="序号" width="66" fixed="left" align="center" :index="index => tableSequence(index, pagination)" />
       <el-table-column
@@ -186,6 +186,13 @@ const props = defineProps({
 const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'row-click', 'search', 'selection-change']);
 const { enabled: canDelete, session: deleteSession } = useBusinessRecords(computed(() => props.deleteResource));
 const recordsTable = ref(null);
+const slowQuery = ref(false);
+watch(() => props.loading, (loading, previous, onCleanup) => {
+  slowQuery.value = false;
+  if (!loading) return;
+  const timer = window.setTimeout(() => { slowQuery.value = true; }, 3000);
+  onCleanup(() => window.clearTimeout(timer));
+}, { immediate: true });
 const filterBar = ref(null);
 const store = useTableFilters();
 const list = computed(() => filterKey(props.storageKey));

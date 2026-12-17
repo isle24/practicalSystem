@@ -6,14 +6,14 @@
       <el-switch :model-value="preferences.autoHideStatusBar" aria-labelledby="desktop-status-bar-label" aria-describedby="desktop-status-bar-description" @change="emit('change', 'autoHideStatusBar', $event)" />
     </div>
     <div class="desktop-bar-setting">
-      <div><strong id="desktop-dock-label">底部 Dock 自动隐藏</strong><small id="desktop-dock-description">开启后，模块最大化时自动隐藏，悬停底部或键盘聚焦时显示；关闭后始终显示。</small></div>
+      <div><strong id="desktop-dock-label">{{ mac ? '底部 Dock 自动隐藏' : '底部任务栏自动隐藏' }}</strong><small id="desktop-dock-description">开启后，模块最大化时自动隐藏，悬停底部或键盘聚焦时显示。关闭后始终显示。</small></div>
       <el-switch :model-value="preferences.autoHideDock" aria-labelledby="desktop-dock-label" aria-describedby="desktop-dock-description" @change="emit('change', 'autoHideDock', $event)" />
     </div>
     <p v-if="preferences.error" class="desktop-bar-error" role="alert">{{ preferences.error }}</p>
   </section>
 </template>
 <script setup>
-defineProps({ preferences: { type: Object, required: true }, native: { type: Boolean, default: false } });
+defineProps({ preferences: { type: Object, required: true }, native: Boolean, mac: Boolean });
 const emit = defineEmits(['change']);
 </script>
 <style scoped>

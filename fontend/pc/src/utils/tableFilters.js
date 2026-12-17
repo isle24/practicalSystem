@@ -1,4 +1,4 @@
-import { computed, inject, provide, reactive, shallowRef, watch } from 'vue';
+import { computed, inject, onScopeDispose, provide, reactive, shallowRef, watch } from 'vue';
 import { request } from '../api/client';
 import { TABLE_WIDTH_SCOPE } from './tableWidths';
 
@@ -90,6 +90,7 @@ function createFilters(scope, admin) {
   const baseColumns = shallowRef([]);
   const catalog = reactive(new Map());
   let pending;
+  let revision = 0;
   function register(list, fields, title) {
     if (!fields.length) return;
     const label = title || catalog.get(list)?.label || titles[list.split(':').pop()] || fields.slice(0, 3).map(c => c.label).join('、');
@@ -103,6 +104,7 @@ function createFilters(scope, admin) {
   }
   watch(scope, () => {
     settings.value = pending = null;
+    revision = 0;
     catalog.clear();
     baseColumns.value = [];
     for (const [list, keys] of Object.entries({
@@ -114,30 +116,41 @@ function createFilters(scope, admin) {
       'base-course-library': { code: '课程代码', name: '课程名称', status: '状态' },
     })) register(list, filterColumns(Object.entries(keys).map(([key, label]) => ({ key, label }))));
   }, { immediate: true });
-  function load() {
-    if (settings.value) return Promise.resolve(settings.value);
+  function load(requiredRevision = 0) {
+    if (settings.value && requiredRevision <= revision) return Promise.resolve(settings.value);
     if (!pending) {
       const current = scope.value;
-      pending = request('/config/list-filters').then(data => {
-        if (current !== scope.value) return null;
+      const loading = request('/config/list-filters').then(data => {
+        if (current !== scope.value || pending !== loading) return null;
         if (admin.value && data?.baseFields) {
           const columns = Object.entries(data.baseFields).filter(([key]) => !['base_name', 'dep_id'].includes(key))
             .map(([key, [label, type]]) => ({ key, label, filterType: ['money', 'count'].includes(type) ? 'number' : '' }));
           for (const [key, label] of Object.entries(data.baseSources)) columns.push({ key, label });
           baseColumns.value = columns;
         }
+        revision = data?.revision ?? 0;
         settings.value = data?.rules ? { rules: data.rules, dictionaries: data.dictionaries } : defaults;
         return settings.value;
-      }).finally(() => { if (current === scope.value) pending = null; });
+      }).finally(() => { if (pending === loading) pending = null; });
+      pending = loading;
     }
     return pending;
   }
+  function refresh({ detail }) {
+    if (settings.value && detail > revision) load(detail).catch(() => {});
+  }
+  window.addEventListener('practical:filter-revision', refresh);
+  onScopeDispose(() => window.removeEventListener('practical:filter-revision', refresh));
   async function save(value) {
     const current = scope.value;
-    await request('/config/save', { method: 'POST', body: JSON.stringify({
+    const saved = await request('/config/save', { method: 'POST', body: JSON.stringify({
       group: 'system', key: 'list_field_filters', value, description: '列表筛选字段与字典',
     }) });
-    if (current === scope.value) settings.value = value;
+    if (current === scope.value) {
+      pending = null;
+      revision = saved.revision ?? 0;
+      settings.value = saved.value;
+    }
   }
   return { admin, catalog, settings, baseColumns, register, load, save };
 }

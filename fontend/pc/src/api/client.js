@@ -1,5 +1,6 @@
 import { createSessionCoordination, isCookieSessionRequest, isSessionMutation } from '../../../shared/sessionCoordination';
 import { schoolDemo, schoolDemoHeaders } from '../../../shared/schoolDemo';
+import { queryTimeout } from '../../../shared/queryTimeout';
 
 export const apiBase = import.meta.env.VITE_API_BASE || '/api';
 const exportTaskActions = new Set([
@@ -92,7 +93,8 @@ async function sendRequest(path, options = {}, canRefresh = true) {
   };
   requireCurrent();
   const isFormData = fetchOptions.body instanceof FormData;
-  const timeoutMs = Number(rawTimeoutMs ?? (isFormData ? 120000 : 30000));
+  const query = (fetchOptions.method || 'GET') === 'GET' && !path.startsWith('/auth/');
+  const timeoutMs = Number(rawTimeoutMs ?? (isFormData ? 120000 : query ? 60000 : 30000));
   let didTimeout = false;
   let timeoutId = null;
   let abortController = null;
@@ -165,6 +167,7 @@ async function sendRequest(path, options = {}, canRefresh = true) {
   } catch (error) {
     if (uncertainMutation) throw error;
     requireCurrent();
+    if (didTimeout && query) throw queryTimeout(path, timeoutMs);
     if (error?.name === 'AbortError') {
       const cancelled = new Error(didTimeout ? '请求超时，请稍后重试' : '请求已取消');
       cancelled.name = 'AbortError';
@@ -182,6 +185,7 @@ async function sendRequest(path, options = {}, canRefresh = true) {
 
   requireCurrent();
 
+  if (query && [408, 504, 524].includes(response.status)) throw queryTimeout(path, timeoutMs, response.status);
   if (payload.code === 40310) window.dispatchEvent(new CustomEvent('practical-wechat-required'));
   if (payload.code === 40372 && demoHeaders['X-School-Demo'] === schoolDemo.selection) schoolDemo.error = payload.message;
 
@@ -203,6 +207,8 @@ async function sendRequest(path, options = {}, canRefresh = true) {
   }
 
   const data = payload.data;
+  const filterRevision = query && response.headers.get('X-Filter-Revision');
+  if (filterRevision) window.dispatchEvent(new CustomEvent('practical:filter-revision', { detail: Number(filterRevision) }));
   if (fetchOptions.method === 'POST' && exportTaskActions.has(path.split('?')[0])) {
     const record = data?.task ?? data?.export_task ?? data?.item ?? data;
     const id = Number(record?.id ?? record?.task_id ?? record?.export_task_id ?? record);

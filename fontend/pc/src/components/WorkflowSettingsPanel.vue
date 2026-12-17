@@ -30,6 +30,7 @@ const graph = ref(loadWorkflowGraph([{}]));
 const accountCheck = reactive({ pending: false, error: '', accounts: {} });
 const defaultNames = {
   internship_plan: '实习计划审批', lab_plan: '实验教学计划审批', training_plan: '实训教学计划审批',
+  base_change: '基地资料变更审批', base_withdrawal: '基地申报撤销审批',
   base_application: '基地申报审批', base_expense: '基地建设费用审批', practice_expense_plan: '实践经费使用计划审批', social_practice_plan: '社会实践计划审批',
   social_practice_implementation: '社会实践实施审批',
 };
@@ -43,6 +44,7 @@ const current = value => alive && value === epoch;
 const steps = computed(() => graph.value.nodes.filter(node => node.id !== START && node.id !== END));
 const topology = computed(() => inspectWorkflowGraph(graph.value.nodes, graph.value.edges));
 const selectedNode = computed(() => steps.value.find(node => node.id === selectedId.value));
+const isBaseAction = computed(() => ['base_change', 'base_withdrawal'].includes(form.entity_type));
 const roleChoices = computed(() => {
   const selector = selectedNode.value?.selector;
   if (selector?.type !== 'role') return [];
@@ -100,6 +102,7 @@ function roleScopeIssue(roleId, selector) {
   const depId = selector.department === 'fixed' ? selector.dep_id : form.dep_id;
   if (depId) return available.includes(depId) ? '' : `${departmentName(depId)}无有效人员`;
   if (selector.department === 'fixed') return '';
+  if (isBaseAction.value) return available.length ? '' : '尚未配置学院审批人';
   if (!options.departments.length) return '没有有效学院';
   const missing = options.departments.find(department => !available.includes(Number(department.dep_id)));
   return missing ? `${missing.dep_name}无有效人员` : '';
@@ -160,7 +163,27 @@ async function useImplementationTemplate() {
   notify('请为参考流程各节点指定本校角色或人员。', 'info');
 }
 
+async function useBaseActionTemplate() {
+  const expected = epoch;
+  if (selectedVersion.value || steps.value.length !== 1 || steps.value[0].selector.account_ids.length || steps.value[0].selector.role_id) {
+    try {
+      await ElMessageBox.confirm('载入后会替换编辑器内的节点。已经保存的版本保留。', '载入基地审批流程', {
+        confirmButtonText: '载入', cancelButtonText: '取消',
+      });
+    } catch { return; }
+  }
+  if (!current(expected) || loading.value || !isBaseAction.value) return;
+  const role = options.roles.find(item => item.role_type === 'college_admin');
+  replaceGraph([
+    { name: '学院审批', selector: { type: 'role', role_id: role?.id, department: 'entity' }, notification: { enabled: true } },
+    { name: '教务处终审', selector: { type: 'accounts' }, notification: { enabled: true } },
+  ]);
+  notify('请选择本业务的教务处终审人员。提交时将核对所属学院是否已配置学院管理员。', 'info');
+}
+
 function changeEntityType() {
+  if (isBaseAction.value && !selectedVersion.value && steps.value.length === 1 && steps.value[0].name === '人工审批'
+    && !steps.value[0].selector.account_ids.length && !steps.value[0].selector.role_id) useBaseActionTemplate();
   if (Object.values(defaultNames).includes(form.name) || !form.name.trim()) form.name = defaultNames[form.entity_type] || '';
 }
 
@@ -307,6 +330,22 @@ function validateDraft() {
     notify(`请将所有节点连成一条从开始到结束的路径。${name || '未命名节点'}：${issues.get(id)}`);
     revealNode(id);
     return false;
+  }
+  if (isBaseAction.value) {
+    const reviews = orderedSteps.filter(node => node.kind === 'review');
+    const first = reviews[0];
+    const last = reviews.at(-1);
+    if (first === last || first.selector.type !== 'role' || first.selector.department !== 'entity' ||
+      !options.roles.some(role => Number(role.id) === Number(first.selector.role_id) && role.role_type === 'college_admin')) {
+      notify('首个审批节点请选择申报所属学院的学院管理员，并保留教务处终审');
+      revealNode(first.id);
+      return false;
+    }
+    if (last.selector.type !== 'accounts') {
+      notify('教务处终审须指定人员');
+      revealNode(last.id);
+      return false;
+    }
   }
   for (const node of orderedSteps) {
     const issue = nodeIssue(node);
@@ -524,6 +563,7 @@ onBeforeUnmount(() => {
         @select="selectedId = $event" @add="addNode" @move="moveNode" @connect="connect" @remove-edge="removeEdge" @remove-node="removeNode" @arrange="arrange"
       >
         <template #palette-actions>
+          <button v-if="isBaseAction" class="workflow-template" type="button" :disabled="loading" @click="useBaseActionTemplate">载入学院审批和教务处终审</button>
           <button v-if="form.entity_type === 'social_practice_implementation'" class="workflow-template" type="button" :disabled="loading" @click="useImplementationTemplate">载入实施审批参考流程</button>
         </template>
       </WorkflowCanvas>

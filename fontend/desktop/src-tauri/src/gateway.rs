@@ -170,11 +170,12 @@ impl GatewayState {
         if matches!(data["state"].as_str(), Some("pending" | "scanned")) {
             return;
         }
+        let confirmed = matches!(data["state"].as_str(), Some("ready" | "binding_required"));
         #[cfg(target_os = "windows")]
-        if data["state"] == "ready" && data["return_code"].is_string() {
+        if confirmed && data["return_code"].is_string() {
             return;
         }
-        if data["state"] == "ready"
+        if confirmed
             && self.active_wechat_panel(Some(id)).is_some()
             && crate::school_owner_current(&self.app, &self.owner)
         {

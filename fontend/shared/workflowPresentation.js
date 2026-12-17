@@ -5,6 +5,8 @@ export const workflowEntityLabels = {
   social_practice_plan: '社会实践计划',
   social_practice_implementation: '社会实践实施申请',
   base_application: '基地申报',
+  base_change: '基地资料变更',
+  base_withdrawal: '基地申报撤销',
   base_expense: '基地建设费用申请',
   practice_expense_plan: '实践经费使用计划',
 };

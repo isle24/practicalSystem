@@ -27,9 +27,10 @@ const resources = [
   { value: 'student', label: '学生', keyLabel: '学号', description: '按学号更新学生档案，按班号关联行政班。' },
   { value: 'teacher', label: '教职工', keyLabel: '工号', description: '按工号更新教职工档案。' },
   { value: 'teaching_class', label: '教学班', keyLabel: '教学班 ID（jxb_id）', description: '逐页核对数量，按教学班 ID 更新开课情况，保留已有行政班组成。', result: 'eduData', resultLabel: '打开开课情况' },
+  { value: 'timetable', label: '课表', keyLabel: '课表记录标识', description: '同一学期按学生、课程、教学班、时段、教师和教室合并重复记录，采用最后返回的内容。接口分页可能漏项，未返回的旧记录会保留。' },
   { value: 'execution_plan_course', label: '执行计划课程', keyLabel: '执行计划课程 ID', description: '按页拉取到实习计划接收箱。确认后生成草稿，已有计划通过原流程审核。', result: 'internship', resultLabel: '打开实习计划接收箱' },
 ];
-const availableResources = computed(() => resources.filter(item => item.result !== 'internship' || props.canViewInternshipPlans));
+const availableResources = computed(() => resources.filter(item => item.value !== 'timetable' && (item.result !== 'internship' || props.canViewInternshipPlans)));
 const personnelResources = resources.filter(({ value }) => value === 'student' || value === 'teacher');
 const personnelProtection = '同步跳过管理员，保留已有账号的密码、角色和绑定，以及本次来源中缺失的档案。';
 const accountRules = {
@@ -60,6 +61,7 @@ const initialState = () => ({
   loadingDetail: false, loadingItems: false, busy: '', error: '', notice: '', jobsError: '', detailError: '',
   jobs: [], latestJob: null, jobsPage: emptyPage(), activeCount: null, selectedJob: null, items: [], itemsPage: emptyPage(), itemStatus: '',
   probes: {}, lastRefreshed: '', filterForm: { resource: 'student', number: '', name: '', mobile: '' }, filteredProbe: null, filterError: '',
+  term: { xn: '', xq: '' }, sourceTerm: null, sourceStudent: '', sourceRows: [], sourcePage: emptyPage(), sourceLoading: false, sourceError: '',
 });
 const state = reactive(initialState());
 const planInbox = ref(null);
@@ -78,6 +80,7 @@ let itemsSequence = 0;
 let scheduleSequence = 0;
 let scheduleEditVersion = 0;
 let filteredSequence = 0;
+let sourceSequence = 0;
 const requestIds = new Map();
 
 const dirty = computed(() => Boolean(state.settings) && (
@@ -130,6 +133,12 @@ const filteredFilters = computed(() => Object.fromEntries([
 const hasFilteredConditions = computed(() => Object.keys(filteredFilters.value).length > 0);
 const canStartFiltered = computed(() => canRun.value && !hasActiveJob.value && hasFilteredConditions.value
   && state.filteredProbe?.recordCount > 0 && state.filteredProbe.configRevision === state.settings.revision);
+const validTerm = computed(() => {
+  const years = /^(\d{4})-(\d{4})$/.exec(state.term.xn);
+  return Boolean(years && Number(years[1]) + 1 === Number(years[2]) && ['1', '2'].includes(state.term.xq));
+});
+const canStartTimetable = computed(() => canRun.value && !hasActiveJob.value && validTerm.value
+  && state.probes.timetable?.success && state.probes.timetable.record_count > 0);
 const runBlockedReason = computed(() => {
   if (!state.settings) return '请先读取并保存同步配置。';
   if (dirty.value) return '配置有未保存的修改，请保存后继续。';
@@ -164,7 +173,11 @@ const progress = computed(() => {
 
 function isActive(job) { return activeStatuses.includes(job?.status); }
 function isScheduledJob(job) { return String(job?.request_id || '').startsWith('daily.'); }
-function jobScopeLabel(job) { return isScheduledJob(job) ? '定时 · 全量' : (job?.scope === 'filtered' ? '按条件' : '全量'); }
+function termLabel(term) { return `${term.xn} 学年第 ${term.xq} 学期`; }
+function jobScopeLabel(job) {
+  if (job?.term) return termLabel(job.term);
+  return isScheduledJob(job) ? '定时 · 全量' : (job?.scope === 'filtered' ? '按条件' : '全量');
+}
 function retryLabel(job) { return job.scope === 'filtered' ? '按原条件重新拉取' : '重新拉取'; }
 function phaseLabel(value) { return { fetch: '拉取', fetching: '拉取', stage_wait: '等待后台处理', verify: '校验', apply: '写入', applying: '写入' }[value] || value || '—'; }
 function scheduleTime(value) {
@@ -388,17 +401,55 @@ async function mutate(name, action) {
 }
 
 async function probe(resource) {
-  if (!canRun.value) return;
+  if (!canRun.value || hasActiveJob.value || (resource === 'timetable' && !validTerm.value)) return;
+  const filters = resource === 'timetable' ? { ...state.term } : undefined;
+  const revision = state.settings.revision;
+  const current = token => isCurrent(token) && revision === state.settings?.revision
+    && (!filters || (filters.xn === state.term.xn && filters.xq === state.term.xq));
   await mutate(`probe:${resource}`, async token => {
     delete state.probes[resource];
     try {
-      const data = await api('probe', { resource }, token);
-      if (isCurrent(token)) state.probes[resource] = data;
+      const data = await api('probe', { resource, filters }, token);
+      if (current(token)) state.probes[resource] = data;
     } catch (error) {
-      if (isCurrent(token)) state.probes[resource] = { success: false, message: error.message, diagnostics: safeProbeDiagnostics(error.payload?.data?.diagnostics) };
+      if (!current(token)) return;
+      state.probes[resource] = { success: false, message: error.message, diagnostics: safeProbeDiagnostics(error.payload?.data?.diagnostics) };
       throw error;
     }
   });
+}
+
+function resetSources() {
+  sourceSequence++;
+  state.sourceLoading = false;
+  state.sourceError = '';
+  state.sourceRows = [];
+  state.sourcePage = emptyPage();
+}
+
+function openSources(term) {
+  state.sourceTerm = { ...term };
+  state.sourceStudent = '';
+  loadSources();
+}
+
+async function loadSources(page = 1) {
+  if (!state.sourceTerm) return;
+  const token = generation;
+  const sequence = ++sourceSequence;
+  state.sourceLoading = true;
+  state.sourceRows = [];
+  state.sourceError = '';
+  try {
+    const data = await api('timetable', { filters: state.sourceTerm, xh: state.sourceStudent.trim(), page, page_size: 20 }, token);
+    if (!isCurrent(token) || sequence !== sourceSequence) return;
+    state.sourceRows = data.items;
+    state.sourcePage = pagination(data.pagination, page);
+  } catch (error) {
+    if (isCurrent(token) && sequence === sourceSequence) showError(error, 'sourceError');
+  } finally {
+    if (isCurrent(token) && sequence === sourceSequence) state.sourceLoading = false;
+  }
 }
 
 async function probeFiltered() {
@@ -476,10 +527,15 @@ async function openManualSync() {
 
 async function startJob(resource, previousJob = null) {
   if (!canRun.value || hasActiveJob.value) return;
+  const timetable = resource === 'timetable';
+  if (timetable && !previousJob && !canStartTimetable.value) return;
+  const checked = state.probes.timetable;
+  const filters = timetable ? { ...(previousJob?.term || state.term) } : undefined;
   const token = generation;
   const filteredRetry = previousJob?.scope === 'filtered';
   const action = previousJob ? (filteredRetry ? '按原条件重新拉取' : '重新完整拉取') : `同步${resourceLabel(resource)}`;
-  const description = resourceInfo(resource)?.description || '';
+  const termText = timetable ? `${termLabel(filters)}${previousJob ? '' : '，接口报告 ' + numberText(checked.pagination.total) + ' 条'}。仅写入课表来源记录。` : '';
+  const description = termText + (resourceInfo(resource)?.description || '');
   const protection = accountRules[resource] ? `${accountRules[resource]}${personnelProtection}` : '';
   const retryDescription = previousJob
     ? (filteredRetry ? '将按原任务条件从第一页重新拉取，实际匹配数量以新任务为准。' : '将从第一页重新完整拉取。')
@@ -490,14 +546,16 @@ async function startJob(resource, previousJob = null) {
     });
   } catch { return; }
   if (!isCurrent(token) || !canRun.value || hasActiveJob.value) return;
+  if (timetable && !previousJob && (!canStartTimetable.value || checked !== state.probes.timetable)) return;
   const key = previousJob ? `retry:${previousJob.id}` : `start:${resource}`;
   await mutate(key, async current => {
-    const submissionKey = `${key}:${state.settings.revision}`;
+    const submissionKey = `${key}:${state.settings.revision}${filters ? ':' + termLabel(filters) : ''}`;
     const data = await api(previousJob ? 'retry' : 'start', {
-      ...(previousJob ? { job_id: previousJob.id } : { resource }), request_id: requestId(submissionKey),
+      ...(previousJob ? { job_id: previousJob.id } : { resource, filters }), request_id: requestId(submissionKey),
     }, current);
     if (!isCurrent(current)) return;
     requestIds.delete(submissionKey);
+    if (timetable) delete state.probes.timetable;
     state.tab = 'jobs';
     state.notice = `${filteredRetry ? '按原条件重新拉取的' : ''}任务已提交。请在任务记录中查看拉取、校验和写入状态，完成后核对结果。`;
     await loadJobs(1);
@@ -646,6 +704,8 @@ watch(() => [state.filterForm.resource, state.filterForm.number, state.filterFor
   state.filteredProbe = null;
   state.filterError = '';
 }, { flush: 'sync' });
+watch(() => [state.term.xn, state.term.xq], () => { delete state.probes.timetable; }, { flush: 'sync' });
+watch(() => state.sourceStudent, resetSources, { flush: 'sync' });
 watch(() => props.sessionKey, async () => {
   generation++;
   controller.abort();
@@ -757,7 +817,7 @@ onBeforeUnmount(() => {
             </RowActionMenu>
           </div>
           <p class="sync-help">检查连接仅读取第一页，不写入档案。{{ hasActiveJob ? '当前有任务运行，完成或取消后可再次检查或发起。' : runBlockedReason }}</p>
-          <div v-for="resource in resources.filter(item => state.probes[item.value])" :key="resource.value" class="sync-probe-result" role="status">
+          <div v-for="resource in availableResources.filter(item => state.probes[item.value])" :key="resource.value" class="sync-probe-result" role="status">
             <strong>{{ resource.label }}连接检查：{{ state.probes[resource.value].success ? '通过' : '未通过' }}</strong>
             <template v-if="state.probes[resource.value].success">
             <span>第一页 {{ numberText(state.probes[resource.value].record_count) }} 条</span>
@@ -767,6 +827,39 @@ onBeforeUnmount(() => {
             </template>
             <template v-else><span v-for="(value, key) in state.probes[resource.value].diagnostics" :key="key">{{ probeDiagnosticLabels[key] }}：{{ value }}</span></template>
             <small>{{ state.probes[resource.value].message || '连接检查通过，可发起同步。' }}</small>
+          </div>
+        </section>
+
+        <section class="sync-section" aria-label="课表按学期同步">
+          <div class="sync-section-heading"><div><h3>课表按学期同步</h3><span>仅手动拉取，保存到课表来源记录，不改动实验实训排课。</span></div></div>
+          <el-form class="sync-form" :disabled="state.busy.endsWith(':timetable')" @submit.prevent>
+            <label><FormFieldLabel :required="true" help="请用半角短横线连接相邻年份，如 2026-2027。">学年</FormFieldLabel>
+              <el-input v-model.trim="state.term.xn" maxlength="9" clearable placeholder="例如 2026-2027" />
+            </label>
+            <label><FormFieldLabel :required="true" help="每次只拉取所选学期。">学期</FormFieldLabel>
+              <el-select v-model="state.term.xq" placeholder="请选择学期">
+                <el-option label="第 1 学期" value="1" /><el-option label="第 2 学期" value="2" />
+              </el-select>
+            </label>
+          </el-form>
+          <p class="sync-help">{{ resourceInfo('timetable').description }}</p>
+          <div v-if="state.probes.timetable?.success" class="sync-probe-result" role="status">
+            <strong>{{ termLabel(state.term) }}，接口报告 {{ numberText(state.probes.timetable.pagination.total) }} 条</strong>
+            <span>已读取第一页 {{ numberText(state.probes.timetable.record_count) }} 条，未写入课表。</span>
+          </div>
+          <el-alert v-else-if="state.probes.timetable" :title="state.probes.timetable.message" type="error" :closable="false" />
+          <div class="sync-actions">
+            <el-button :disabled="!validTerm || !canRun || hasActiveJob" :loading="state.busy === 'probe:timetable'" @click="probe('timetable')">检查课表</el-button>
+            <el-button type="primary" :disabled="!canStartTimetable" :loading="state.busy === 'start:timetable'" @click="startJob('timetable')">拉取所选学期课表</el-button>
+            <el-button :disabled="!validTerm" @click="openSources(state.term)">查看来源记录</el-button>
+            <span class="sync-help" role="status">
+              <template v-if="!validTerm">请填写有效学年并选择学期。</template>
+              <template v-else-if="runBlockedReason">{{ runBlockedReason }}</template>
+              <template v-else-if="hasActiveJob">当前任务结束后可检查课表。</template>
+              <template v-else-if="!state.probes.timetable?.success">拉取前请先检查课表。</template>
+              <template v-else-if="!state.probes.timetable.record_count">所选学期没有记录，请核对学年学期。</template>
+              <template v-else>请核对学期和数量后再拉取。</template>
+            </span>
           </div>
         </section>
 
@@ -810,13 +903,14 @@ onBeforeUnmount(() => {
           <el-alert v-if="state.jobsError" :title="state.jobsError" type="error" :closable="false" />
           <el-table v-bind="jobOrder" :data="state.jobs" delete-resource="educationSync.job" @records-deleted="loadJobs(1)" v-loading="state.loadingJobs" size="small" row-key="id" empty-text="尚无同步任务；完成连接配置后可检查接口或发起同步。" width-storage-key="education-data-sync:jobs">
             <el-table-column prop="id" label="任务 ID" width="100" />
-            <el-table-column column-key="resource_type" label="资源" width="110"><template #default="{ row }"><div>{{ resourceLabel(row.resource_type) }}</div><span class="sync-trigger">{{ jobScopeLabel(row) }}</span></template></el-table-column>
+            <el-table-column column-key="resource_type" label="资源" min-width="160"><template #default="{ row }"><div>{{ resourceLabel(row.resource_type) }}</div><span class="sync-trigger">{{ jobScopeLabel(row) }}</span></template></el-table-column>
             <el-table-column column-key="status" label="状态" min-width="155"><template #default="{ row }"><el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
             <el-table-column column-key="received_count" label="接收 / 远端总量" min-width="150" align="right"><template #default="{ row }">{{ numberText(row.received_count) }} / {{ numberText(row.remote_total) }}</template></el-table-column>
             <el-table-column column-key="failed_count" label="失败" width="75" align="right"><template #default="{ row }">{{ numberText(row.failed_count) }}</template></el-table-column>
             <el-table-column prop="created_at" label="创建时间" min-width="170" />
             <el-table-column row-actions label="操作"><template #default="{ row }">
               <el-button link type="primary" @click="selectJob(row)">查看结果</el-button>
+              <el-button v-if="row.term" link type="primary" @click="openSources(row.term)">查看来源记录</el-button>
               <el-button v-if="isActive(row)" link type="danger" :disabled="pendingRequest" @click="cancelJob(row)">取消</el-button>
               <el-button v-else-if="['failed', 'completed_with_errors', 'cancelled'].includes(row.status)" link type="primary" :disabled="!canRun || hasActiveJob" @click="startJob(row.resource_type, row)">{{ retryLabel(row) }}</el-button>
             </template></el-table-column>
@@ -830,6 +924,10 @@ onBeforeUnmount(() => {
             <div class="sync-actions"><el-button :icon="RefreshCw" @click="loadDetail()">刷新结果</el-button><el-button v-if="canOpenResult(selectedResource)" @click="emit('open-result', selectedResource.result)">{{ selectedResource.resultLabel }}</el-button><el-button v-if="isActive(state.selectedJob)" type="danger" plain :disabled="pendingRequest" @click="cancelJob(state.selectedJob)">取消任务</el-button><el-button v-else-if="['failed', 'completed_with_errors', 'cancelled'].includes(state.selectedJob.status)" :disabled="!canRun || hasActiveJob" :loading="state.busy === `retry:${state.selectedJob.id}`" @click="startJob(state.selectedJob.resource_type, state.selectedJob)">{{ retryLabel(state.selectedJob) }}</el-button></div>
           </div>
           <el-alert v-if="state.detailError" :title="state.detailError" type="error" :closable="false" />
+          <div v-if="state.selectedJob.term" class="sync-actions">
+            <el-button @click="openSources(state.selectedJob.term)">查看来源记录</el-button>
+            <span class="sync-help">已合并 {{ numberText(state.selectedJob.duplicate_count) }} 条重复记录。接口可能漏项，请结合来源记录的最近任务 ID 核对。</span>
+          </div>
           <el-alert v-if="state.selectedJob.error_code || state.selectedJob.error_message" type="error" :closable="false" :title="`${state.selectedJob.error_code || '任务异常'}：${state.selectedJob.error_message || '请根据错误码排查服务器日志。'}`" />
           <div class="sync-job-meta">
             <span>阶段 {{ phaseLabel(state.selectedJob.phase) }}</span>
@@ -842,7 +940,7 @@ onBeforeUnmount(() => {
             <span>开始 {{ state.selectedJob.started_at || '尚未开始' }}</span><span>结束 {{ state.selectedJob.finished_at || '尚未结束' }}</span>
           </div>
           <div v-if="isActive(state.selectedJob) && progress !== null" class="sync-progress"><span>{{ writingPhase ? '写入' : '拉取' }}进度</span><el-progress :percentage="progress" /></div>
-          <dl class="sync-counts"><div v-for="[key, label] in countFields" :key="key"><dt>{{ label }}</dt><dd>{{ numberText(state.selectedJob[key]) }}</dd></div></dl>
+          <dl class="sync-counts"><div v-for="[key, label] in countFields" :key="key"><dt>{{ state.selectedJob.term ? label.replace('编号', '记录') : label }}</dt><dd>{{ numberText(state.selectedJob[key]) }}</dd></div></dl>
           <div class="sync-result-toolbar">
             <label><FormFieldLabel :required="false" help="留空显示全部结果。">结果筛选</FormFieldLabel>
               <el-select v-model="state.itemStatus" clearable placeholder="全部结果" @change="loadItems(1)">
@@ -862,7 +960,7 @@ onBeforeUnmount(() => {
             <el-table-column prop="target_id" label="本地记录 ID" width="95" />
           </el-table>
           <ListPagination :current-page="state.itemsPage.page" :page-size="20" :total="Number(state.itemsPage.total)" layout="total, prev, pager, next" @current-change="page => loadItems(page)" />
-          <div class="sync-validation">
+          <div v-if="!state.selectedJob.term" class="sync-validation">
             <div><strong>服务器联调确认</strong><p>核对接收总量、重复编号和变更计数，并重跑核对幂等。所有同步任务结束后，才可使用当前配置版本下“同步完成”且没有失败项的全量任务确认。</p><p v-if="state.selectedJob.scope === 'filtered'">按条件同步不能用于确认全量联调或关闭诊断；请完成全量同步后核对。</p><p v-if="hasActiveJob">仍有任务运行；请等待所有同步任务结束后再关闭诊断。</p><p v-else-if="state.jobsError || state.activeCount === null">全校任务状态尚未读取成功，请刷新任务记录后再确认。</p><p v-if="state.settings && Number(state.selectedJob.config_revision) !== Number(state.settings.revision)">本任务使用配置版本 {{ state.selectedJob.config_revision }}，当前版本 {{ state.settings.revision }}；需按当前配置重新同步后确认。</p></div>
             <el-button v-if="state.settings?.diagnostics_enabled" :disabled="!canValidate" :loading="state.busy === 'validate'" @click="confirmValidated">确认联调并关闭诊断</el-button>
             <span v-else>诊断已关闭，常规任务及异常日志保留。</span>
@@ -870,6 +968,34 @@ onBeforeUnmount(() => {
         </section>
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog :model-value="Boolean(state.sourceTerm)" :title="state.sourceTerm ? '课表来源记录 · ' + termLabel(state.sourceTerm) : '课表来源记录'"
+      class="education-data-sync-config-dialog" width="min(1240px, calc(100vw - 32px))" top="6vh" append-to-body destroy-on-close
+      @close="state.sourceTerm = null; state.sourceStudent = ''; resetSources()">
+      <section class="sync-section">
+        <div class="sync-result-toolbar">
+          <label><FormFieldLabel :required="false" help="最多 80 字符，留空查询整个学期。">学号</FormFieldLabel>
+            <el-input v-model="state.sourceStudent" clearable maxlength="80" autocomplete="off" placeholder="完整学号" @keyup.enter="loadSources()" />
+          </label>
+          <el-button type="primary" :loading="state.sourceLoading" @click="loadSources()">查询来源记录</el-button>
+          <p class="sync-help">显示所选学期已保存的记录，包含本次未返回的旧记录。最近任务 ID 表示最后一次收到该记录的同步任务。表头筛选和排序仅作用于当前页。</p>
+        </div>
+        <el-alert v-if="state.sourceError" type="error" :title="state.sourceError" :closable="false" />
+        <el-table v-else :data="state.sourceRows" v-loading="state.sourceLoading" row-key="id" size="small" max-height="50vh"
+          empty-text="没有符合条件的来源记录，请核对学号和学期，或先拉取课表。" width-storage-key="education-data-sync:timetable">
+          <el-table-column prop="id" label="记录 ID" width="90" />
+          <el-table-column label="学生 / 学号" min-width="136"><template #default="{ row }"><div>{{ row.xm }}</div>{{ row.xh }}</template></el-table-column>
+          <el-table-column label="课程 / 课程号" min-width="170"><template #default="{ row }"><div>{{ row.kcmc }}</div>{{ row.kch }}</template></el-table-column>
+          <el-table-column label="教学班 / 班号" min-width="148"><template #default="{ row }"><div>{{ row.jxbmc }}</div>{{ row.jxbh }}</template></el-table-column>
+          <el-table-column label="上课时间" min-width="150"><template #default="{ row }"><div>{{ row.zc }} {{ row.dsz }}</div>星期{{ row.xqj }} {{ row.jc }}</template></el-table-column>
+          <el-table-column label="教师 / 工号" min-width="115"><template #default="{ row }"><div>{{ row.jsxm }}</div>{{ row.gh }}</template></el-table-column>
+          <el-table-column label="教室" min-width="160"><template #default="{ row }"><div>{{ row.jsssxqmc }} {{ row.jxlmc }}</div>{{ row.jsmc || row.jsdm || '—' }}</template></el-table-column>
+          <el-table-column prop="last_job_id" label="最近任务 ID" width="112" />
+          <el-table-column prop="updated_at" label="最近接收时间" min-width="165" />
+        </el-table>
+        <ListPagination :current-page="state.sourcePage.page" :page-size="20" :total="Number(state.sourcePage.total)" layout="total, prev, pager, next" @current-change="loadSources" />
+      </section>
+    </el-dialog>
 
     <el-dialog
       v-model="state.settingsVisible"

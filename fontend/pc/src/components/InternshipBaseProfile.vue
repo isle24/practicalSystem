@@ -2,7 +2,9 @@
   <section class="internship-dialog-component base-form-component">
     <div class="profile-top">
       <slot />
-      <p v-if="!readonly && !application">{{ base.id ? "可继续补充基地资料。" : "基地名称必填，其他资料可后续补充。" }}保存后仅加入基地列表。需要申报时进入「基地申报」。</p>
+      <el-alert v-if="!readonly && submitted?.blocked" :title="submitted.blocked" type="warning" :closable="false" show-icon />
+      <p v-else-if="!readonly && submitted">{{ submitted.status === 'wait' ? '正在申报，审批结束或撤销后可编辑。' : (submitted.exempt ? '管理员变更免审，保存后立即生效。' : '审批流程为提交人 → ' + submitted.steps + '。') }}变更负责人请进入「基地申报」。</p>
+      <p v-else-if="!readonly && !application">{{ base.id ? "可继续补充基地资料。" : "基地名称必填，其他资料可后续补充。" }}保存后仅加入基地列表。需要申报时进入「基地申报」。</p>
       <p v-else-if="!readonly && application && ready">{{ missing.length ? '还需填写 ' + missing.length + ' 项，可先保存草稿。' : '资料已填齐，可提交审核。' }}申报资料单独保存，不会覆盖基地列表。</p>
       <el-alert v-if="message" :title="message" type="error" :closable="false" show-icon />
       <TextTabs v-if="ready && !readonly" class="base-detail-tabs" v-model="active" :items="tabs" />
@@ -45,10 +47,10 @@
         <div v-if="active === 'budget'" class="profile-hint"><template v-if="total != null">七项预算合计 {{ total }} 元。</template>金额精确到分，未发生可填 0。未立项时立项时间可填“否”。</div>
         <div class="operation-form base-main-form">
           <label v-for="key in current" :key="key" :class="{ 'span-2': fields[key][1] === 'multiline' }">
-            <FormFieldLabel :required="!base.id && !application && key === 'base_name'" :submit-required="application" :help="help[key] || ''"
+            <FormFieldLabel :required="submitted ? key === 'base_name' || !!submitted.required_fields?.includes(key) : !base.id && !application && key === 'base_name'" :submit-required="application" :help="help[key] || ''"
               :error="attempted && missing.includes(key) && (application || key === 'base_name') ? '请补充此项' : ''">{{ label(key) }}</FormFieldLabel>
             <el-select-v2 v-if="key === 'dep_id'" v-model="model.dep_id" clearable filterable
-              :disabled="application && !!base.dep_id" :options="options.departments" :props="{ label: 'dep_name', value: 'dep_id' }"
+              :disabled="!!submitted || (application && !!base.dep_id)" :options="options.departments" :props="{ label: 'dep_name', value: 'dep_id' }"
               placeholder="请选择依托学院" @change="clearProfessions" />
             <el-select v-else-if="fields[key][1] === 'choice'" v-model="model[key]" clearable placeholder="请选择">
               <el-option v-for="value in ['是', '否']" :key="value" :label="value" :value="value" />
@@ -60,7 +62,7 @@
             <input v-else-if="['year', 'count', 'money'].includes(fields[key][1])" v-model="model[key]" type="number"
               :min="fields[key][1] === 'year' ? 2000 : 0" :max="fields[key][1] === 'year' ? 2100 : undefined"
               :step="fields[key][1] === 'money' ? '0.01' : '1'" :placeholder="placeholders[fields[key][1]]" />
-            <input v-else v-model="model[key]" :maxlength="fields[key][2]" :readonly="application && key === 'base_name' && !!base.name" />
+            <input v-else v-model="model[key]" :maxlength="fields[key][2]" :readonly="(submitted && key === 'manager_name') || (application && key === 'base_name' && !!base.name)" />
           </label>
         </div>
       </section>
@@ -72,7 +74,7 @@
           <el-button :disabled="!ready || loading" @click="emit('submit', 'draft')">保存草稿</el-button>
           <el-button type="primary" :disabled="!ready || loading" @click="submit">提交审核</el-button>
         </template>
-        <el-button v-else type="primary" :loading="loading" @click="saveBase">保存基地</el-button>
+        <el-button v-else type="primary" :disabled="submitted?.status === 'wait' || !!submitted?.blocked" :loading="loading" @click="saveBase">{{ submitted ? (submitted.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}</el-button>
       </div>
     </footer>
   </section>
@@ -90,7 +92,7 @@ const props = defineProps({
   base: { type: Object, default: () => ({}) },
   source: { type: [Object, Array], default: () => ({}) },
   statistics: { type: [Object, Array], default: () => ({}) },
-  application: Boolean, readonly: Boolean, loading: Boolean, ready: Boolean, message: String,
+  submitted: Object, application: Boolean, readonly: Boolean, loading: Boolean, ready: Boolean, message: String,
 });
 const model = defineModel({ type: Object, required: true });
 const emit = defineEmits(['close', 'submit']);

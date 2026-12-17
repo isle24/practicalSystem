@@ -41,8 +41,15 @@ export async function selectSchoolDemo(request, platform, id, roleId) {
   window.location.reload();
 }
 
-export function leaveSchoolDemo() {
+export function resetSchoolDemo() {
+  generation++;
   if (storageKey) sessionStorage.removeItem(storageKey);
+  storageKey = '';
+  Object.assign(schoolDemo, { available: false, enabled: false, selection: '', subject: null, permissions: [], routes: {}, error: '' });
+}
+
+export function leaveSchoolDemo() {
+  resetSchoolDemo();
   window.location.reload();
 }
 

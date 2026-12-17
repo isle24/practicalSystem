@@ -1,6 +1,7 @@
 <template>
   <section class="wechat-login" :class="{ compact }" :aria-label="loginTitle">
     <h2 v-if="scan?.state === 'ready'">企业微信身份已确认</h2>
+    <h2 v-else-if="scan?.state === 'binding_required'">绑定本校账号</h2>
     <h2 v-else-if="!compact">{{ loginTitle }}</h2>
     <WechatLoginPanel v-if="!direct && waiting" ref="panel" :key="scan.session_id" :panel-url="scan.panel_url"
       :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 320 : 280" />
@@ -9,6 +10,21 @@
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
     <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">请在企业微信中完成确认。</p>
     <p v-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
+    <form v-if="scan?.state === 'binding_required'" class="binding-form" @submit.prevent="bindAccount">
+      <p>已确认企业微信身份。请确认是本人扫码，再验证一次本校教师或学生账号。绑定后直接登录。</p>
+      <label>
+        <FormFieldLabel required>本校账号</FormFieldLabel>
+        <input v-model.trim="bindName" required maxlength="80" autocomplete="username" placeholder="请输入本人系统账号" :disabled="busy || captcha.state.loading">
+      </label>
+      <label>
+        <FormFieldLabel required>密码</FormFieldLabel>
+        <input v-model="bindPassword" type="password" required autocomplete="current-password" placeholder="请输入账号密码" :disabled="busy || captcha.state.loading">
+      </label>
+      <LoginCaptchaInput v-if="captcha.state.required" v-model="captcha.state.code" :captcha="captcha.state.captcha" :busy="busy || captcha.state.loading" @refresh="captcha.refresh" />
+      <small v-if="captcha.state.error" role="alert">{{ captcha.state.error }}</small>
+      <button type="submit" :disabled="busy || captcha.state.loading">{{ busy ? '正在验证…' : '绑定并登录' }}</button>
+      <small>本次授权剩余 {{ seconds }} 秒</small>
+    </form>
     <fieldset v-if="scan?.state === 'ready' && accounts.length > 1">
       <legend><FormFieldLabel :required="true" help="选择当前学校中本人已绑定的账号">请选择登录账号</FormFieldLabel></legend>
       <label v-for="account in accounts" :key="account.id" class="account-option">
@@ -18,16 +34,18 @@
       <button type="button" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
     <p v-if="message" class="message" role="status">{{ message }}</p>
-    <p v-if="!compact" class="scan-binding-hint">首次绑定请使用账号密码登录，在个人设置中绑定企业微信。</p>
+    <p v-if="!compact && waiting && !direct" class="scan-binding-hint">首次使用时，如需绑定，请在扫码后按提示验证本人账号。</p>
     <div v-if="!compact || (!waiting && !busy)" class="actions">
-      <button v-if="scan?.state !== 'ready'" type="button" :disabled="busy" @click="create()">{{ direct ? '重新授权' : waiting ? '刷新二维码' : '重新获取' }}</button>
-      <button v-if="waiting || scan?.state === 'ready'" type="button" :disabled="busy" @click="cancel">取消登录</button>
+      <button v-if="scan?.state !== 'ready'" type="button" :disabled="busy" @click="create()">{{ direct ? '重新授权' : waiting || scan?.state === 'binding_required' ? '刷新二维码' : '重新获取' }}</button>
+      <button v-if="waiting || scan?.state === 'ready' || scan?.state === 'binding_required'" type="button" :disabled="busy" @click="cancel">取消登录</button>
     </div>
   </section>
 </template>
 
 <script setup>
 import FormFieldLabel from './FormFieldLabel.vue';
+import LoginCaptchaInput from './LoginCaptchaInput.vue';
+import { useLoginCaptcha } from '../composables/useLoginCaptcha';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import WechatLoginPanel from './WechatLoginPanel.vue';
 import { readWechatH5Login, rememberWechatH5Login } from '../wechatH5Login';
@@ -40,6 +58,15 @@ let unlistenReturn;
 const openPanelInBrowser = typeof desktop?.openExternal === 'function' ? url => desktop.openExternal(url, 'browser') : undefined;
 const loginTitle = computed(() => props.direct ? '企业微信免密登录' : props.client === 'WEB' ? '企业微信登录' : '企业微信扫码登录');
 const scan = ref(null);
+const bindName = ref('');
+const bindPassword = ref('');
+const captcha = useLoginCaptcha({ loginName: () => bindName.value, request: props.request });
+const activeStates = ['pending', 'scanned', 'binding_required', 'ready'];
+watch(() => scan.value?.state, state => {
+  if (state === 'binding_required') return;
+  bindName.value = bindPassword.value = '';
+  captcha.clear();
+});
 const panel = ref(null);
 const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
 const accounts = ref([]);
@@ -90,7 +117,7 @@ async function cancel() {
   busy.value = false;
   message.value = '已取消企业微信登录。';
   if (props.direct) rememberWechatH5Login();
-  if (current && ['pending', 'scanned', 'ready'].includes(current.state)) await cancelSession(current.session_id, current.requester);
+  if (current && activeStates.includes(current.state)) await cancelSession(current.session_id, current.requester);
 }
 
 async function create() {
@@ -106,7 +133,7 @@ async function create() {
   message.value = '';
   let createdId = '';
   try {
-    if (previous && ['pending', 'scanned', 'ready'].includes(previous.state)) await cancelSession(previous.session_id, previous.requester);
+    if (previous && activeStates.includes(previous.state)) await cancelSession(previous.session_id, previous.requester);
     if (disposed || version !== generation) return;
     const origin = schoolOrigin();
     if (new URL(origin).protocol !== 'https:') throw new Error('企业微信登录需要学校 HTTPS 地址，请检查学校连接。');
@@ -159,6 +186,10 @@ async function poll(version) {
     if (Date.now() >= current.expiresAt) { expire(); return; }
     current.state = result.state;
     message.value = result.message || '';
+    if (result.state === 'binding_required') {
+      current.returnCode = result.return_code;
+      return;
+    }
     if (result.state === 'ready') {
       accounts.value = Array.isArray(result.accounts) ? result.accounts : [];
       selectedAccount.value = accounts.value.length === 1 ? accounts.value[0].id : null;
@@ -185,7 +216,7 @@ async function poll(version) {
 }
 
 function expire() {
-  if (busy.value || !scan.value || !['pending', 'scanned', 'ready'].includes(scan.value.state)) return;
+  if (busy.value || !scan.value || !activeStates.includes(scan.value.state)) return;
   const id = scan.value.session_id;
   const requester = scan.value.requester;
   scan.value.state = 'expired';
@@ -196,6 +227,41 @@ function expire() {
   generation++;
   stop();
   cancelSession(id, requester);
+}
+
+async function bindAccount() {
+  const current = scan.value;
+  if (disposed || busy.value || current?.state !== 'binding_required' || !(await captcha.ready())) return;
+  if (disposed || current !== scan.value || current.state !== 'binding_required' || busy.value) return;
+  if (Date.now() >= current.expiresAt) { expire(); return; }
+  const controller = new AbortController();
+  consumeController = controller;
+  busy.value = true;
+  message.value = '';
+  try {
+    const result = await current.requester('/auth/wechat-login/bind', {
+      method: 'POST', refreshOnUnauthorized: false, signal: controller.signal,
+      body: JSON.stringify({ session_id: current.session_id, return_code: current.returnCode,
+        login_name: bindName.value, password: bindPassword.value, ...captcha.payload() }),
+    });
+    if (disposed || scan.value !== current) return;
+    accounts.value = [{ id: result.account_id }];
+    selectedAccount.value = result.account_id;
+    current.state = 'ready';
+  } catch (error) {
+    if (!disposed && scan.value === current) {
+      captcha.accept(error);
+      message.value = error.message || '绑定失败，请重试。';
+    }
+    return;
+  } finally {
+    if (consumeController === controller) consumeController = null;
+    if (scan.value === current) {
+      busy.value = false;
+      bindPassword.value = '';
+    }
+  }
+  await login();
 }
 
 async function login() {
@@ -296,4 +362,10 @@ fieldset button { width: 100%; margin-top: 10px; background: var(--theme-accent,
 .wechat-login.compact { min-height: 230px; justify-content: center; gap: 5px; width: 100%; }
 .compact h2 { margin: 0; font-size: 16px; }
 .compact p { margin: 2px 0; font-size: 13px; }
+.binding-form { display: grid; gap: 12px; width: 100%; max-width: 360px; text-align: left; }
+.binding-form label { display: grid; gap: 5px; margin: 0; font-size: 14px; }
+.binding-form p, .binding-form small { margin: 0; color: var(--muted, var(--app-text-secondary, #64748b)); line-height: 1.6; font-size: 13px; }
+.binding-form small { text-align: center; font-size: 12px; }
+.binding-form input { box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; font: inherit; color: inherit; border: 1px solid var(--line, var(--app-line, #cbd5e1)); background: var(--surface, var(--app-surface, transparent)); border-radius: 8px; }
+.binding-form button[type=submit] { color: white; background: var(--primary, var(--app-primary, #2563eb)); border-color: transparent; font-weight: 600; }
 </style>

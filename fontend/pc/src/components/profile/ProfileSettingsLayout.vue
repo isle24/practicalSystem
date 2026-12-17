@@ -7,7 +7,7 @@ const props = defineProps({ guide: { type: Object, required: true }, modelValue:
 const emit = defineEmits(['update:modelValue']);
 const tabs = computed(() => [
   { id: 'general', label: '基本资料', icon: UserRound, hint: '管理头像、姓名和联系信息。' },
-  { id: 'appearance', label: props.canChooseWallpaper ? '主题与壁纸' : '主题与配色', icon: Palette, hint: '选择桌面主题，调整当前设备的外观。' },
+  { id: 'appearance', label: props.canChooseWallpaper ? '主题与壁纸' : '主题与配色', icon: Palette, hint: '分别选择 Windows 或 Mac 操作习惯和界面主题。' },
   { id: 'accounts', label: '账号与安全', icon: ShieldCheck, hint: '管理账号关联和登录身份。' },
   { id: 'notifications', label: '消息通知', icon: Bell, hint: '选择接收渠道与企业微信通知时间。' },
   { id: 'signature', label: '电子签名', icon: PenLine, hint: '管理用于审批的个人电子签名。' },

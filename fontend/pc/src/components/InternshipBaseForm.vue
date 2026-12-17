@@ -1,6 +1,10 @@
 <template>
   <section class="internship-dialog-component base-form-component">
-    <TextTabs v-model="activeTab" :items="tabs" class="base-detail-tabs" />
+    <div>
+      <el-alert v-if="!readonly && detail.application?.blocked" :title="detail.application.blocked" type="warning" :closable="false" show-icon />
+      <p v-else-if="!readonly && detail.application">{{ detail.application.status === 'wait' ? '正在申报，审批结束或撤销后可编辑。' : (detail.application.exempt ? '管理员免审，保存后立即生效。' : '审批流程为提交人 → ' + detail.application.steps + '。') }}变更负责人请进入「基地申报」。</p>
+      <TextTabs v-model="activeTab" :items="tabs" class="base-detail-tabs" />
+    </div>
 
     <div class="internship-detail-scroll base-tab-body">
       <template v-if="activeTab === 'profile'">
@@ -58,7 +62,7 @@
           <label><FormFieldLabel :required="false">启用状态</FormFieldLabel><el-switch v-model="local.status" :disabled="detail.profile?.base_state === '非正常'" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="关闭" aria-label="基地启用状态" /></label>
           <label>
             <FormFieldLabel :required="false">所属学院</FormFieldLabel>
-            <el-select v-model="local.dep_id" clearable filterable placeholder="请选择所属学院">
+            <el-select v-model="local.dep_id" :disabled="!!detail.application" clearable filterable placeholder="请选择所属学院">
               <el-option v-for="item in options.departments || []" :key="item.dep_id" :label="item.dep_name" :value="item.dep_id" />
             </el-select>
           </label>
@@ -68,7 +72,7 @@
           </label>
           <div class="base-address-label span-2"><FormFieldLabel :required="local.base_type === 'temporary'">基地所在地址</FormFieldLabel><BaseAddressField :model-value="local" /></div>
           <div class="base-address-label span-2"><FormFieldLabel :required="local.base_type === 'temporary'">服务课程</FormFieldLabel><BaseCourseField v-model="local.course_ids" :selected="detail.courses || []" :departments="options.departments || []" :dep-id="local.dep_id" :legacy-text="detail.courses?.length ? '' : local.service_courses" /></div>
-          <label><FormFieldLabel :required="local.base_type === 'temporary'">基地负责人</FormFieldLabel><BaseManagerSelect v-model="local.manager_account_id" :selected="local.manager" @change="selectManager" /></label>
+          <label><FormFieldLabel :required="local.base_type === 'temporary'">基地负责人</FormFieldLabel><input v-if="detail.application" :value="detail.item.manager_name" readonly><BaseManagerSelect v-else v-model="local.manager_account_id" :selected="local.manager" @change="selectManager" /></label>
           <label><FormFieldLabel :required="false">负责人电话</FormFieldLabel><input v-model="local.manager.phone"></label>
           <template v-if="local.base_type === 'long_term'">
             <label>
@@ -238,8 +242,8 @@
 
     <footer class="internship-component-footer">
       <el-button @click="emit('cancel')">关闭</el-button>
-      <el-button v-if="!readonly" type="primary" :icon="Save" :loading="loading" :disabled="loading" @click="submit">
-        保存基地
+      <el-button v-if="!readonly" type="primary" :icon="Save" :loading="loading" :disabled="loading || detail.application?.status === 'wait' || !!detail.application?.blocked" @click="submit">
+        {{ detail.application ? (detail.application.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}
       </el-button>
     </footer>
   </section>

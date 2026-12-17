@@ -19,7 +19,7 @@
       </template>
       <div v-if="!pendingSsoResume" :class="isCampusOs ? 'os-menu-actions' : 'taskbar-status'" aria-label="系统状态">
         <ClientDownloadButton compact />
-        <ProfileMenu ref="nativeProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="permissionState.context.account_id" placement="bottom" @open-change="handleNativeProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
+        <ProfileMenu ref="nativeProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :roles="switchAccountState.roles" :role-id="Number(permissionState.context.role_id)" @switch-role="switchLoginRole" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="workspaceContextKey" placement="bottom" @open-change="handleNativeProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
         <span class="taskbar-clock">{{ clock }}</span>
       </div>
   </DesktopTitlebar>
@@ -98,7 +98,7 @@
           <summary class="login-icon" aria-label="登录帮助" data-tip="登录帮助"><CircleHelp :size="17" aria-hidden="true" /></summary>
           <div class="login-help-content">
             <strong>登录帮助</strong>
-            <p>用手机企业微信扫码，或在显示本机账号后点击登录。首次绑定请先用学校账号登录，在个人设置中绑定企业微信。</p>
+            <p>用手机企业微信扫码，或点击本机账号登录。首次登录时，系统会按学校设置匹配工号或学号。若提示绑定，请在本页验证一次本人账号和密码。</p>
             <template v-if="wechatLogin?.waiting">
               <p>本次登录剩余 {{ wechatLogin.seconds }} 秒</p>
               <div class="login-help-actions" @click="closeLoginHelp">
@@ -136,7 +136,7 @@
           <i v-if="messageUnreadCount" class="os-menu-badge" aria-hidden="true">{{ messageUnreadCount > 99 ? '99+' : messageUnreadCount }}</i>
         </button>
         <ClientDownloadButton compact />
-        <ProfileMenu ref="webProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" avatar-only :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="permissionState.context.account_id" placement="bottom" @open-change="handleWebProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
+        <ProfileMenu ref="webProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" avatar-only :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :roles="switchAccountState.roles" :role-id="Number(permissionState.context.role_id)" @switch-role="switchLoginRole" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="workspaceContextKey" placement="bottom" @open-change="handleWebProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
         <span class="taskbar-clock">{{ clock }}</span>
       </div>
     </header>
@@ -176,29 +176,39 @@
         :initially-maximized="win.module.id === 'educationSync' && canViewEducationPlanInbox"
         :active="focusedWindowId === win.id"
         :appearance="desktopStyleMode"
-        :tour-enabled="!win.sidebarPreview && Boolean(moduleTourKey(win.module))"
+        :covered="win.hasDirectives === true && win.directivesOpen"
+        :tour-enabled="!win.sidebarPreview && win.hasDirectives !== null && !(win.hasDirectives && win.directivesOpen) && Boolean(moduleTourKey(win.module))"
         @focus="focusWindow(win.id)"
         @minimize="minimizeWindow(win.id)"
         @close="closeWindow(win.id)"
         @tour="(element, force) => startModuleTour(win, element, force)"
       >
-        <template v-if="win.module.id !== 'profile'" #actions>
+        <template v-if="win.module.id !== 'profile' || win.hasDirectives" #actions>
+          <button v-if="win.hasDirectives && !win.sidebarPreview" type="button" class="window-guide-button" :aria-expanded="win.directivesOpen" @click="win.directivesOpen = !win.directivesOpen">
+            <FileText :size="14" /><span>{{ win.directivesOpen ? '返回模块' : '指示文件' }}</span>
+          </button>
           <button v-if="isDirectSchoolAdmin && hasPermission('log:view') && sidebarItems(win).length" type="button" class="window-guide-button" title="查看模块菜单操作日志" @click="openSidebarLogs">
             <FileClock :size="14" />
             <span>操作日志</span>
           </button>
-          <button v-if="!win.sidebarPreview" type="button" class="window-guide-button" title="操作说明" @click="openGuide(win)">
+          <button v-if="!win.sidebarPreview && win.module.id !== 'profile'" type="button" class="window-guide-button" title="操作说明" @click="openGuide(win)">
             <BookOpen :size="14" />
             <span>操作说明</span>
           </button>
         </template>
 
-        <EmbeddedExternalPage v-if="win.externalItem" :item="win.externalItem" @close="win.externalItem = null" />
-        <div v-else-if="win.externalEntry" class="external-module-entry">
-          <p v-if="win.module.auth_mode === 'oidc'">将使用当前学校账号发起授权。</p>
-          <el-button type="primary" data-tour="external-open" @click="launchExternalModuleWindow(win)">打开{{ win.module.name }}</el-button>
-        </div>
-        <div v-else-if="win.module.id === 'profile'" class="profile-app">
+        <template v-if="win.hasDirectives !== undefined" #cover>
+          <DirectiveReader
+            :key="[workspaceContextKey, schoolDemo.selection, win.module.id].join(':')"
+            v-model:expanded="win.directivesOpen"
+            :module-key="win.module.id"
+            :module-name="win.module.name"
+            :request="request"
+            @available="value => { win.hasDirectives = value; if (!value) win.directivesOpen = false; }"
+          />
+        </template>
+
+        <div v-if="win.module.id === 'profile'" class="profile-app">
           <ProfileSettingsLayout v-model="profileSection" :guide="operationGuideForWindow(win)" :desktop="isDesktopClient" :can-choose-wallpaper="localTheme.look.personalAllowed.value">
             <template #help>
               <el-button :icon="BookOpen" @click="openGuide(win)">操作说明</el-button>
@@ -256,6 +266,25 @@
 
             </template>
             <template #appearance>
+              <section class="profile-panel-card">
+                <header>
+                  <strong>桌面操作习惯</strong>
+                  <small>只保存在本机，选择后立即生效。切换主题时保留此设置。</small>
+                </header>
+                <div class="desktop-style-options" role="radiogroup" aria-label="桌面操作习惯">
+                  <label :class="{ active: desktopStyleMode === 'windows' }">
+                    <Monitor :size="18" aria-hidden="true" />
+                    <span><strong>Windows 风格</strong><small>右侧窗口按钮，底部任务栏</small></span>
+                    <input type="radio" name="desktop-style" value="windows" :checked="desktopStyleMode === 'windows'" @change="setDesktopStyle('windows')">
+                  </label>
+                  <label :class="{ active: desktopStyleMode === 'mac' }">
+                    <LayoutGrid :size="18" aria-hidden="true" />
+                    <span><strong>Mac 风格</strong><small>左侧窗口按钮，悬浮 Dock</small></span>
+                    <input type="radio" name="desktop-style" value="mac" :checked="desktopStyleMode === 'mac'" @change="setDesktopStyle('mac')">
+                  </label>
+                </div>
+                <small v-if="isDesktopShell" class="client-version">客户端版本 v{{ clientVersion }}</small>
+              </section>
               <section v-if="textScaleSupported" class="profile-panel-card">
                 <header>
                   <strong>默认界面字号</strong>
@@ -266,36 +295,7 @@
                 </el-radio-group>
               </section>
               <ThemeSettings :theme="localTheme" />
-              <DesktopBarSettings :preferences="desktopBarPreferences.state" :native="isDesktopShell" @change="desktopBarPreferences.setPreference" />
-              <section v-if="['classic', 'campus_os'].includes(localTheme.look.effective.value)" class="profile-panel-card">
-                <header>
-                  <strong>客户端外观</strong>
-                  <small>只保存在当前设备，不同步到学校服务器。</small>
-                </header>
-                <div class="desktop-style-options" role="radiogroup" aria-label="客户端外观">
-                  <button
-                    type="button"
-                    role="radio"
-                    :aria-checked="desktopStyleMode === 'windows'"
-                    :class="{ active: desktopStyleMode === 'windows' }"
-                    @click="setDesktopStyle('windows')"
-                  >
-                    <Monitor :size="18" />
-                    <span><strong>Windows 风格</strong><small>桌面、窗口和任务栏</small></span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    :aria-checked="desktopStyleMode === 'mac'"
-                    :class="{ active: desktopStyleMode === 'mac' }"
-                    @click="setDesktopStyle('mac')"
-                  >
-                    <LayoutGrid :size="18" />
-                    <span><strong>Mac 风格</strong><small>悬浮 Dock 和独立启动台</small></span>
-                  </button>
-                </div>
-                <small class="client-version">客户端版本 v{{ clientVersion }}</small>
-              </section>
+              <DesktopBarSettings :preferences="desktopBarPreferences.state" :native="isDesktopShell" :mac="desktopStyleMode === 'mac'" @change="desktopBarPreferences.setPreference" />
               <section
                 v-if="localTheme.look.personalAllowed.value"
                 ref="wallpaperSectionRef"
@@ -416,7 +416,7 @@
             @select="panel => activateWindowPanel(win, panel)"
           />
 
-          <BusinessPage v-show="!win.sidebarPreview" class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)" :inline-guide="win.module.id !== 'expenseManage'">
+          <BusinessPage v-show="!win.sidebarPreview" class="content" :page-key="win.module.id + '/' + win.panel" :guide="operationGuideForWindow(win)" :inline-guide="!['expenseManage', 'pluginCenter', 'favorite', 'directiveFiles'].includes(win.module.id)">
             <el-alert
               v-if="permissionState.error"
               type="warning"
@@ -429,11 +429,11 @@
               <section class="module-content-panel" :class="{ 'bounded-workspace': ['teachingPlanCenter', 'educationSync', 'workflow', 'iamConfig'].includes(win.module.id) || (win.module.id === 'config' && ['workflowSettings', 'iamConfig'].includes(win.panel)) }">
                 <BaseVisitRecordPanel
                   v-if="canViewBaseVisits && (win.module.id === 'baseVisitRecords' || (win.module.id === 'companyManage' && win.panel === 'baseVisitRecords'))"
-                  :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_type].join(':')"
+                  :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <BaseVisitPanel
                   v-else-if="canViewBaseVisits && (win.module.id === 'baseVisits' || (win.module.id === 'companyManage' && win.panel === 'baseVisits'))"
-                  :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_type].join(':')"
+                  :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <div v-else-if="['internship', 'companyManage'].includes(win.module.id)" class="internship-panel">
                   <el-alert
@@ -458,17 +458,26 @@
                     :title="internshipState.dialog.title"
                     :busy="internshipState.loading"
                     :dialog-class="{
-                        'task-detail-dialog': editingBaseApplication || ['catalog', 'arrangementDetail', 'planDetail', 'implementationDetail', 'base', 'contentDetail', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
+                        'task-detail-dialog': editingBaseApplication || ['catalog', 'baseAction', 'arrangementDetail', 'planDetail', 'implementationDetail', 'base', 'contentDetail', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
                         'internship-complex-dialog': editingBaseApplication || ['catalog', 'planDetail', 'implementationDetail', 'base', 'planImport', 'baseImport'].includes(internshipState.dialog.type),
                     }"
                     @close="closeInternshipDialog"
                   >
 
+                      <BaseApplicationAction
+                        v-if="internshipState.dialog.type === 'baseAction'"
+                        :row="internshipState.dialog.row"
+                        :action="internshipState.dialog.entity"
+                        :request="request"
+                        @busy="internshipState.loading = $event"
+                        @cancel="closeInternshipDialog"
+                        @saved="baseActionSaved"
+                      />
                       <InternshipBaseForm
-                        v-if="internshipState.dialog.type === 'base'"
+                        v-else-if="internshipState.dialog.type === 'base'"
                         :detail="internshipState.baseDetail"
                         :loading="internshipState.loading"
-                        :options="internshipState.options"
+                        :options="baseOptions"
                         :readonly="internshipState.dialog.readonly"
                         :can-sync-teachers="['super_admin', 'school_admin'].includes(currentRoleType)"
                         @cancel="closeInternshipDialog"
@@ -478,8 +487,9 @@
                       <InternshipBaseProfile
                         v-else-if="internshipState.dialog.type === 'catalog'"
                         v-model="internshipState.baseDetail.profile"
+                        :submitted="internshipState.baseDetail.application"
                         :base="internshipState.baseDetail.item"
-                        :options="internshipState.options"
+                        :options="baseOptions"
                         :source="internshipState.baseDetail.source"
                         :statistics="internshipState.baseDetail.reception_stats"
                         :readonly="internshipState.dialog.readonly"
@@ -498,11 +508,17 @@
                           </div>
                         </template>
                         <template v-if="internshipState.dialog.entity === 'base_application'" #history>
+                          <div v-if="internshipState.dialog.row.attachments?.length" class="submission-meta">
+                            <strong>申报附件</strong>
+                            <el-button v-for="file in internshipState.dialog.row.attachments" :key="file.file_id" link type="primary" @click="previewFile(file)">预览 {{ file.name }}</el-button>
+                          </div>
                           <div v-if="!internshipState.dialog.row.profile_json" class="legacy-application">
                             <strong>原申报内容</strong>
                             <div class="rich-content-view" v-html="safeRichHtml(internshipState.dialog.row.content)" />
                           </div>
                           <WorkflowHistory v-if="internshipState.dialog.row.workflow" collapse-snapshots entity-type="base_application" :entity-id="internshipState.dialog.row.id" :account-id="businessAccountId" :request="request" :backend-url="backendUrl" @updated="loadInternshipPanel('baseApplications', 1)" />
+                          <WorkflowHistory v-if="internshipState.dialog.row.change" entity-type="base_change" :entity-id="internshipState.dialog.row.id" :account-id="businessAccountId" :request="request" :backend-url="backendUrl" @updated="refreshInternshipPlanWorkflow" />
+                          <WorkflowHistory v-if="internshipState.dialog.row.withdrawal" entity-type="base_withdrawal" :entity-id="internshipState.dialog.row.id" :account-id="businessAccountId" :request="request" :backend-url="backendUrl" @updated="refreshInternshipPlanWorkflow" />
                         </template>
                       </InternshipBaseProfile>
 
@@ -510,7 +526,7 @@
                         v-else-if="editingBaseApplication"
                         v-model="internshipState.baseFlowForm.profile"
                         :base="internshipState.baseDetail.item"
-                        :options="internshipState.options"
+                        :options="baseOptions"
                         :message="internshipState.message"
                         :source="internshipState.baseDetail.source"
                         :statistics="internshipState.baseDetail.reception_stats"
@@ -916,7 +932,7 @@
                         </label>
                         <label>
                           <FormFieldLabel :required="false" help="留空时使用基地所属学院。">学院</FormFieldLabel>
-                          <el-select-v2 v-model="internshipState.baseFlowForm.dep_id" clearable filterable placeholder="请选择学院" :options="internshipState.options.departments" :props="{ label: 'dep_name', value: 'dep_id' }" />
+                          <el-select-v2 v-model="internshipState.baseFlowForm.dep_id" clearable filterable placeholder="请选择学院" :options="baseOptions.departments" :props="{ label: 'dep_name', value: 'dep_id' }" />
                         </label>
                         <label>
                           <FormFieldLabel :required="true">标题</FormFieldLabel>
@@ -1081,7 +1097,7 @@
                         </div>
                       </div>
 
-                      <footer v-if="!editingBaseApplication && !['base', 'catalog', 'planDetail', 'implementationDetail'].includes(internshipState.dialog.type)">
+                      <footer v-if="!editingBaseApplication && !['base', 'catalog', 'baseAction', 'planDetail', 'implementationDetail'].includes(internshipState.dialog.type)">
                         <el-button @click="closeInternshipDialog">{{ internshipState.dialog.type === 'contentDetail' ? '关闭' : '取消' }}</el-button>
                         <template v-if="internshipState.dialog.type === 'plan'">
                           <el-button :disabled="internshipState.loading" :loading="internshipState.loading" @click="submitInternshipPlan('draft')">保存草稿</el-button>
@@ -1257,32 +1273,32 @@
                     >
                       <template #toolbar>
                         <span v-if="win.panel === 'baseFlows'">年度接纳人数按预算学年起始年统计，有已通过的实施表时以审批合计为准。</span>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Plus" @click="openBaseDialog()">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" :icon="Plus" @click="openBaseDialog()">
                           新增基地
                         </el-button>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Download" :loading="internshipState.loading" @click="downloadBaseImportTemplate">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" :icon="Download" :loading="internshipState.loading" @click="downloadBaseImportTemplate">
                           下载模板
                         </el-button>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" :icon="Upload" :loading="internshipState.importing" @click="chooseBaseImportExcel">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" :icon="Upload" :loading="internshipState.importing" @click="chooseBaseImportExcel">
                           导入基地
                         </el-button>
                       </template>
                       <template #cell-status="{ row }">
                         <span v-if="win.panel === 'baseFlows'">{{ row.status === 'enabled' ? '启用' : '停用' }}</span>
-                        <el-switch v-else :model-value="row.status === 'enabled'" active-text="启用" inactive-text="停用" inline-prompt :width="54" :loading="Boolean(internshipState.baseStatusSaving[row.id])" :disabled="!canManageInternship || internshipState.loading || row.base_state === '非正常'" :title="row.base_state === '非正常' ? '请先修改非正常的基地状态' : ''" :aria-label="`${row.name}启用状态`" :before-change="() => changeBaseAvailability(row.id, row.status === 'enabled' ? 'disabled' : 'enabled', win.panel)" />
+                        <el-switch v-else :model-value="row.status === 'enabled'" active-text="启用" inactive-text="停用" inline-prompt :width="54" :loading="Boolean(internshipState.baseStatusSaving[row.id])" :disabled="!canManageBases || internshipState.loading || !!row.status_blocked || row.base_state === '非正常'" :title="row.status_blocked || (row.base_state === '非正常' ? '请先修改非正常的基地状态' : '')" :aria-label="`${row.name}启用状态`" :before-change="() => changeBaseAvailability(row.id, row.status === 'enabled' ? 'disabled' : 'enabled', win.panel)" />
                       </template>
                       <template #actions="{ row }">
                         <el-button size="small" type="primary" plain @click="openBaseDialog(row, 'view')">
                           查看
                         </el-button>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="primary" @click="openBaseDialog(row)">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" link type="primary" @click="openBaseDialog(row)">
                           编辑
                         </el-button>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="primary" @click="openBaseDialog(row, 'base')">扩展资料</el-button>
-                        <el-button v-if="canManageInternship && row.base_type === 'long_term'" link type="success" @click="exportBaseDocument(row)">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" link type="primary" @click="openBaseDialog(row, 'base')">扩展资料</el-button>
+                        <el-button v-if="canManageBases && row.base_type === 'long_term'" link type="success" @click="exportBaseDocument(row)">
                           导出 Word
                         </el-button>
-                        <el-button v-if="win.panel === 'baseCatalog' && canManageInternship" link type="danger" @click="removeSingleBase(row, win.panel)">
+                        <el-button v-if="win.panel === 'baseCatalog' && canManageBases" :disabled="row.has_submission_history" :title="row.has_submission_history ? '已有申报记录，须保留原基地' : ''" link type="danger" @click="removeSingleBase(row, win.panel)">
                           删除
                         </el-button>
                       </template>
@@ -1304,10 +1320,10 @@
                       @search="loadInternshipPanel(win.panel, 1)"
                     >
                       <template #toolbar>
-                        <el-button v-if="win.panel === 'baseApplications' && canManageInternship" :icon="Plus" @click="openBaseFlowDialog(null, 'application')">
+                        <el-button v-if="win.panel === 'baseApplications' && canManageBases" :icon="Plus" @click="openBaseFlowDialog(null, 'application')">
                           新增申报
                         </el-button>
-                        <el-button v-if="win.panel === 'baseUsage' && canManageInternship" :icon="Plus" @click="openBaseFlowDialog(null, 'usage')">
+                        <el-button v-if="win.panel === 'baseUsage' && canManageBases" :icon="Plus" @click="openBaseFlowDialog(null, 'usage')">
                           新增使用记录
                         </el-button>
                       </template>
@@ -1318,7 +1334,14 @@
                         <el-button size="small" type="primary" plain @click="openInternshipContentDetail(win.panel, row)">
                           查看
                         </el-button>
-                        <el-button v-if="canManageInternship && ['draft', 'modify'].includes(row.status)" link type="primary" @click="openBaseFlowDialog(row, baseManagementFlowType(win.panel))">
+                        <template v-if="win.panel === 'baseApplications'">
+                          <el-button v-if="canManageBases && row.can_recall" link type="danger" @click="openBaseAction(row, 'recall')">撤销申报</el-button>
+                          <el-button v-if="canManageBases && row.can_apply" link type="primary" @click="openBaseAction(row, 'base_change')">{{ row.exempt ? '免审变更' : '申请变更' }}</el-button>
+                          <el-button v-if="canManageBases && row.can_apply" link type="danger" @click="openBaseAction(row, 'base_withdrawal')">{{ row.exempt ? '免审撤销' : '申请撤销' }}</el-button>
+                          <el-button v-if="row.change" link type="primary" @click="openBaseAction(row, 'base_change', true)">{{ row.change.can_review ? '审批变更' : '变更记录' }}</el-button>
+                          <el-button v-if="row.withdrawal" link type="primary" @click="openBaseAction(row, 'base_withdrawal', true)">{{ row.withdrawal.can_review ? '审批撤销' : '撤销记录' }}</el-button>
+                        </template>
+                        <el-button v-if="canManageBases && ['draft', 'modify'].includes(row.status)" link type="primary" @click="openBaseFlowDialog(row, baseManagementFlowType(win.panel))">
                           编辑
                         </el-button>
                         <el-button v-if="canReviewRow(row, baseFlowEntity(row))" link type="success" @click="openReviewDialog(baseFlowEntity(row), row, 'accept')">
@@ -2464,6 +2487,10 @@
                 </div>
 
                 <div v-else-if="isUserManageWindow(win)" class="admin-panel user-admin-panel">
+                  <el-alert v-if="userAdminState.listError" type="warning" :closable="false" show-icon>
+                    {{ userAdminState.listError }}
+                    <el-button link type="primary" @click="loadUserAccounts(userAdminState.retryPage)">重新查询</el-button>
+                  </el-alert>
                   <DataListPanel page-toolbar delete-resource="admin.account"
                     :columns="userListColumns"
                     :filters="userListFilters"
@@ -2505,11 +2532,18 @@
                       <el-button v-if="canManageConfig" link type="primary" :disabled="!canMaintainUser(row)" @click="openUserDialog(row)">
                         编辑
                       </el-button>
+                      <template v-if="canAssignModules">
+                        <el-button v-for="role in row.roles?.filter(isScopedRole)" :key="role.id" link type="primary"
+                          :disabled="!canChangeRoles(row)" :title="canChangeRoles(row) ? role.name : '不能修改本人的授权或更高级别账号'"
+                          @click="moduleAccessTarget = { account: row, role }">
+                          {{ row.roles.filter(isScopedRole).length > 1 ? role.name + '分管模块' : '分管模块' }}
+                        </el-button>
+                      </template>
                       <el-button
                         v-if="canManageConfig"
                         link
                         :type="row.status === 'enabled' ? 'warning' : 'success'"
-                        :disabled="Number(row.id) === Number(permissionState.context.account_id) || !canMaintainUser(row)"
+                        :disabled="!canChangeRoles(row)"
                         @click="toggleUserStatus(row)"
                       >
                         {{ row.status === 'enabled' ? '停用' : '启用' }}
@@ -2544,74 +2578,71 @@
                     :busy="userAdminState.loading"
                     @close="closeUserDialog"
                   >
-                      <el-alert v-if="userAdminState.message" class="operation-feedback" :title="userAdminState.message" type="warning" :closable="false" show-icon />
-                      <div class="operation-form menu-dialog-form" :inert="userAdminState.loading">
-                        <label><FormFieldLabel :required="true">姓名</FormFieldLabel><input v-model="userAdminState.editing.name"></label>
-                        <label><FormFieldLabel :required="true">登录账号</FormFieldLabel><input v-model="userAdminState.editing.login_name"></label>
-                        <label>
-                          <FormFieldLabel :required="true">角色</FormFieldLabel>
-                          <el-select v-model="userAdminState.editing.role_id" filterable placeholder="请选择角色" @change="handleUserRoleChange">
-                            <el-option
-                              v-for="role in manageableUserRoles()"
-                              :key="role.id"
-                              :label="role.name"
-                              :value="role.id"
-                            />
-                          </el-select>
-                        </label>
+                      <div class="operation-form menu-dialog-form user-account-form" :inert="userAdminState.loading">
+                        <el-alert v-if="userAdminState.message" class="span-2" :title="userAdminState.message" type="warning" :closable="false" show-icon />
+                        <label><FormFieldLabel :required="true">姓名</FormFieldLabel><input v-model="userAdminState.editing.name" maxlength="80"></label>
+                        <label><FormFieldLabel :required="true">登录账号</FormFieldLabel><input v-model="userAdminState.editing.login_name" maxlength="80"></label>
                         <label><FormFieldLabel :required="false">手机</FormFieldLabel><input v-model="userAdminState.editing.mobile"></label>
                         <label><FormFieldLabel :required="false">邮箱</FormFieldLabel><input v-model="userAdminState.editing.email"></label>
-                        <label v-if="userEditingRoleType === 'student'"><FormFieldLabel :required="false">学号</FormFieldLabel><input v-model="userAdminState.editing.student_num"></label>
-                        <label v-if="userEditingRoleType === 'teacher'"><FormFieldLabel :required="false">工号</FormFieldLabel><input v-model="userAdminState.editing.teacher_num"></label>
-                        <label v-if="userEditingRoleType === 'student'">
-                          <FormFieldLabel :required="false">年级</FormFieldLabel>
-                          <el-select v-model="userAdminState.editing.grade_id" clearable filterable placeholder="请选择年级" @change="handleUserAcademicChange('grade_id')">
-                            <el-option
-                              v-for="grade in adminState.options.grades"
-                              :key="grade.grade_id"
-                              :label="grade.grade_name"
-                              :value="grade.grade_id"
-                            />
-                          </el-select>
-                        </label>
-                        <label v-if="userEditingRoleType === 'student'">
-                          <FormFieldLabel :required="false">毕业届次</FormFieldLabel>
-                          <el-select v-model="userAdminState.editing.graduation_cohort_id" clearable filterable placeholder="请选择毕业届次">
-                            <el-option
-                              v-for="cohort in adminState.options.graduationCohorts"
-                              :key="cohort.cohort_id"
-                              :label="cohort.cohort_name"
-                              :value="cohort.cohort_id"
-                            />
-                          </el-select>
-                        </label>
-                        <label v-if="['student', 'teacher', 'college_admin', 'profession_admin'].includes(userEditingRoleType)">
-                          <FormFieldLabel :required="true">所属学院</FormFieldLabel>
-                          <el-select-v2 v-model="userAdminState.editing.dep_id" clearable filterable placeholder="请选择所属学院" @change="handleUserAcademicChange('dep_id')" :options="userEditDepartmentOptions()" :props="{ label: 'dep_name', value: 'dep_id' }" />
-                        </label>
-                        <label v-if="['student', 'profession_admin'].includes(userEditingRoleType)">
-                          <FormFieldLabel :required="true">所属专业</FormFieldLabel>
-                          <el-select-v2 v-model="userAdminState.editing.profession_id" clearable filterable placeholder="请选择所属专业" @change="handleUserAcademicChange('profession_id')" :options="userEditProfessionOptions()" :props="{ label: 'profession_name', value: 'profession_id' }" />
-                        </label>
-                        <label v-if="userEditingRoleType === 'student'">
-                          <FormFieldLabel :required="false" help="选择班级后同步年级、学院和专业；各项须一致。">所在班级</FormFieldLabel>
-                          <el-select-v2 v-model="userAdminState.editing.class_id" clearable filterable placeholder="请选择所在班级" @change="handleUserAcademicChange('class_id')" :options="userEditClassOptions()" :props="{ label: 'class_name', value: 'class_id' }" />
-                        </label>
-                        <label v-if="userEditingRoleType === 'student'"><FormFieldLabel :required="false" help="可补充档案班号。">班号</FormFieldLabel><input v-model="userAdminState.editing.class_num"></label>
                         <label>
                           <FormFieldLabel :required="false">状态</FormFieldLabel>
-                          <el-switch
-                            v-model="userAdminState.editing.status"
-                            active-value="enabled"
-                            inactive-value="disabled"
-                            active-text="启用"
-                            inactive-text="停用"
-                          />
+                          <el-switch v-model="userAdminState.editing.status" :disabled="editingOwnAccount" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="停用" />
                         </label>
                         <label>
-                          <FormFieldLabel :required="false" help="填写时至少 6 位；编辑留空不修改，新建留空由系统生成初始密码。">{{ userAdminState.editing.id ? '新密码' : '初始密码' }}</FormFieldLabel>
-                          <input v-model="userAdminState.editing.password" type="password" :placeholder="userAdminState.editing.id ? '留空表示不修改' : '留空使用系统初始密码'">
+                          <FormFieldLabel :required="false" help="填写时为 6 至 72 字节。编辑留空保留原密码，新建留空由系统生成初始密码。">{{ userAdminState.editing.id ? '新密码' : '初始密码' }}</FormFieldLabel>
+                          <input v-model="userAdminState.editing.password" type="password" :placeholder="userAdminState.editing.id ? '留空保留原密码' : '留空使用系统初始密码'">
                         </label>
+                        <label>
+                          <FormFieldLabel :required="true" :help="userAdminState.singleRole ? '当前服务端仅支持一个角色。' : '至少选择一个角色。登录后可在头像菜单切换角色。'">所属角色</FormFieldLabel>
+                          <el-select v-model="userAdminState.editing.role_ids" multiple :multiple-limit="userAdminState.singleRole ? 1 : 0" filterable :disabled="editingOwnAccount" placeholder="请选择角色" @change="handleUserRoleChange">
+                            <el-option v-for="role in manageableUserRoles()" :key="role.id" :label="role.name" :value="Number(role.id)" />
+                          </el-select>
+                        </label>
+                        <label>
+                          <FormFieldLabel :required="true" help="每次登录默认使用此角色。">默认角色</FormFieldLabel>
+                          <el-select v-model="userAdminState.editing.role_id" :disabled="editingOwnAccount || editingRoles.length < 2" placeholder="请先选择所属角色">
+                            <el-option v-for="role in editingRoles" :key="role.id" :label="role.name" :value="Number(role.id)" />
+                          </el-select>
+                        </label>
+                        <small v-if="editingOwnAccount" class="span-2">不能修改自己的角色和组织范围。</small>
+                        <template v-else v-for="{ role, profile, roles } in editingProfiles" :key="role.id">
+                          <div class="span-2 user-profile-heading">
+                            <strong>{{ roles.map(item => item.name).join('、') }}</strong>
+                            <small v-if="roles.length > 1">同类角色共用一份档案。</small>
+                            <small v-if="isScopedRole(role)">保存后可在「组织范围」添加其他学院或专业，再设置分管模块。</small>
+                          </div>
+                          <label v-if="role.role_type === 'student'"><FormFieldLabel :required="false">学号</FormFieldLabel><input v-model="profile.student_num"></label>
+                          <label v-if="role.role_type === 'teacher'"><FormFieldLabel :required="false">工号</FormFieldLabel><input v-model="profile.teacher_num"></label>
+                          <label v-if="role.role_type === 'student'">
+                            <FormFieldLabel :required="false">年级</FormFieldLabel>
+                            <el-select v-model="profile.grade_id" clearable filterable placeholder="请选择年级" @change="handleUserAcademicChange(profile, 'grade_id')">
+                              <el-option v-for="grade in adminState.options.grades" :key="grade.grade_id" :label="grade.grade_name" :value="grade.grade_id" />
+                            </el-select>
+                          </label>
+                          <label v-if="role.role_type === 'student'">
+                            <FormFieldLabel :required="false">毕业届次</FormFieldLabel>
+                            <el-select v-model="profile.graduation_cohort_id" clearable filterable placeholder="请选择毕业届次">
+                              <el-option v-for="cohort in adminState.options.graduationCohorts" :key="cohort.cohort_id" :label="cohort.cohort_name" :value="cohort.cohort_id" />
+                            </el-select>
+                          </label>
+                          <label v-if="role.role_type === 'enterprise'">
+                            <FormFieldLabel :required="false" help="已保存的企业可在「组织范围」中移除。">所属企业</FormFieldLabel>
+                            <el-select-v2 v-model="profile.company_id" :clearable="!userAdminState.originalProfiles[role.id]?.company_id" filterable placeholder="请选择企业" :options="adminState.options.companies" :props="{ label: 'company_name', value: 'company_id' }" />
+                          </label>
+                          <label v-else>
+                            <FormFieldLabel :required="true">{{ isScopedRole(role) ? '默认学院' : '所属学院' }}</FormFieldLabel>
+                            <el-select-v2 v-model="profile.dep_id" clearable filterable placeholder="请选择所属学院" @change="handleUserAcademicChange(profile, 'dep_id')" :options="filterAcademicDepartments(adminState.options, profile)" :props="{ label: 'dep_name', value: 'dep_id' }" />
+                          </label>
+                          <label v-if="['student', 'profession_admin'].includes(role.role_type)">
+                            <FormFieldLabel :required="true">{{ isScopedRole(role) ? '默认专业' : '所属专业' }}</FormFieldLabel>
+                            <el-select-v2 v-model="profile.profession_id" clearable filterable placeholder="请选择所属专业" @change="handleUserAcademicChange(profile, 'profession_id')" :options="filterAcademicProfessions(adminState.options, profile)" :props="{ label: 'profession_name', value: 'profession_id' }" />
+                          </label>
+                          <label v-if="role.role_type === 'student'">
+                            <FormFieldLabel :required="false" help="选择班级后同步年级、学院和专业，各项须一致。">所在班级</FormFieldLabel>
+                            <el-select-v2 v-model="profile.class_id" clearable filterable placeholder="请选择所在班级" @change="handleUserAcademicChange(profile, 'class_id')" :options="filterAcademicClasses(adminState.options, profile)" :props="{ label: 'class_name', value: 'class_id' }" />
+                          </label>
+                          <label v-if="role.role_type === 'student'"><FormFieldLabel :required="false" help="可补充档案班号。">班号</FormFieldLabel><input v-model="profile.class_num"></label>
+                        </template>
                       </div>
                       <footer>
                         <el-button :disabled="userAdminState.loading" @click="closeUserDialog">取消</el-button>
@@ -2648,7 +2679,7 @@
                       <div class="user-detail-body">
                         <section class="user-detail-summary">
                           <strong>{{ userAdminState.detail.account?.name || '-' }}</strong>
-                          <span>{{ userAdminState.detail.account?.login_name || '-' }} / {{ userAdminState.detail.account?.role_name || '-' }}</span>
+                          <span>{{ userAdminState.detail.account?.login_name || '-' }} / {{ userRolesText(userAdminState.detail.account) }}</span>
                         </section>
                         <el-alert v-if="userAdminState.message" :title="userAdminState.message" type="warning" :closable="false" />
                         <template v-if="userAdminState.detailMode === 'logs'">
@@ -2991,6 +3022,10 @@
                   </OperationDialog>
                 </div>
 
+                <DirectiveManager v-else-if="win.module.id === 'directiveFiles' && canManageDirectives" :key="workspaceContextKey" :request="request">
+                  <template #editor-heading="{ title }"><PageHeading :title="title" description="发布后，指定角色可在有权访问的模块中查看原件。" /></template>
+                </DirectiveManager>
+
                 <div v-else-if="win.module.id === 'doc'" class="module-content-panel">
                   <DocCenter :can-manage="hasPermission('doc:manage')" />
                 </div>
@@ -3026,7 +3061,6 @@
                   :is-desktop="isFavoriteDesktop"
                   :set-desktop="setFavoriteDesktopShortcut"
                   @changed="refreshFavoriteShortcuts"
-                  @open-module="(item, mode) => openModule(desktopLauncher.favoriteShortcutFromFavorite(item), { openMode: mode ?? item.open_mode ?? '' })"
                 />
                 <NotebookPanel page-heading="PageHeading" v-else-if="win.module.id === 'notebook'" :key="noteSessionKey" :ref="el => setNotebookRef(win.id, el)" :request="request" :session-key="noteSessionKey" />
                 <ReleaseNotesPanel page-heading="PageHeading" v-else-if="win.module.id === 'releaseNotes'" :request="request" />
@@ -3038,7 +3072,7 @@
                 <WorkflowSettingsPanel v-else-if="(win.module.id === 'workflow' || (win.module.id === 'config' && win.panel === 'workflowSettings')) && canManageWorkflows" :session-key="workspaceContextKey" />
                 <MessageChannelSettings v-else-if="win.module.id === 'config' && win.panel === 'messageChannels' && canManageConfig" />
                 <ReleaseManager v-else-if="win.module.id === 'config' && win.panel === 'releases' && canManageConfig" />
-                <DatabaseSchemaPanel v-else-if="win.module.id === 'config' && win.panel === 'databaseSchema' && canManageConfig" :session-key="[noteSessionKey, permissionState.context.school_id, permissionState.context.role_type].join(':')" />
+                <DatabaseSchemaPanel v-else-if="win.module.id === 'config' && win.panel === 'databaseSchema' && canManageConfig" :session-key="[noteSessionKey, permissionState.context.school_id, permissionState.context.role_id, permissionState.context.role_type].join(':')" />
 
                 <div v-else-if="win.module.source === 'menu'" class="module-content-panel menu-module-panel">
                   <section class="menu-module-card">
@@ -3767,72 +3801,83 @@
 
                 <div v-else-if="win.module.id === 'config' && win.panel === 'organizationScope'" class="admin-panel">
                   <div class="admin-toolbar scope-toolbar">
-                    <RemoteAccountSelect
-                      :key="accountImportSessionKey"
-                      v-model="adminState.scope.account_id"
-                      :multiple="false"
-                      endpoint="/admin/account-options"
-                      :disabled="adminState.scope.loading"
-                      @change="handleScopeAccountChange"
-                    />
-                    <el-select
-                      v-model="adminState.scope.role_id"
-                      :disabled="adminState.scope.loading"
-                      filterable
-                      placeholder="选择角色"
-                      @change="loadOrganizationScopeConfig"
-                    >
-                      <el-option
-                        v-for="role in adminState.roles"
-                        :key="role.id"
-                        :label="`${role.name} / ${role.role_type}`"
-                        :value="role.id"
+                    <label>
+                      <FormFieldLabel :required="true">账号</FormFieldLabel>
+                      <RemoteAccountSelect
+                        :key="accountImportSessionKey"
+                        v-model="adminState.scope.account_id"
+                        :multiple="false"
+                        endpoint="/admin/account-options"
+                        :disabled="adminState.scope.loading"
+                        @change="handleScopeAccountChange"
                       />
-                    </el-select>
+                    </label>
+                    <label>
+                      <FormFieldLabel :required="true">已分配角色</FormFieldLabel>
+                      <el-select
+                        v-model="adminState.scope.role_id"
+                        :disabled="adminState.scope.loading || !adminState.scope.account"
+                        filterable
+                        placeholder="选择角色"
+                        @change="loadOrganizationScopeConfig"
+                      >
+                        <el-option
+                          v-for="role in scopeRoles"
+                          :key="role.id"
+                          :label="role.name"
+                          :value="role.id"
+                        />
+                      </el-select>
+                    </label>
                     <PageHeading>
-                      <el-button :icon="SlidersHorizontal" @click="addScopeRow">
+                      <el-button :icon="SlidersHorizontal" :disabled="!scopeEditable || adminState.scope.loading || adminState.scope.scopes.length >= 100" @click="addScopeRow">
                         添加
                       </el-button>
                       <el-button
                         type="primary"
                         :icon="Save"
                         :loading="adminState.scope.loading"
-                        :disabled="!adminState.scope.account_id || !adminState.scope.role_id"
+                        :disabled="!scopeEditable"
                         @click="saveScopeConfig"
                       >
                         保存
                       </el-button>
+                      <el-button v-if="isScopedRole(scopeRole) && canAssignModules && adminState.scope.account?.roles" :disabled="!scopeEditable || adminState.scope.loading || scopeChanged || !adminState.scope.scopes.length"
+                        @click="moduleAccessTarget = { account: adminState.scope.account, role: scopeRole }">分管模块</el-button>
                     </PageHeading>
                   </div>
+                  <small v-if="adminState.scope.account && !canChangeRoles(adminState.scope.account)">不能修改本人的组织范围或更高级别账号的授权。</small>
+                  <small v-else-if="scopeRole && ['super_admin', 'school_admin'].includes(scopeRole.role_type)">校级管理员使用全校范围。</small>
+                  <small v-else-if="scopeEditable">每行一个组织范围，最多 100 条。<template v-if="isScopedRole(scopeRole) && canAssignModules && adminState.scope.account?.roles">{{ scopeChanged ? '请先保存组织范围，再设置分管模块。' : '可分别设置各组织的分管模块。' }}</template></small>
                   <el-table :width-storage-key="`app:adminState-scope-scopes:${win.module.id}:${win.panel}`" :data="adminState.scope.scopes" height="100%" stripe>
                     <el-table-column type="index" label="序号" width="66" align="center" />
                     <el-table-column label="学院" min-width="150">
-                      <template #header><FormFieldLabel :required="['college_admin', 'profession_admin'].includes(adminState.roles.find(role => Number(role.id) === Number(adminState.scope.role_id))?.role_type)" help="学院及专业管理员必须限定所属学院。">学院</FormFieldLabel></template>
+                      <template #header><FormFieldLabel :required="scopeDepartmentRequired" help="按所选角色限定学院。">学院</FormFieldLabel></template>
                       <template #default="{ row }">
-                        <el-select-v2 v-model="row.dep_id" clearable filterable placeholder="不限" @change="row.profession_id = null; row.class_id = null" :options="(adminState.options.departments).map(dep => ({ label: dep.dep_name, value: String(dep.dep_id) }))" />
+                        <el-select-v2 :disabled="!scopeEditable || adminState.scope.loading" v-model="row.dep_id" clearable filterable :placeholder="scopeDepartmentRequired ? '请选择学院' : '不限'" @change="row.profession_id = null; row.class_id = null" :options="(adminState.options.departments).map(dep => ({ label: dep.dep_name, value: String(dep.dep_id) }))" />
                       </template>
                     </el-table-column>
-                    <el-table-column label="专业" min-width="160">
-                      <template #header><FormFieldLabel :required="adminState.roles.find(role => Number(role.id) === Number(adminState.scope.role_id))?.role_type === 'profession_admin'" help="专业管理员必须限定所属专业。">专业</FormFieldLabel></template>
+                    <el-table-column v-if="scopeProfessionRequired || scopeRole?.role_type === 'enterprise'" label="专业" min-width="160">
+                      <template #header><FormFieldLabel :required="scopeProfessionRequired" help="请先选择学院。">专业</FormFieldLabel></template>
                       <template #default="{ row }">
-                        <el-select-v2 v-model="row.profession_id" clearable filterable placeholder="不限" @change="row.class_id = null" :options="filterAcademicProfessions(adminState.options, row).map(profession => ({ label: profession.profession_name, value: String(profession.profession_id) }))" />
+                        <el-select-v2 :disabled="!scopeEditable || adminState.scope.loading || !row.dep_id" v-model="row.profession_id" clearable filterable :placeholder="scopeProfessionRequired ? '请选择专业' : '不限'" @change="row.class_id = null" :options="filterAcademicProfessions(adminState.options, row).map(profession => ({ label: profession.profession_name, value: String(profession.profession_id) }))" />
                       </template>
                     </el-table-column>
-                    <el-table-column label="班级" min-width="160">
+                    <el-table-column v-if="['student', 'enterprise'].includes(scopeRole?.role_type)" label="班级" min-width="160">
                       <template #header><FormFieldLabel :required="false" help="与已选学院、专业一致；留空不限定班级。">班级</FormFieldLabel></template>
                       <template #default="{ row }">
-                        <el-select-v2 v-model="row.class_id" clearable filterable placeholder="不限" :options="filterAcademicClasses(adminState.options, row).map(clazz => ({ label: clazz.class_name, value: String(clazz.class_id) }))" />
+                        <el-select-v2 :disabled="!scopeEditable || adminState.scope.loading || !row.profession_id" v-model="row.class_id" clearable filterable placeholder="不限" :options="filterAcademicClasses(adminState.options, row).map(clazz => ({ label: clazz.class_name, value: String(clazz.class_id) }))" />
                       </template>
                     </el-table-column>
-                    <el-table-column label="基地" min-width="180">
-                      <template #header><FormFieldLabel :required="false" help="按角色需要限定基地。">基地</FormFieldLabel></template>
+                    <el-table-column v-if="scopeRole?.role_type === 'enterprise'" label="企业" min-width="180">
+                      <template #header><FormFieldLabel :required="false" help="按角色需要限定企业。">企业</FormFieldLabel></template>
                       <template #default="{ row }">
-                        <el-select-v2 v-model="row.company_id" clearable filterable placeholder="不限" :options="(adminState.options.companies).map(company => ({ label: company.company_name, value: String(company.company_id) }))" />
+                        <el-select-v2 :disabled="!scopeEditable || adminState.scope.loading" v-model="row.company_id" clearable filterable placeholder="不限" :options="(adminState.options.companies).map(company => ({ label: company.company_name, value: String(company.company_id) }))" />
                       </template>
                     </el-table-column>
                     <el-table-column label="操作" width="90" fixed="right">
                       <template #default="{ row }">
-                        <el-button link type="danger" @click="removeScopeRow(row)">
+                        <el-button link type="danger" :disabled="!scopeEditable || adminState.scope.loading" @click="removeScopeRow(row)">
                           移除
                         </el-button>
                       </template>
@@ -4239,7 +4284,7 @@
                   <div class="wechat-config-layout">
                     <section class="settings-form wechat-app-form">
                       <label><FormFieldLabel :required="false" help="企业微信自建应用可留空。">应用 AppID</FormFieldLabel><input v-model="wechatProxy.app_id" placeholder="企业微信自建应用无需填写"></label>
-                      <label><FormFieldLabel :required="false" help="保存配置可留空，调用企业微信接口前需配置。">企业 ID</FormFieldLabel><input v-model="wechatProxy.corp_id" placeholder="wwxxxxxxxx"></label>
+                      <label><FormFieldLabel :required="wechatProxy.auto_bind_by_number" help="调用接口或启用自动绑定前需配置。修改后请重新确认工号和学号规则。">企业 ID</FormFieldLabel><input v-model="wechatProxy.corp_id" placeholder="wwxxxxxxxx" @input="wechatProxy.auto_bind_by_number = false"></label>
                       <label><FormFieldLabel :required="false" help="使用应用菜单与消息前需配置对应 AgentId。">AgentId</FormFieldLabel><input v-model="wechatProxy.agent_id" placeholder="1000002"></label>
                       <label v-for="field in wechatCredentials" :key="field.key">
                         <FormFieldLabel :required="false" :help="field.help">{{ field.label }}</FormFieldLabel>
@@ -4252,9 +4297,14 @@
                       <label><FormFieldLabel :required="false" help="留空直连；填写时须为服务端允许的 HTTPS 代理地址。">代理地址</FormFieldLabel><input v-model="wechatProxy.proxy_url" placeholder="https://proxy.example.com/wechat-proxy"></label>
                       <label>
                         <FormFieldLabel :required="false">允许未绑定企业微信登录</FormFieldLabel>
-                        <el-switch v-model="wechatProxy.allow_unbound_login" active-text="允许" inactive-text="不允许" />
+                        <el-switch v-model="wechatProxy.allow_unbound_login" :disabled="!isDirectSchoolAdmin" active-text="允许" inactive-text="不允许" />
                       </label>
                       <small>关闭后，教师和学生须绑定企业微信后才能使用系统，管理员不受限制。</small>
+                      <label>
+                        <FormFieldLabel :required="false" help="仅当学校统一使用工号或学号作为企业微信成员 UserId 时开启。仅匹配唯一的普通师生账号，不授予管理权限。">按工号或学号自动绑定</FormFieldLabel>
+                        <el-switch v-model="wechatProxy.auto_bind_by_number" :disabled="!isDirectSchoolAdmin || !wechatProxy.corp_id.trim()" active-text="开启" inactive-text="关闭" />
+                      </label>
+                      <small>默认关闭。{{ !isDirectSchoolAdmin ? '仅学校管理员和超级管理员可修改。' : !wechatProxy.corp_id.trim() ? '请先填写企业 ID。' : '未自动匹配时，可在扫码页验证一次本人账号和密码完成绑定。' }}</small>
                       <label>
                         <FormFieldLabel :required="false">启用代理</FormFieldLabel>
                         <el-switch
@@ -4269,7 +4319,7 @@
                         <strong>应用菜单</strong>
                         <small>一级最多 3 个，每个一级菜单最多 5 个子菜单</small>
                       </header>
-                      <small>保存配置仅保存到本系统；立即同步会先保存当前配置，再覆盖企业微信应用菜单。</small>
+                      <small>只改开关时，点击「保存配置」即可，已保存的凭据和菜单保持不变。「立即同步菜单」会覆盖企业微信应用菜单。</small>
                       <div class="wechat-menu-board">
                         <button
                           v-for="(menu, index) in wechatProxy.menu"
@@ -4456,7 +4506,7 @@
       @saved="loadInternshipPanel('documents')"
     />
 
-    <button v-if="dockShouldAutoHide" type="button" class="native-taskbar-edge" aria-label="显示任务栏" aria-controls="desktop-taskbar" @pointerenter="nativeDockHovered = true" @pointerleave="nativeDockHovered = false" @focus="nativeDockHovered = true" @blur="nativeDockHovered = false" />
+    <button v-if="dockShouldAutoHide" type="button" class="native-taskbar-edge" :aria-label="desktopStyleMode === 'mac' ? '显示 Dock' : '显示任务栏'" aria-controls="desktop-taskbar" @pointerenter="nativeDockHovered = true" @pointerleave="nativeDockHovered = false" @focus="nativeDockHovered = true" @blur="nativeDockHovered = false" />
     <footer
       id="desktop-taskbar"
       class="taskbar"
@@ -4542,10 +4592,11 @@
       </div>
       <div v-if="!isDesktopShell && !isCampusOs" class="taskbar-status" aria-label="系统状态">
         <ClientDownloadButton compact />
-        <ProfileMenu ref="webProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" avatar-only :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="permissionState.context.account_id" placement="top" @open-change="handleWebProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
+        <ProfileMenu ref="webProfileMenu" :can-lock="desktopLock.supported" @lock="lockClient" avatar-only :name="operatorName" :role="roleText" :avatar="profileState.form.avatar" :avatar-style="topAvatarStyle" :version="clientVersion" :accounts="switchableLoginAccounts" :roles="switchAccountState.roles" :role-id="Number(permissionState.context.role_id)" @switch-role="switchLoginRole" :account-name="switchAccountName" :account-meta="switchAccountMeta" :switching="switchAccountState.loading || switchAccountsLoading" :busy="loginState.loading" :error="switchAccountState.message" :context-key="workspaceContextKey" placement="top" @open-change="handleWebProfileMenuOpen" @settings="handleOperatorClick" @switch="switchLoginAccount" @logout="submitLogout" />
         <span class="taskbar-clock">{{ clock }}</span>
       </div>
     </footer>
+    <ModuleAccessDialog v-if="moduleAccessTarget && canAssignModules" v-bind="moduleAccessTarget" @close="moduleAccessTarget = null" />
     <input
       ref="archiveImportInputRef"
       type="file"
@@ -4621,12 +4672,13 @@ import { useWechatBinding } from '../../shared/useWechatBinding';
 import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listProfessions, listDepartments } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
 import { closeFilePreview, previewFile } from '../../shared/filePreview';
+import DirectiveReader from '../../shared/components/DirectiveReader.vue';
 import ClientDownloadButton from './components/ClientDownloadButton.vue';
 import RemoteAccountSelect from './components/RemoteAccountSelect.vue';
 import { normalizeTimelineCycles, trustedImportHistory } from '../../shared/workflowPresentation';
 import { profileValue, receptionYears } from '../../shared/baseProfile';
 import SchoolDemoSwitcher from '../../shared/components/SchoolDemoSwitcher.vue';
-import { schoolDemo } from '../../shared/schoolDemo';
+import { resetSchoolDemo, schoolDemo } from '../../shared/schoolDemo';
 import BusinessPage from './components/BusinessPage.vue';
 import RowActionMenu from '../../shared/components/RowActionMenu.vue';
 import { hasMaximizedWindow } from './composables/useMaximizedWindows';
@@ -4640,6 +4692,7 @@ import DesktopLockScreen from './components/DesktopLockScreen.vue';
 import { useDesktopLock } from './composables/useDesktopLock';
 import ProfileSettingsLayout from './components/profile/ProfileSettingsLayout.vue';
 import ProfileMenu from './components/ProfileMenu.vue';
+import ModuleAccessDialog from './components/ModuleAccessDialog.vue';
 import FilterToolbar from './components/FilterToolbar.vue';
 import DesktopTitlebar from './components/DesktopTitlebar.vue';
 import WechatLogin from '../../shared/components/WechatLogin.vue';
@@ -4725,6 +4778,7 @@ import DepartmentOrderColumn from './components/DepartmentOrderColumn.vue';
 import OperationDialog from './components/OperationDialog.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
 import { DEFAULT_DESKTOP_MODULE_IDS, useDesktopLauncher } from './composables/useDesktopLauncher';
+import { scopeIdsForModule } from '../../shared/moduleAccess';
 import { usePermissions } from './composables/usePermissions';
 import { buildLaunchableMenuModules, mergeLaunchableModules as mergeMenuModules } from './utils/menuModules';
 import { tableSequence } from './utils/table';
@@ -4915,6 +4969,7 @@ const CourseScoreTable = asyncPanel(() => import('./components/CourseScoreTable.
 const ModuleOnboardingTour = asyncPanel(() => import('./components/ModuleOnboardingTour.vue'));
 const ReleaseManager = asyncPanel(() => import('./components/ReleaseManager.vue'));
 const ReleaseNotesPanel = asyncPanel(() => import('../../shared/components/ReleaseNotesPanel.vue'));
+const DirectiveManager = asyncPanel(() => import('../../shared/components/DirectiveManager.vue'));
 const NotebookPanel = asyncPanel(() => import('../../shared/components/NotebookPanel.vue'));
 const MobileBinding = asyncPanel(() => import('./components/MobileBinding.vue'));
 const DataListPanel = asyncPanel(() => import('./components/DataListPanel.vue'));
@@ -4926,6 +4981,7 @@ const EnterpriseEvaluationPanel = asyncPanel(() => import('./components/Enterpri
 const ExportTaskCenter = asyncPanel(() => import('./components/ExportTaskCenter.vue'));
 const InternshipArchiveDetail = asyncPanel(() => import('./components/InternshipArchiveDetail.vue'));
 const InternshipArchiveRequirementDialog = asyncPanel(() => import('./components/InternshipArchiveRequirementDialog.vue'));
+const BaseApplicationAction = asyncPanel(() => import('../../shared/components/BaseApplicationAction.vue'));
 const InternshipBaseProfile = asyncPanel(() => import('./components/InternshipBaseProfile.vue'));
 const InternshipBaseForm = asyncPanel(() => import('./components/InternshipBaseForm.vue'));
 const InternshipImplementationDetail = asyncPanel(() => import('./components/InternshipImplementationDetail.vue'));
@@ -4974,14 +5030,16 @@ const baseImportInputRef = ref(null);
 const syllabusGuideFileInputRef = ref(null);
 const focusedWindowId = ref(null);
 const zIndexSeed = ref(20);
-const preferredDesktopStyle = ref(localStorage.getItem('practical:desktop-style'));
+const storedDesktopStyle = localStorage.getItem('practical:desktop-style');
+const macDevice = /^mac/i.test(window.__PRACTICAL_DESKTOP__?.platform || navigator.platform);
+const desktopStyleMode = ref(['windows', 'mac'].includes(storedDesktopStyle) ? storedDesktopStyle : macDevice ? 'mac' : 'windows');
 const clientVersion = window.__PRACTICAL_DESKTOP__?.version || 'Web';
 const wallpaperCacheKey = 'practical_pc_wallpaper';
 const publicSchoolOrigin = window.__PRACTICAL_DESKTOP__?.serverOrigin || window.location.origin;
 const themeScope = computed(() => permissionState.context.user_id ? `${publicSchoolOrigin}:${permissionState.context.school_database_id}:${permissionState.context.user_id}` : '');
 const localTheme = useLocalTheme(themeScope, computed(() => Number(permissionState.context.account_id || 0)), loadLoginPageSettings);
 const isCampusOs = computed(() => localTheme.look.effective.value === 'campus_os');
-const osSearchShortcut = navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl+K';
+const osSearchShortcut = macDevice ? '⌘K' : 'Ctrl+K';
 let launcherTrigger = null;
 const iconRegistry = {
   Bell,
@@ -5053,6 +5111,8 @@ const registerState = reactive({
   roles: [],
 });
 const switchAccountState = reactive({
+  roles: [],
+  singleRole: false,
   loading: false,
   open: false,
   items: [],
@@ -5087,6 +5147,7 @@ const wechatCredentials = [
   { key: 'token', label: '回调 Token', help: '接收企业微信回调时需与后台配置一致。' },
   { key: 'encoding_aes_key', label: 'EncodingAESKey', help: '接收加密回调时需与企业微信后台一致。' },
 ];
+let savedWechatConfig = null;
 const wechatProxy = reactive({
   loadedFor: '',
   app_id: '',
@@ -5098,6 +5159,7 @@ const wechatProxy = reactive({
   proxy_url: '',
   proxy_enabled: false,
   allow_unbound_login: false,
+  auto_bind_by_number: false,
   menu: [],
   selectedMenuIndex: -1,
   selectedSubMenuIndex: -1,
@@ -5302,8 +5364,10 @@ const adminState = reactive({
   },
   scope: {
     account_id: null,
+    account: null,
     role_id: null,
     scopes: [],
+    loadedScopes: '',
     loading: false,
     message: '',
   },
@@ -5315,6 +5379,15 @@ const adminFoundationCache = { key: '', promise: null, loadedAt: 0 };
 const practiceOptionsLoader = createScopedPanelLoader(60000);
 const practiceOverviewLoader = createScopedPanelLoader(60000);
 const practiceListConfigs = new Map();
+const moduleAccessTarget = ref(null);
+const scopeRoles = computed(() => adminState.scope.account?.roles
+  ?? adminState.roles.filter(role => Number(role.id) === Number(adminState.scope.account?.role_id)));
+const scopeRole = computed(() => scopeRoles.value.find(role => Number(role.id) === Number(adminState.scope.role_id)));
+const scopeDepartmentRequired = computed(() => isScopedRole(scopeRole.value) || ['teacher', 'student'].includes(scopeRole.value?.role_type));
+const scopeProfessionRequired = computed(() => ['student', 'profession_admin'].includes(scopeRole.value?.role_type));
+const scopeEditable = computed(() => canManageConfig.value && scopeRole.value && canChangeRoles(adminState.scope.account)
+  && !['school_admin', 'super_admin'].includes(scopeRole.value.role_type) && Boolean(adminState.scope.loadedScopes));
+const scopeChanged = computed(() => adminState.scope.loadedScopes !== JSON.stringify(adminState.scope.scopes));
 let organizationScopeRequest = 0;
 let statRequest = 0;
 let practiceLoadRequest = 0;
@@ -5324,6 +5397,8 @@ const internshipPanelRequests = new Map();
 
 const userAdminState = reactive({
   items: [],
+  listError: '',
+  retryPage: 1,
   roleOptions: [],
   filterOptionsError: '',
   filters: {
@@ -5336,6 +5411,9 @@ const userAdminState = reactive({
     class_id: '',
   },
   editing: emptyUserForm(),
+  originalProfiles: {},
+  roleEditable: true,
+  singleRole: false,
   dialogVisible: false,
   passwordDialogVisible: false,
   passwordForm: {
@@ -5364,6 +5442,10 @@ const userAdminState = reactive({
 });
 
 const modules = [
+  {
+    id: 'directiveFiles', name: '指示文件管理', icon: FileText, color: 'blue',
+    scope: '按模块、发布范围和可见角色维护指示文件', defaultPanel: 'documents',
+  },
   {
     id: 'iamConfig', name: '统一身份认证', icon: ShieldCheck, color: 'blue',
     scope: '学校认证应用 / 回调地址 / 登录入口',
@@ -5673,7 +5755,7 @@ const modules = [
     name: '教务同步',
     icon: RefreshCw,
     color: 'blue',
-    scope: '行政班、学生、教职工、教学班与实习计划来源同步',
+    scope: '行政班、学生、教职工、教学班、课表与实习计划来源同步',
     viewPermission: 'edu:sync:manage',
     managePermission: 'edu:sync:manage',
     defaultPanel: 'educationSync',
@@ -5946,7 +6028,7 @@ const userListColumns = [
   { key: 'id', label: 'ID', width: 76 },
   { key: 'name', label: '姓名', minWidth: 130 },
   { key: 'login_name', label: '登录账号', minWidth: 130 },
-  { key: 'role_name', label: '当前角色', minWidth: 150, formatter: row => row.role_name || roleTypeNames[row.role_type] || '-' },
+  { key: 'role_name', label: '所属角色', minWidth: 200, formatter: userRolesText },
   { key: 'mobile', label: '手机', minWidth: 130 },
   { key: 'email', label: '邮箱', minWidth: 170 },
   { key: 'status', label: '账号状态', width: 100, tag: true, tagType: row => statusTagType(row.status), formatter: row => statusText(row.status) },
@@ -5981,7 +6063,7 @@ const userListFilters = computed(() => [
 const userFilterSessionKey = computed(() => JSON.stringify([
   permissionState.context.school_database_id, permissionState.context.account_id,
   permissionState.context.role_id, permissionState.context.role_type,
-  permissionState.context.organization_scopes, permissionState.dataScope,
+  permissionState.context.organization_scopes, permissionState.context.module_scopes?.userManage, permissionState.dataScope,
 ]));
 let userFilterRolesRequest = 0;
 let userAccountsRequest = 0;
@@ -6085,7 +6167,7 @@ const notebookRefs = new Map();
 const noteSessionKey = computed(() => [window.location.origin, permissionState.context.school_database_id, permissionState.context.account_id].join(':'));
 const assistantVisible = ref(false);
 const { status: realtimeStatus } = useRealtimeMessages({
-  sessionKey: () => permissionState.context.account_id && !desktopIsLocked.value && !wechatBlocked.value ? noteSessionKey.value : '',
+  sessionKey: () => permissionState.context.account_id && !desktopIsLocked.value && !wechatBlocked.value ? `${noteSessionKey.value}:${permissionState.context.role_id}` : '',
   request,
   backendOrigin: backendUrl('/'),
   invalidate: async (topic) => {
@@ -6114,6 +6196,7 @@ const insuranceRegistrationWindow = ref('');
 
 const internshipSidebarItems = [
   { key: 'overview', name: '总览', icon: ChartColumn },
+  { key: 'baseApplications', name: '我负责的基地', icon: FileText },
   { key: 'plans', name: '计划表', icon: FileText, permission: 'internship:plan' },
   { key: 'educationPlanSync', name: '教务计划同步', icon: RefreshCw, permission: 'internship:plan', adminOnly: true },
   { key: 'implementationSheets', name: '实习实施', icon: ClipboardList },
@@ -6239,6 +6322,8 @@ const internshipState = reactive({
   },
 });
 const internshipOptionsLoader = createScopedPanelLoader();
+const baseOptionsLoader = createScopedPanelLoader();
+const baseOptions = ref(emptyInternshipOptions());
 const internshipOverviewLoader = createScopedPanelLoader();
 const internshipDefaultFilters = computed(() => {
   const filters = defaultScopedFilters();
@@ -6253,6 +6338,7 @@ const practiceState = reactive({
 const openWindows = reactive([]);
 
 const moduleSearchKeywords = {
+  directiveFiles: '指示文件 教育部 学校 文件 发布 政策 制度',
   workflow: '工作流 审批流程 画布 拖拽 节点 会签 或签 抄送 发布 版本',
   internship: '学生 教师 学院 专业 企业 任务 绑定 申请管理 实习方式申请 审核 签到 日志 报告 延期 成绩 归档 实习任务 实习计划',
   practice: '实验 实训 教学计划 课表 项目 过程记录 成绩 审核 课节',
@@ -6277,7 +6363,7 @@ const moduleSearchKeywords = {
   companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 合作单位 企业',
   teachingPlanCenter: '教学计划 开课计划 导入 分类 学院 分配 补齐 来源 变更',
   eduData: '教务数据 学生 教师 开课计划 开课情况 导入 模板 差异 候选',
-  educationSync: '教务数据同步 行政班 学生 教职工 教学班 开课情况 执行计划课程 实习计划 网关 接口 任务 诊断',
+  educationSync: '教务数据同步 行政班 学生 教职工 教学班 开课情况 课表 学期 来源记录 执行计划课程 实习计划 网关 接口 任务 诊断',
   iamConfig: '统一身份认证 IAM OAuth 学校 登录 应用 回调',
   dataManage: '数据 管理 清理 测试数据 初始化',
   config: '设置 配置 菜单 权限 角色 企业微信 操作说明 学校',
@@ -6334,7 +6420,7 @@ const canOpenDownloads = computed(() => Boolean(downloadTaskScope.value) && canS
 let downloadTargetSequence = 0;
 function openDownloadCenter({ id = null, action = 'list' } = {}) {
   if (!downloadTaskScope.value || desktopIsLocked.value || workspaceFrozen.value) return;
-  openModule(modules.find(item => item.id === 'exportTask'), { skipOpenPreference: true });
+  openModule(modules.find(item => item.id === 'exportTask'), { direct: true });
   const win = openWindows.find(item => item.module.id === 'exportTask');
   if (win) win.exportTarget = { id, action, nonce: ++downloadTargetSequence, scope: downloadTaskScope.value };
 }
@@ -6360,13 +6446,6 @@ const tableWidthScope = computed(() => permissionState.context.account_id
   ? JSON.stringify([publicSchoolOrigin, permissionState.context.school_database_id || permissionState.context.school_id,
     permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type]) : '');
 provide(TABLE_WIDTH_SCOPE, tableWidthScope);
-const desktopStyleMode = computed(() => {
-  const style = localTheme.look.effective.value;
-  if (style === 'classic' || style === 'campus_os') {
-    return preferredDesktopStyle.value || (style === 'campus_os' ? 'mac' : 'windows');
-  }
-  return style === 'ivory_editorial' ? 'windows' : 'mac';
-});
 const desktopBarPreferences = useDesktopBarPreferences(themeScope);
 const desktopOpenScope = computed(() => permissionState.context.account_id ? `${publicSchoolOrigin}:${permissionState.context.school_database_id}:${permissionState.context.account_id}` : '');
 const desktopOpenPreferences = useDesktopOpenPreferences(desktopOpenScope);
@@ -6401,22 +6480,27 @@ const downloadReminderScope = computed(() => JSON.stringify([publicSchoolOrigin,
   permissionState.context.school_database_id || permissionState.context.school_id, businessAccountId.value]));
 const currentRoleType = computed(() => schoolDemo.subject?.role_type || permissionState.context.role_type || '');
 const isDirectSchoolAdmin = computed(() => isSchoolConfigRole() && !schoolDemo.selection && !permissionState.context.sso_impersonated);
+const canAssignModules = computed(() => isDirectSchoolAdmin.value && hasPermission('config:user'));
+const canManageDirectives = computed(() => !schoolDemo.selection && !permissionState.context.sso_impersonated
+  && ['super_admin', 'school_admin', 'college_admin'].includes(currentRoleType.value));
 provide(BUSINESS_RECORD_SESSION, { role: currentRoleType, request, key: tableWidthScope });
 const isStudentRole = computed(() => currentRoleType.value === 'student');
 const isTeacherRole = computed(() => currentRoleType.value === 'teacher');
 const isAdminRole = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(currentRoleType.value));
-const canViewBaseVisits = computed(() => (isTeacherRole.value || isAdminRole.value) && hasPermission('internship:view'));
+const canViewBaseVisits = computed(() => (isTeacherRole.value || isAdminRole.value) && hasPermission('internship:view', 'companyManage'));
+const canManageBases = computed(() => hasPermission('internship:manage', 'companyManage'));
+const canApproveBases = computed(() => hasPermission('internship:approve', 'companyManage') && !isStudentRole.value);
 const configChildModuleIds = new Set(['userManage', 'gradeManage', 'graduationCohortManage', 'internshipCategoryManage', 'departmentManage', 'professionManage', 'classManage']);
 const schoolConfigModuleIds = new Set(['gradeManage', 'graduationCohortManage', 'internshipCategoryManage', 'departmentManage', 'professionManage', 'classManage', 'dataManage']);
 const visibleModules = computed(() => modules.map(decorateModule).filter(canShowModule));
-const menuModuleItems = computed(() => buildLaunchableMenuModules(permissionState.menus, modules, resolveMenuIcon));
-const allLaunchableModules = computed(() => mergeMenuModules(visibleModules.value, menuModuleItems.value));
-const desktopEntryModules = computed(() => allLaunchableModules.value.filter((module) => {
-  if (module.collectionParent || module.launcherHidden) {
-    return false;
-  }
-  return !module.collection || collectionModuleItems(module.id).length > 0;
-}));
+const menuModuleItems = computed(() => buildLaunchableMenuModules(permissionState.menus, modules, resolveMenuIcon)
+  .filter(item => permissionState.context.module_access ? canShowModule(item) : item.id !== 'directiveFiles' || canManageDirectives.value));
+const allLaunchableModules = computed(() => {
+  const merged = mergeMenuModules(visibleModules.value, menuModuleItems.value);
+  const available = new Set(merged.map(item => item.id));
+  return merged.filter(item => !item.collection || item.childIds.some(id => available.has(id)));
+});
+const desktopEntryModules = computed(() => allLaunchableModules.value.filter(module => !module.collectionParent && !module.launcherHidden));
 const mainEntryModules = computed(() => desktopEntryModules.value.filter(module => launcherModuleIdSet.has(module.id) || module.source === 'menu'));
 const globalSearchKeyword = computed(() => keyword.value.trim().toLowerCase());
 const searchCandidateModules = computed(() => {
@@ -6456,7 +6540,7 @@ provideTableFilters(tableWidthScope, canManageConfig);
 const canOrderDepartments = computed(() => isDirectSchoolAdmin.value && canManageConfig.value && hasPermission('config:department'));
 const canManageWorkflows = computed(() => ['super_admin', 'school_admin'].includes(currentRoleType.value) && (hasPermission('workflow:manage') || hasPermission('config:manage')));
 const cliSessionKey = computed(() => isLoggedIn.value && !workspaceFrozen.value && !wechatBlocked.value && !desktopIsLocked.value
-  ? JSON.stringify([workspaceContextKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes]) : '');
+  ? JSON.stringify([workspaceContextKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes, permissionState.context.module_access, permissionState.context.module_scopes]) : '');
 
 function closeCliEntry() {
   cliEntryMode.value = '';
@@ -6477,9 +6561,10 @@ function openCliSessions() {
 }
 const canManageAccounts = computed(() => ['super_admin', 'school_admin'].includes(permissionState.context.role_type));
 const accountImportSessionKey = computed(() => canManageAccounts.value && permissionState.context.account_id
-  ? [noteSessionKey.value, permissionState.context.school_id, permissionState.context.role_type].join(':')
+  ? [noteSessionKey.value, permissionState.context.school_id, permissionState.context.role_id, permissionState.context.role_type].join(':')
   : '');
-const canViewUserAdmin = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(permissionState.context.role_type));
+const canViewUserAdmin = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(permissionState.context.role_type)
+  && (!permissionState.context.module_access || hasPermission('config:user')));
 const canSendMessages = computed(() => ['super_admin', 'school_admin'].includes(currentRoleType.value));
 const canUnbindUserWechat = computed(() => ['super_admin', 'school_admin'].includes(currentRoleType.value));
 const wechatBindingRoles = ['teacher', 'student', 'super_admin', 'school_admin', 'college_admin', 'profession_admin'];
@@ -6549,7 +6634,14 @@ const statReports = [
   { key: 'archive', name: '归档材料统计', description: '统计保险、安全承诺和报告归档材料完整性。', icon: FolderOpen },
   { key: 'practice_score_sheet', name: '实验实训成绩记载表', description: '按教学计划生成考勤、项目实操、课程报告和总分记载表。', icon: Table2 },
 ];
-const currentStatReport = computed(() => statReports.find(item => item.key === statState.report) || statReports[0]);
+const visibleStatReports = computed(() => {
+  const scopes = permissionState.context.module_scopes;
+  if (!permissionState.context.module_access) return statReports;
+  return statReports.filter(report => report.key === 'practice_score_sheet'
+    ? (scopes?.statPractice?.length ?? hasPermission('practice:view'))
+    : (scopes?.statInternship?.length ?? hasPermission('internship:view')));
+});
+const currentStatReport = computed(() => visibleStatReports.value.find(item => item.key === statState.report) || visibleStatReports.value[0] || statReports[0]);
 const statCardIcons = [UserRound, ClipboardList, CheckCircle2, UsersRound, GraduationCap, MapPin];
 const scoreSheetAttendanceIndexes = Array.from({ length: 16 }, (_, index) => index + 1);
 const scoreSheetProjectIndexes = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -6657,7 +6749,18 @@ const registerRoleOptions = computed(() => registerState.roles.length
       { role_type: 'student', name: '学生' },
       { role_type: 'teacher', name: '教师' },
     ]);
-const userEditingRoleType = computed(() => userSelectedRoleType());
+const editingOwnAccount = computed(() => !userAdminState.roleEditable);
+const editingRoles = computed(() => manageableUserRoles().filter(role => userAdminState.editing.role_ids.includes(Number(role.id))));
+const editingProfiles = computed(() => {
+  const groups = new Map();
+  for (const role of editingRoles.value) {
+    if (!isScopedRole(role) && !['student', 'teacher', 'enterprise'].includes(role.role_type)) continue;
+    const key = ['student', 'teacher'].includes(role.role_type) ? role.role_type : role.id;
+    if (!groups.has(key)) groups.set(key, { role, profile: userAdminState.editing.role_profiles[role.id], roles: [] });
+    groups.get(key).roles.push(role);
+  }
+  return [...groups.values()];
+});
 const loginPageStyle = computed(() => loginPageState.login_background_url ? {
   background: `linear-gradient(rgba(15,23,42,.18), rgba(15,23,42,.18)), url("${safeCssUrl(loginPageState.login_background_url)}") center / cover no-repeat`,
 } : {});
@@ -6711,6 +6814,11 @@ function collectionModuleItems(moduleId) {
 }
 
 function canShowModule(module) {
+  const key = ['baseVisits', 'baseVisitRecords'].includes(module.id) ? 'companyManage' : module.id;
+  const access = permissionState.context.module_access?.[key];
+  if (access && !access.length) return false;
+  if (module.id === 'stat' && !visibleStatReports.value.length) return false;
+  if (module.id === 'directiveFiles') return canManageDirectives.value;
   if (module.id === 'iamConfig') return hasPermission('iam:manage') && ['super_admin', 'school_admin'].includes(currentRoleType.value);
   if (module.id === 'workflow') return canManageWorkflows.value;
   if (module.id === 'educationSync') return hasPermission('edu:sync:manage') && ['super_admin', 'school_admin'].includes(currentRoleType.value);
@@ -6734,7 +6842,7 @@ function canShowModule(module) {
     return canViewUserAdmin.value;
   }
   if (module.id === 'companyManage') {
-    return isAdminRole.value && hasPermission('internship:view');
+    return isAdminRole.value && hasPermission('internship:view', 'companyManage');
   }
   if (module.id === 'expenseManage') {
     return hasPermission('expense:view') || hasPermission('expense:budget:view');
@@ -7263,6 +7371,7 @@ function internshipRolePanelName(key) {
 }
 
 function internshipSidebarItemVisible(item) {
+  if (item.key === 'baseApplications') return isTeacherRole.value && internshipState.options.has_managed_bases;
   if (item.permission && !hasPermission(item.permission)) {
     return false;
   }
@@ -7665,7 +7774,7 @@ function sidebarItems(win) {
     return configSidebarItemsForCurrentRole();
   }
   if (win.module.id === 'stat') {
-    return statReports;
+    return visibleStatReports.value;
   }
 
   return [];
@@ -8404,6 +8513,7 @@ function moduleMatchesMenu(module, menu) {
   if (!module?.viewPermission || !menu) {
     return false;
   }
+  if (module.viewPermission === 'internship:view' && menu.module_key) return menu.module_key === module.id;
   if (menu.code === module.viewPermission) {
     return true;
   }
@@ -8432,14 +8542,10 @@ function openGlobalSearchModule(module) {
 
 function openModule(module, options = {}) {
   if (wechatBlocked.value || workspaceFrozen.value || !module || !canShowModule(module)) return;
-  const mode = options.openMode ?? (options.skipOpenPreference === true ? '' : desktopOpenPreferences.getMode(String(module.id)));
+  const mode = options.skipOpenPreference || options.direct ? '' : desktopOpenPreferences.getMode(String(module.id));
   const external = desktopModuleExternalUrl(module);
   if ((module.type === 'favoriteLink' && module.url) || external) {
-    if (moduleTourKey(module)) {
-      openModuleWindow(module, { reuse: true, externalEntry: { href: external?.href || module.url, mode } });
-    } else {
-      launchExternalModule(module, external, mode).catch(error => ElMessage.error(error.message));
-    }
+    launchExternalModule(module, external, mode).catch(error => ElMessage.error(error.message));
     return;
   }
   if (mode === 'client') {
@@ -8455,10 +8561,14 @@ function openModule(module, options = {}) {
     else window.open(url.href, '_blank', 'noopener,noreferrer');
     return;
   }
-  openModuleWindow(module, { reuse: module.id !== 'notebook' });
+  openModuleWindow(module, { reuse: module.id !== 'notebook', direct: options.direct });
 }
 
-async function launchExternalModule(module, external, mode, onCurrent) {
+async function launchExternalModule(module, external, mode) {
+  const workspace = workspaceContextKey.value;
+  const onCurrent = item => {
+    if (workspace === workspaceContextKey.value && !workspaceFrozen.value && !desktopIsLocked.value) currentExternalItem.value = item;
+  };
   if (module.type === 'favoriteLink') return openExternalLink(module, mode || undefined, onCurrent);
   const targetMode = mode || 'browser';
   if (targetMode === 'client' && external.origin === new URL(publicSchoolOrigin).origin) {
@@ -8470,24 +8580,6 @@ async function launchExternalModule(module, external, mode, onCurrent) {
     return;
   }
   return openExternalLink({ url: external.href }, targetMode, onCurrent);
-}
-
-function launchExternalModuleWindow(win) {
-  if (!moduleTourAvailable.value) return;
-  const entry = win.externalEntry;
-  const module = win.module.source === 'menu'
-    ? allLaunchableModules.value.find(item => item.id === win.module.id)
-    : win.module;
-  const url = desktopModuleExternalUrl(module);
-  if (!module || !canShowModule(module) || (module.type !== 'favoriteLink' && !url)) {
-    ElMessage.error('学校应用入口已不可用');
-    return;
-  }
-  const workspace = workspaceContextKey.value;
-  const current = () => win.externalEntry === entry && workspace === workspaceContextKey.value && openWindows.includes(win);
-  launchExternalModule(module, url, entry.mode, item => {
-    if (current()) win.externalItem = item;
-  }).catch(error => { if (current()) ElMessage.error(error.message); });
 }
 
 const educationSyncResultModules = {
@@ -8502,7 +8594,7 @@ function openEducationSyncResult(moduleId) {
   const module = educationSyncResultModules[moduleId];
   if (!module || !canShowModule(module) || workspaceFrozen.value || wechatBlocked.value) return;
   if (moduleId === 'internship' && !hasPermission('internship:plan')) return;
-  openModule(decorateModule(module), { skipOpenPreference: true });
+  openModule(decorateModule(module), { direct: true });
   const win = openWindows.find(item => item.module.id === moduleId);
   if (moduleId === 'eduData') {
     if (win) win.offeringRequest = (win.offeringRequest || 0) + 1;
@@ -8532,7 +8624,7 @@ async function openTeachingPlanTarget(item, fromCandidate = false) {
     if (!module || !canShowModule(module)) throw new Error('当前账号无目标计划模块权限，请联系学校管理员');
     const row = detail.target_record || detail.target?.snapshot?.row;
     if (!row || Number(row.id) !== Number(detail.target_id)) throw new Error('目标计划详情不可用，请刷新后重试');
-    openModule(module, { skipOpenPreference: true });
+    openModule(module, { direct: true });
     const win = openWindows.find(value => value.module.id === moduleId);
     if (!win) return;
     win.panel = 'plans';
@@ -8593,7 +8685,7 @@ async function editDesktopModule(module) {
   const source = workspaceContextKey.value;
   if (module.type === 'favoriteLink') {
     const favorite = modules.find(item => item.id === 'favorite');
-    openModuleWindow(favorite, { reuse: true });
+    openModuleWindow(favorite, { reuse: true, direct: true });
     const win = openWindows.find(item => item.module.id === 'favorite');
     await nextTick();
     if (source !== workspaceContextKey.value || workspaceFrozen.value) return;
@@ -8601,7 +8693,7 @@ async function editDesktopModule(module) {
     return;
   }
   const config = modules.find(item => item.id === 'config');
-  openModuleWindow(config, { reuse: true });
+  openModuleWindow(config, { reuse: true, direct: true });
   const win = openWindows.find(item => item.module.id === 'config');
   if (win) win.panel = 'menuManage';
   await loadAdminFoundation();
@@ -8633,8 +8725,8 @@ function openExpenseFromWorkflowInbox(item) {
   const module = modules.find(item => item.id === 'expenseManage');
   if (!module) return;
   expenseInboxSelection.value = null;
-  if (hasPermission('expense:view')) openModule(module, { skipOpenPreference: true });
-  else openModuleWindow(decorateModule(module), { reuse: true });
+  if (hasPermission('expense:view')) openModule(module, { direct: true });
+  else openModuleWindow(decorateModule(module), { reuse: true, direct: true });
   const workspace = workspaceContextKey.value;
   nextTick(() => {
     if (workspace === workspaceContextKey.value) expenseInboxSelection.value = item;
@@ -8642,8 +8734,8 @@ function openExpenseFromWorkflowInbox(item) {
 }
 
 function setDesktopStyle(style) {
-  preferredDesktopStyle.value = style === 'mac' ? 'mac' : 'windows';
-  localStorage.setItem('practical:desktop-style', preferredDesktopStyle.value);
+  desktopStyleMode.value = style;
+  localStorage.setItem('practical:desktop-style', style);
 }
 
 function openNotebook() {
@@ -9168,6 +9260,7 @@ async function changeInternshipRequestTab(tab) {
 }
 
 function defaultPanelForModule(module) {
+  if (module.id === 'stat') return visibleStatReports.value[0]?.key;
   if (module.id === 'socialPractice' && isStudentRole.value) return 'centralized';
   if (module.id === 'config') {
     return normalizeConfigPanel(module.defaultPanel || 'menuManage');
@@ -9179,15 +9272,9 @@ function openModuleWindow(module, options = {}) {
   if (wechatBlocked.value) return;
   const existing = options.reuse ? openWindows.find(win => win.module.id === module.id) : null;
   if (existing) {
+    if (options.direct) existing.directivesOpen = false;
     existing.minimized = false;
     focusWindow(existing.id);
-    if (options.externalEntry) {
-      existing.module = module;
-      if (existing.externalEntry?.href !== options.externalEntry.href || existing.externalEntry?.mode !== options.externalEntry.mode) {
-        existing.externalEntry = options.externalEntry;
-        existing.externalItem = null;
-      }
-    }
     if (module.id === 'config') existing.panel = normalizeConfigPanel(existing.panel);
     if (module.id === 'companyManage') existing.panel = normalizeBaseManagementPanel(existing.panel);
     return;
@@ -9198,8 +9285,9 @@ function openModuleWindow(module, options = {}) {
   const win = {
     id: `${module.id}-${Date.now()}`,
     module,
-    externalEntry: options.externalEntry,
     panel: defaultPanelForModule(module),
+    directivesOpen: !options.direct,
+    hasDirectives: module.id === 'directiveFiles' || module.launcherHidden ? undefined : null,
     minimized: false,
     left: frame.left,
     top: frame.top,
@@ -9257,7 +9345,7 @@ function defaultWindowFrame(index = 0) {
 function openProfile(section = '') {
   const profileModule = modules.find(item => item.id === 'profile');
   if (profileModule) {
-    openModuleWindow(profileModule, { reuse: true });
+    openModuleWindow(profileModule, { reuse: true, direct: Boolean(section) });
   }
   loginPageState.message = '';
   if (section === 'wallpaper' && localTheme.look.personalAllowed.value) {
@@ -9499,6 +9587,7 @@ function activateWindowPanel(win, panel) {
   if (!win) {
     return;
   }
+  win.directivesOpen = false;
   if (win.module.id === 'socialPractice') {
     if (panel === 'teachers') panel = 'participants';
     if (panel === 'projects') panel = 'centralized';
@@ -9510,6 +9599,7 @@ function activateWindowPanel(win, panel) {
   if (win.module.id === 'internship') {
     panel = normalizeInternshipPanel(panel);
   }
+  if (win.module.id === 'stat' && !visibleStatReports.value.some(item => item.key === panel)) return;
   if (win.module.id === 'companyManage') {
     panel = normalizeBaseManagementPanel(panel);
   }
@@ -9550,6 +9640,8 @@ function toggleRegisterForm() {
 
 function resetAuthenticatedWorkspace() {
   closeFilePreview();
+  keyword.value = '';
+  completedModuleTours.clear();
   resetAdminState();
   resetProfileState();
   resetMessageState();
@@ -9744,6 +9836,8 @@ watch(workspaceContextKey, () => {
   switchAccountsLoading.value = false;
   switchAccountState.open = false;
   switchAccountState.items = [];
+  switchAccountState.roles = [];
+  switchAccountState.singleRole = false;
   switchAccountState.message = '';
 }, { flush: 'sync' });
 
@@ -9770,6 +9864,7 @@ async function loadSwitchableAccounts() {
   if (!isLoggedIn.value) {
     switchAccountState.open = false;
     switchAccountState.items = [];
+    switchAccountState.roles = [];
     switchAccountState.message = '';
     switchAccountsLoading.value = false;
     return;
@@ -9785,6 +9880,8 @@ async function loadSwitchableAccounts() {
     const data = await fetchSwitchableAccounts({ signal: controller.signal, isCurrent: current, refreshOnUnauthorized: false });
     if (!current()) return;
     switchAccountState.items = data.accounts || [];
+    switchAccountState.roles = data.roles || [];
+    switchAccountState.singleRole = !Array.isArray(data.roles);
     switchAccountsLoadedAt = Date.now();
     if (!switchableLoginAccounts.value.length) {
       switchAccountState.open = false;
@@ -9793,6 +9890,7 @@ async function loadSwitchableAccounts() {
     if (!current()) return;
     switchAccountState.open = false;
     switchAccountState.items = [];
+    switchAccountState.roles = [];
     switchAccountState.message = error.message;
   } finally {
     if (version === switchAccountsRequestVersion) switchAccountsLoading.value = false;
@@ -9808,9 +9906,14 @@ function toggleSwitchAccountMenu() {
   switchAccountState.open = !switchAccountState.open;
 }
 
-async function switchLoginAccount(accountId) {
+function switchLoginRole(roleId) {
+  if (roleId === Number(permissionState.context.role_id) || !switchAccountState.roles.some(item => item.id === roleId)) return;
+  return switchLoginAccount(permissionState.context.account_id, roleId);
+}
+
+async function switchLoginAccount(accountId, roleId) {
   const targetId = Number(accountId || 0);
-  if (!targetId || targetId === Number(permissionState.context.account_id || 0) || switchAccountState.loading || switchAccountsLoading.value) {
+  if (!targetId || (!roleId && targetId === Number(permissionState.context.account_id)) || switchAccountState.loading || switchAccountsLoading.value) {
     switchAccountState.open = false;
     return;
   }
@@ -9823,13 +9926,20 @@ async function switchLoginAccount(accountId) {
       await wechatBinding.cancelScan();
       await switchAccount({
         account_id: targetId,
+        role_id: roleId,
         client: 'WEB',
       });
+      if (roleId) {
+        if (schoolDemo.selection) resetSchoolDemo();
+        clearNavigationHash();
+      }
       await refreshAuthenticatedSession(true);
     });
-    switchAccountState.message = `已切换为 ${operatorName.value}`;
+    if (roleId) ElMessage.success(`已切换为${roleText.value}`);
+    else switchAccountState.message = `已切换为 ${operatorName.value}`;
   } catch (error) {
     switchAccountState.message = error.message;
+    if (roleId) ElMessage.error(error.message);
   } finally {
     switchAccountState.loading = false;
   }
@@ -9884,6 +9994,7 @@ async function submitLogout() {
       await logoutApi();
       resetAuthenticatedWorkspace();
       switchAccountState.items = [];
+      switchAccountState.roles = [];
       switchAccountState.message = '';
       desktopLauncherState.items = [];
       desktopLauncherState.message = '';
@@ -10086,7 +10197,7 @@ function menuModuleChildren(menuId) {
 
 function openMenuModuleChild(item) {
   const module = menuModuleItems.value.find(entry => entry.menuId === item.id);
-  if (module && moduleTourKey(module)) {
+  if (module && desktopModuleExternalUrl(module)) {
     openModule(module);
     return;
   }
@@ -10128,15 +10239,26 @@ function closeMenuDialog() {
   adminState.menu.dialogVisible = false;
 }
 
-function emptyUserForm(row = {}) {
+function userRolesText(row) {
+  if (!row?.roles?.length) return row?.role_name || roleTypeNames[row?.role_type] || '-';
+  return row.roles.map(role => role.name + (row.roles.length > 1 && Number(role.id) === Number(row.role_id) ? '（默认）' : '')).join('、');
+}
+
+function isOwnAccount(id) {
+  const context = permissionState.context;
+  return Boolean(id) && [context.account_id, context.actor_account_id, context.impersonator_account_id].some(item => Number(item) === Number(id));
+}
+
+function canChangeRoles(row) {
+  return row.role_editable !== false && !isOwnAccount(row.id) && canMaintainUser(row);
+}
+
+function isScopedRole(role) {
+  return ['college_admin', 'profession_admin'].includes(role?.role_type);
+}
+
+function userRoleProfile(row = {}) {
   return {
-    id: row.id || null,
-    name: row.name || '',
-    login_name: row.login_name || '',
-    role_id: row.role_id || null,
-    role_type: row.role_type || '',
-    mobile: row.mobile || '',
-    email: row.email || '',
     student_num: row.student_num || '',
     teacher_num: row.teacher_num || '',
     grade_id: row.grade_id || null,
@@ -10145,6 +10267,22 @@ function emptyUserForm(row = {}) {
     profession_id: row.profession_id || null,
     class_id: row.class_id || null,
     class_num: row.class_num || '',
+    company_id: row.company_id || null,
+    cate_id: row.cate_id || null,
+  };
+}
+
+function emptyUserForm(row = {}) {
+  const roleIds = row.role_ids?.map(Number) || (row.role_id ? [Number(row.role_id)] : []);
+  return {
+    id: row.id || null,
+    name: row.name || '',
+    login_name: row.login_name || '',
+    role_id: Number(row.role_id) || null,
+    role_ids: roleIds,
+    role_profiles: Object.fromEntries(roleIds.map(id => [id, userRoleProfile(row.role_profiles?.[id] || (id === Number(row.role_id) ? row : {}))])),
+    mobile: row.mobile || '',
+    email: row.email || '',
     status: row.status || 'enabled',
     password: '',
   };
@@ -10163,98 +10301,52 @@ function manageableUserRoles() {
   return adminState.roles.filter(role => permissionState.context.role_type === 'super_admin' || role.role_type !== 'super_admin');
 }
 
-function userSelectedRoleType() {
-  const role = adminState.roles.find(item => Number(item.id) === Number(userAdminState.editing.role_id || 0));
-  return role?.role_type || userAdminState.editing.role_type || '';
-}
-
 function handleUserRoleChange() {
-  userAdminState.editing.role_type = userSelectedRoleType();
-  if (userAdminState.editing.role_type !== 'student') {
-    userAdminState.editing.student_num = '';
-    userAdminState.editing.grade_id = null;
-    userAdminState.editing.graduation_cohort_id = null;
-    userAdminState.editing.class_id = null;
-    userAdminState.editing.class_num = '';
-  }
-  if (userAdminState.editing.role_type !== 'teacher') {
-    userAdminState.editing.teacher_num = '';
-  }
-  if (!['student', 'teacher', 'college_admin', 'profession_admin'].includes(userAdminState.editing.role_type)) {
-    if (userAdminState.editing.dep_id || userAdminState.editing.profession_id) ElMessage.info('目标角色无需学院、专业，已清理不适用字段');
-    userAdminState.editing.dep_id = null;
-    userAdminState.editing.profession_id = null;
-  } else if (['college_admin', 'teacher'].includes(userAdminState.editing.role_type)) {
-    userAdminState.editing.profession_id = null;
+  const form = userAdminState.editing;
+  if (!form.role_ids.includes(form.role_id)) form.role_id = form.role_ids[0] || null;
+  for (const role of editingRoles.value) {
+    if (form.role_profiles[role.id]) continue;
+    const same = ['student', 'teacher'].includes(role.role_type)
+      && adminState.roles.find(item => item.role_type === role.role_type && form.role_profiles[item.id]);
+    form.role_profiles[role.id] = same ? form.role_profiles[same.id] : userRoleProfile();
   }
 }
 
-function userAcademicOptions() {
-  return {
-    departments: adminState.options.departments,
-    professions: adminState.options.professions,
-    classes: adminState.options.classes,
-  };
-}
-
-function userEditDepartmentOptions() {
-  return filterAcademicDepartments(userAcademicOptions(), userAdminState.editing);
-}
-
-function userEditingAcademicValues() {
-  const { grade_id, dep_id, profession_id, class_id } = userAdminState.editing;
-  return { grade_id, dep_id, profession_id, class_id };
-}
-
-function userEditProfessionOptions() {
-  const values = userEditingRoleType.value === 'student' ? userEditingAcademicValues() : { dep_id: userAdminState.editing.dep_id };
-  return filterAcademicProfessions(userAcademicOptions(), values);
-}
-
-function userEditClassOptions() {
-  return filterAcademicClasses(userAcademicOptions(), userEditingAcademicValues());
-}
-
-function handleUserAcademicChange(field) {
-  const values = userEditingAcademicValues();
-  normalizeFilterCascade(values, userAcademicOptions(), field);
-  for (const key of ['grade_id', 'dep_id', 'profession_id', 'class_id']) userAdminState.editing[key] = values[key];
-  const selectedClass = adminState.options.classes.find(item => sameFilterValue(item.class_id, userAdminState.editing.class_id));
-  if (selectedClass) {
-    userAdminState.editing.class_num = selectedClass.class_num || userAdminState.editing.class_num || '';
+function handleUserAcademicChange(profile, field) {
+  const { grade_id, dep_id, profession_id, class_id } = profile;
+  const values = { grade_id, dep_id, profession_id, class_id };
+  normalizeFilterCascade(values, adminState.options, field);
+  if ((class_id && !values.class_id) || field === 'class_id') {
+    const selected = adminState.options.classes.find(item => sameFilterValue(item.class_id, values.class_id));
+    profile.class_num = selected?.class_num || '';
   }
+  Object.assign(profile, values);
 }
 
 function canMaintainUser(row) {
-  return permissionState.context.role_type === 'super_admin' || row.role_type !== 'super_admin';
+  return permissionState.context.role_type === 'super_admin' || (row.role_type !== 'super_admin' && !row.roles?.some(role => role.role_type === 'super_admin'));
 }
 
 function canGenerateLoginPasskey(row) {
-  if (!row || Number(row.id) === Number(permissionState.context.account_id || 0)) {
-    return false;
-  }
+  if (!row || isOwnAccount(row.id) || !canMaintainUser(row)) return false;
   const roleType = permissionState.context.role_type;
-  if (roleType === 'super_admin') {
-    return true;
-  }
-  if (roleType === 'school_admin') {
-    return row.role_type !== 'super_admin';
-  }
-  if (['college_admin', 'profession_admin'].includes(roleType)) {
-    return ['teacher', 'student'].includes(row.role_type);
-  }
-  return false;
+  if (['super_admin', 'school_admin'].includes(roleType)) return true;
+  return ['college_admin', 'profession_admin'].includes(roleType)
+    && (row.roles || [row]).every(role => ['teacher', 'student'].includes(role.role_type));
 }
 
 async function openUserDialog(row = null) {
-  await loadAdminFoundation();
-  if (!canManageConfig.value) return;
-  const roles = manageableUserRoles();
+  const session = workspaceContextKey.value;
+  const ready = await loadAdminFoundation();
+  if (session !== workspaceContextKey.value || !canManageConfig.value) return;
+  if (!ready) return ElMessage.warning('读取角色和组织选项失败，请重试');
+  userAdminState.roleEditable = !row || canChangeRoles(row);
+  userAdminState.singleRole = row ? !row.role_ids : switchAccountState.singleRole;
   userAdminState.editing = emptyUserForm(row || {});
-  if (!userAdminState.editing.role_id && roles.length) {
-    userAdminState.editing.role_id = roles[0].id;
+  for (const { profile, roles } of editingProfiles.value) {
+    for (const role of roles) userAdminState.editing.role_profiles[role.id] = profile;
   }
-  handleUserRoleChange();
+  userAdminState.originalProfiles = Object.fromEntries(Object.entries(userAdminState.editing.role_profiles).map(([id, profile]) => [id, { ...profile }]));
   userAdminState.message = '';
   userAdminState.dialogVisible = true;
 }
@@ -10268,22 +10360,33 @@ async function saveUserConfig() {
     return;
   }
 
-  if (['college_admin', 'profession_admin', 'teacher', 'student'].includes(userEditingRoleType.value) && !userAdminState.editing.dep_id) {
-    userAdminState.message = '请选择所属学院';
+  const form = userAdminState.editing;
+  if (!form.role_ids.length || !form.role_ids.includes(form.role_id) || editingRoles.value.length !== form.role_ids.length) {
+    userAdminState.message = '请选择有效的所属角色和默认角色';
     return;
   }
-  if (['profession_admin', 'student'].includes(userEditingRoleType.value) && !userAdminState.editing.profession_id) {
-    userAdminState.message = '请选择所属专业';
-    return;
+  const profiles = {};
+  if (!editingOwnAccount.value) {
+    for (const { role, profile, roles } of editingProfiles.value) {
+      const changed = roles.filter(item => Object.keys(profile).some(key => profile[key] !== userAdminState.originalProfiles[item.id]?.[key]));
+      if (!changed.length) continue;
+      if (role.role_type !== 'enterprise' && !profile.dep_id) {
+        userAdminState.message = `请为${role.name}选择所属学院`;
+        return;
+      }
+      if (['profession_admin', 'student'].includes(role.role_type) && !profile.profession_id) {
+        userAdminState.message = `请为${role.name}选择所属专业`;
+        return;
+      }
+      for (const item of changed) profiles[item.id] = profile;
+    }
   }
   userAdminState.loading = true;
   userAdminState.message = '';
   try {
-    const data = await saveAdminAccount({
-      ...userAdminState.editing,
-      id: userAdminState.editing.id || null,
-      role_id: Number(userAdminState.editing.role_id || 0),
-    });
+    const data = await saveAdminAccount(userAdminState.singleRole
+      ? { ...form, ...form.role_profiles[form.role_id] }
+      : { ...form, role_profiles: profiles });
     if (data?.initial_password) {
       await copyText(data.initial_password);
       userAdminState.message = `已保存，初始密码已复制：${data.initial_password}`;
@@ -10658,6 +10761,7 @@ async function loadUserAccounts(page = 1) {
 
   userAdminState.loading = true;
   userAdminState.message = '';
+  userAdminState.listError = '';
   const current = ++userAccountsRequest;
   const sessionKey = userFilterSessionKey.value;
   userAccountsController?.abort();
@@ -10676,7 +10780,10 @@ async function loadUserAccounts(page = 1) {
       ...(data.pagination || {}),
     };
   } catch (error) {
-    if (current === userAccountsRequest && sessionKey === userFilterSessionKey.value && error.name !== 'AbortError') userAdminState.message = error.message;
+    if (current === userAccountsRequest && sessionKey === userFilterSessionKey.value && error.name !== 'AbortError') {
+      userAdminState.listError = error.message + (userAdminState.items.length ? ' 当前仍显示上次查询结果。' : '');
+      userAdminState.retryPage = page;
+    }
   } finally {
     if (current === userAccountsRequest) {
       userAdminState.loading = false;
@@ -10772,7 +10879,6 @@ async function saveMenuConfig() {
     };
     const data = await saveMenuApi(payload);
     applyMenusData(data);
-    adminState.menu.message = '已保存';
     if (data.items?.length) {
       const saved = data.items.find(item => (payload.id && item.id === payload.id) || (item.name === payload.name && item.code === payload.code));
       if (saved) {
@@ -10781,7 +10887,7 @@ async function saveMenuConfig() {
       }
     }
     closeMenuDialog();
-    await load();
+    adminState.menu.message = '菜单已保存，在线用户重新登录或会话到期后生效';
     await loadDesktopShortcuts();
     syncShortcutWorkspace();
   } catch (error) {
@@ -10805,8 +10911,7 @@ async function deleteMenuConfig(row) {
       adminState.menu.selected = null;
       newMenu(null);
     }
-    adminState.menu.message = '已删除';
-    await load();
+    adminState.menu.message = '菜单已删除，在线用户重新登录或会话到期后生效';
   } catch (error) {
     adminState.menu.message = error.message;
   } finally {
@@ -10918,8 +11023,7 @@ async function saveRoleMenuConfig() {
     panel.menu_ids = (data.menu_ids || []).map(Number);
     panel.saved_menu_ids = panel.menu_ids;
     panel.permissions = data.permissions || [];
-    panel.message = '已保存';
-    await load();
+    panel.message = '角色权限已保存，在线用户重新登录或会话到期后生效';
   } catch (error) {
     if (current()) panel.message = error.message;
   } finally {
@@ -10928,14 +11032,18 @@ async function saveRoleMenuConfig() {
 }
 
 function handleScopeAccountChange(account) {
-  adminState.scope.scopes = [];
-  adminState.scope.role_id = account?.role_id || adminState.roles[0]?.id || null;
+  adminState.scope.account = account;
+  adminState.scope.role_id = account?.role_id || null;
   loadOrganizationScopeConfig();
 }
 
 async function loadOrganizationScopeConfig() {
   const revision = ++organizationScopeRequest;
-  if (!adminState.scope.account_id || !adminState.scope.role_id || !canManageConfig.value) {
+  adminState.scope.scopes = [];
+  adminState.scope.loadedScopes = '';
+  adminState.scope.message = '';
+  if (!adminState.scope.account_id || !scopeRole.value || !canManageConfig.value) {
+    adminState.scope.loading = false;
     return;
   }
 
@@ -10948,6 +11056,7 @@ async function loadOrganizationScopeConfig() {
     });
     if (revision !== organizationScopeRequest) return;
     adminState.scope.scopes = (data.organization_scopes || []).map(scopeRow);
+    adminState.scope.loadedScopes = JSON.stringify(adminState.scope.scopes);
   } catch (error) {
     if (revision === organizationScopeRequest) adminState.scope.message = error.message;
   } finally {
@@ -10964,10 +11073,17 @@ function removeScopeRow(row) {
 }
 
 async function saveScopeConfig() {
-  if (!adminState.scope.account_id || !adminState.scope.role_id) {
+  if (!scopeEditable.value || adminState.scope.loading) return;
+  const rows = adminState.scope.scopes;
+  if ((isScopedRole(scopeRole.value) && !rows.length) || (scopeDepartmentRequired.value && rows.some(row => !row.dep_id))) {
+    adminState.scope.message = '请为每个组织范围选择学院';
     return;
   }
-
+  if (scopeProfessionRequired.value && rows.some(row => !row.profession_id)) {
+    adminState.scope.message = '请为每个组织范围选择专业';
+    return;
+  }
+  const revision = ++organizationScopeRequest;
   adminState.scope.loading = true;
   adminState.scope.message = '';
   try {
@@ -10979,12 +11095,17 @@ async function saveScopeConfig() {
       role_id: adminState.scope.role_id,
       scopes: payload,
     });
+    if (revision !== organizationScopeRequest) return;
     adminState.scope.scopes = (data.organization_scopes || []).map(scopeRow);
-    adminState.scope.message = '已保存';
+    adminState.scope.loadedScopes = JSON.stringify(adminState.scope.scopes);
+    adminState.scope.message = '组织范围已保存，在线用户重新登录或会话到期后生效';
+    if (userAdminState.items.some(row => Number(row.id) === Number(adminState.scope.account_id))) {
+      loadUserAccounts(userAdminState.pagination.page);
+    }
   } catch (error) {
-    adminState.scope.message = error.message;
+    if (revision === organizationScopeRequest) adminState.scope.message = error.message;
   } finally {
-    adminState.scope.loading = false;
+    if (revision === organizationScopeRequest) adminState.scope.loading = false;
   }
 }
 
@@ -11225,6 +11346,7 @@ async function loadArchiveItems(type = 'department', page = null) {
 
 function invalidateDepartmentFilters() {
   internshipOptionsLoader.clear();
+  baseOptionsLoader.clear();
   practiceOptionsLoader.clear();
 }
 
@@ -11640,7 +11762,7 @@ async function loadStats(page = 1) {
       await loadInternshipOptions();
     }
     if (!current()) return;
-    applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions()));
+    applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions(), statScopeKey()));
     normalizeStatCascade();
     const data = await fetchInternshipStats({ ...statQueryParams(page), ...statOrder.listSort });
     if (!current()) return;
@@ -11672,7 +11794,7 @@ function statQueryParams(page = 1) {
 }
 
 function openSidebarLogs() {
-  openModuleWindow(modules.find(item => item.id === 'log'), { reuse: true });
+  openModuleWindow(modules.find(item => item.id === 'log'), { reuse: true, direct: true });
   resetLogFilters('模块菜单');
 }
 
@@ -11701,7 +11823,7 @@ function resetStatFilters() {
     keyword: '',
   });
   statState.selectedStudentIds = [];
-  applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions()));
+  applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions(), statScopeKey()));
   normalizeStatCascade();
   loadStats(1);
 }
@@ -11711,7 +11833,7 @@ function isPracticeScoreSheetReport() {
 }
 
 function practiceScoreSheetPlanOptions() {
-  const plans = practiceModuleState('practice').options.plans || [];
+  const plans = statAcademicOptions().plans || [];
   const gradeId = statState.filters.grade_id;
   const depId = statState.filters.dep_id;
   const professionId = statState.filters.profession_id;
@@ -13453,7 +13575,7 @@ function resetPracticeFilters(module, panel) {
   practicePanelRequests.delete(panel);
   state.filters[panel] = {
     ...emptyPracticeFilters(),
-    ...organizationScopeDefaults(state.options),
+    ...organizationScopeDefaults(state.options, 'practice'),
   };
   normalizeFilterCascade(state.filters[panel], state.options, '', departmentListKey('practice', panel));
   loadPracticePanel(module, panel, 1);
@@ -13468,7 +13590,7 @@ function loadPracticeOptions(module) {
     () => fetchPracticeOptions(moduleType, { student_options: 'academic' }),
     (options) => {
       state.options = { ...emptyPracticeOptions(), ...(options || {}) };
-      const defaults = organizationScopeDefaults(state.options);
+      const defaults = organizationScopeDefaults(state.options, 'practice');
       Object.keys(state.filters).forEach(panel => {
         state.filters[panel].module_type = moduleType;
         applyAcademicDefaults(state.filters[panel], defaults);
@@ -13581,7 +13703,7 @@ async function openPracticeDialog(module, panel, row = null) {
     if (isPracticeExecutionPanel(panel) || panel === 'scores') {
       state.form.project_id = (panel === 'scores' ? practiceScoreProjectOptions(module) : practiceProjectOptions(module))[0]?.id || null;
     } else {
-      const defaults = organizationScopeDefaults(state.options);
+      const defaults = organizationScopeDefaults(state.options, 'practice');
       state.form.grade_id = defaults.grade_id || currentGradeId(state.options) || null;
       state.form.dep_id = defaults.dep_id || state.options.departments[0]?.dep_id || null;
       state.form.profession_id = defaults.profession_id || null;
@@ -14334,13 +14456,21 @@ function hasFilterValue(value) {
   return value !== '' && value !== null && value !== undefined;
 }
 
+function isBaseList(key) {
+  return departmentListKey('internship', key) === 'base';
+}
+
+function internshipListOptions(key) {
+  return isBaseList(key) ? baseOptions.value : internshipState.options;
+}
+
 function internshipFilters(keys, values = {}, listKey = '') {
-  const options = internshipState.options;
+  const options = internshipListOptions(listKey);
   const visibleKeys = keys.filter(key => key !== 'semester'); // 暂时隐藏学期筛选，后续需要时恢复。
   const definitions = {
     keyword: () => ({ key: 'keyword', label: '关键词', placeholder: '学生、学号、教师、标题' }),
     student_keyword: () => ({ key: 'keyword', label: '学生', placeholder: '姓名或学号' }),
-    base_id: () => ({ key: 'base_id', label: '实习基地', type: 'select', options: optionItems(internshipState.options.bases, 'id', 'name') }),
+    base_id: () => ({ key: 'base_id', label: '实习基地', type: 'select', options: optionItems(options.bases, 'id', 'name') }),
     base_type: () => ({ key: 'base_type', label: '基地性质', type: 'select', options: [{ value: 'long_term', label: '长期基地' }, { value: 'temporary', label: '临时基地' }] }),
     base_category: () => ({ key: 'base_category', label: '基地类别', type: 'select', options: valueOptions(options.base_categories) }),
     is_project_approved: () => ({ key: 'is_project_approved', label: '是否立项', type: 'select', options: [{ value: '1', label: '是' }, { value: '0', label: '否' }] }),
@@ -14366,10 +14496,23 @@ function internshipFilters(keys, values = {}, listKey = '') {
 }
 
 function baseFlowFilters(listKey) {
-  if (isStudentRole.value || isTeacherRole.value) {
-    return [];
+  if (isStudentRole.value) return [];
+  const keys = isTeacherRole.value ? ['status', 'keyword'] : ['dep_id', 'base_id', 'status', 'keyword'];
+  const filters = internshipFilters(keys, internshipState.filters[listKey], listKey);
+  const status = filters.find(item => item.key === 'status');
+  if (status && listKey === 'baseApplications') {
+    status.options = ['draft', 'wait', 'accept', 'modify', 'withdrawn'].map(value => ({ value, label: statusText(value) }));
   }
-  return internshipFilters(['dep_id', 'base_id', 'status', 'keyword'], internshipState.filters[listKey], listKey);
+  return filters;
+}
+
+function baseApplicationProgress(row) {
+  if (row.status === 'withdrawn') return '已撤销，可重新申报';
+  if (row.status !== 'accept') return row.workflow?.node_name || statusText(row.status);
+  const actions = [['变更', row.change], ['撤销', row.withdrawal]];
+  const progress = actions.filter(([, action]) => action?.status === 'wait' || action?.status === 'modify')
+    .map(([name, action]) => name + (action.status === 'wait' ? ' · ' + action.node_name : '已退回'));
+  return progress.join(' / ') || (row.change?.status === 'accept' ? '变更已生效' : '已通过');
 }
 
 function baseManagementFlowConfig(listKey, flowType, filename) {
@@ -14382,6 +14525,7 @@ function baseManagementFlowConfig(listKey, flowType, filename) {
       { prop: 'base_name', label: '基地名称', minWidth: 180 },
       { prop: 'dep_name', label: '依托学院', minWidth: 130 },
       ...(flowType === 'application' ? [
+        { key: 'application_progress', label: '办理进度', minWidth: 170, required: true, formatter: baseApplicationProgress },
         { key: 'base_state', label: '基地状态', width: 100, defaultVisible: false, formatter: row => row.profile_json?.base_state || '—' },
         ...baseProfileColumns(true),
         ...baseReceptionColumns(listKey),
@@ -14572,11 +14716,27 @@ function normalizeFilterCascade(values = {}, options = {}, changedKey = '', depa
   }
 }
 
+function statScopeKey() {
+  return isPracticeScoreSheetReport() ? 'statPractice' : 'statInternship';
+}
+
+const statOptions = computed(() => {
+  const options = isPracticeScoreSheetReport() ? practiceModuleState('practice').options : internshipState.options;
+  const scopes = permissionState.context.module_scopes?.[statScopeKey()];
+  if (!scopes) return options;
+  const within = row => scopes.some(scope => (!row.dep_id || Number(scope.dep_id) === Number(row.dep_id))
+    && (!scope.profession_id || !row.profession_id || Number(scope.profession_id) === Number(row.profession_id)));
+  return {
+    ...options,
+    departments: options.departments.filter(within),
+    professions: options.professions.filter(within),
+    classes: options.classes.filter(within),
+    plans: options.plans.filter(within),
+  };
+});
+
 function statAcademicOptions() {
-  if (!isPracticeScoreSheetReport()) {
-    return internshipState.options;
-  }
-  return practiceModuleState('practice').options;
+  return statOptions.value;
 }
 
 function statGradeOptions() {
@@ -14612,7 +14772,7 @@ async function handleStatFilterChange(key) {
     statState.filters.plan_id = '';
     practiceModuleState('practice').module_type = statState.filters.module_type || 'all';
     await loadPracticeOptions('practice');
-    applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions()));
+    applyAcademicDefaults(statState.filters, organizationScopeDefaults(statAcademicOptions(), statScopeKey()));
   }
 
   normalizeStatCascade(key);
@@ -15112,31 +15272,29 @@ async function handleInternshipHashAction(listKey, action, id) {
   }
 }
 
-function defaultScopedFilters() {
+function defaultScopedFilters(base = false) {
   const filters = emptyInternshipFilters();
-  const defaults = organizationScopeDefaults(internshipState.options);
+  const options = base ? baseOptions.value : internshipState.options;
+  const defaults = organizationScopeDefaults(options, base ? 'companyManage' : 'internship');
   applyAcademicDefaults(filters, defaults);
-  normalizeFilterCascade(filters, internshipState.options);
+  normalizeFilterCascade(filters, options);
   applyAcademicDefaults(filters, defaults);
   return filters;
 }
 
-function applyDefaultScopedFilters() {
-  const defaults = defaultScopedFilters();
+function applyDefaultScopedFilters(base = false) {
+  const defaults = defaultScopedFilters(base);
   Object.keys(internshipState.filters).forEach((key) => {
+    if (isBaseList(key) !== base) return;
     const current = {
       ...emptyInternshipFilters(),
       ...internshipState.filters[key],
     };
-    Object.entries(defaults).forEach(([filterKey, value]) => {
-      if (value !== '' && (current[filterKey] === '' || current[filterKey] === null || current[filterKey] === undefined)) {
-        current[filterKey] = value;
-      }
-    });
-    normalizeFilterCascade(current, internshipState.options, '', departmentListKey('internship', key));
+    applyAcademicDefaults(current, defaults);
+    normalizeFilterCascade(current, internshipListOptions(key), '', departmentListKey('internship', key));
     internshipState.filters[key] = current;
   });
-  normalizePlanScopeFilters(internshipState.filters.plans);
+  if (!base) normalizePlanScopeFilters(internshipState.filters.plans);
 }
 
 function currentGradeId(options = internshipState.options) {
@@ -15170,7 +15328,7 @@ function normalizePlanScopeFilters(filters, changedKey = '') {
   }
 }
 
-function organizationScopeDefaults(options = internshipState.options) {
+function organizationScopeDefaults(options = internshipState.options, moduleKey = 'internship') {
   const defaults = {
     grade_id: currentGradeId(options),
     dep_id: '',
@@ -15178,10 +15336,12 @@ function organizationScopeDefaults(options = internshipState.options) {
     class_id: '',
   };
   const roleType = permissionState.context.role_type || '';
-  const classIds = organizationScopeIds('class_id');
-  const professionIds = organizationScopeIds('profession_id');
-  const depIds = organizationScopeIds('dep_id');
-  const firstScope = (permissionState.context.organization_scopes || [])
+  const context = permissionState.context;
+  const filter = context.data_scope?.filter ?? permissionState.dataScope?.filter;
+  const classIds = scopeIdsForModule(context, moduleKey, 'class_id', filter);
+  const professionIds = scopeIdsForModule(context, moduleKey, 'profession_id', filter);
+  const depIds = scopeIdsForModule(context, moduleKey, 'dep_id', filter);
+  const firstScope = (context.module_scopes?.[moduleKey] ?? context.organization_scopes ?? [])
     .find(item => item?.class_id || item?.profession_id || item?.dep_id) || {};
   const selectedClass = firstScopedOption(options.classes, 'class_id', classIds);
 
@@ -15234,25 +15394,6 @@ function organizationScopeDefaults(options = internshipState.options) {
   return defaults;
 }
 
-function organizationScopeIds(field) {
-  const ids = [];
-  (permissionState.context.organization_scopes || []).forEach((scope) => {
-    if (hasFilterValue(scope?.[field])) {
-      ids.push(scope[field]);
-    }
-  });
-
-  const scopeFilter = permissionState.context.data_scope?.filter || permissionState.dataScope?.filter || {};
-  const value = scopeFilter[field];
-  (Array.isArray(value) ? value : [value]).forEach((item) => {
-    if (hasFilterValue(item)) {
-      ids.push(item);
-    }
-  });
-
-  return Array.from(new Set(ids.map(item => String(item))));
-}
-
 function firstScopedOption(items = [], key, ids = []) {
   const values = (ids || []).filter(hasFilterValue).map(item => String(item));
   if (!values.length) {
@@ -15291,7 +15432,7 @@ function setInternshipFilter(listKey, event) {
   const values = internshipState.filters[listKey];
   internshipPanelRequests.delete(listKey);
   values[event.key] = event.value ?? '';
-  normalizeFilterCascade(values, internshipState.options, event.key, departmentListKey('internship', listKey));
+  normalizeFilterCascade(values, internshipListOptions(listKey), event.key, departmentListKey('internship', listKey));
   if (listKey === 'plans') {
     normalizePlanScopeFilters(values, event.key);
   }
@@ -15299,7 +15440,7 @@ function setInternshipFilter(listKey, event) {
 
 function resetInternshipFilters(listKey) {
   internshipPanelRequests.delete(listKey);
-  internshipState.filters[listKey] = defaultScopedFilters();
+  internshipState.filters[listKey] = defaultScopedFilters(isBaseList(listKey));
   if (isSyllabusGuidePanel(listKey)) {
     internshipState.filters[listKey].document_type = syllabusGuideDocumentType(listKey);
   }
@@ -15309,7 +15450,7 @@ function resetInternshipFilters(listKey) {
   if (listKey === 'plans') {
     normalizePlanScopeFilters(internshipState.filters[listKey]);
   }
-  normalizeFilterCascade(internshipState.filters[listKey], internshipState.options, '', departmentListKey('internship', listKey));
+  normalizeFilterCascade(internshipState.filters[listKey], internshipListOptions(listKey), '', departmentListKey('internship', listKey));
   loadInternshipPanel(listKey, 1);
 }
 
@@ -15711,7 +15852,7 @@ function openCourseScoreDialog(row) {
 const editingBaseApplication = computed(() => internshipState.dialog.type === 'baseFlow' && internshipState.baseFlowForm.type === 'application');
 const applicationBases = ref([]);
 const applicationBaseOptions = computed(() => {
-  const options = internshipState.options;
+  const options = baseOptions.value;
   const departments = new Map(options.departments.map(row => [row.dep_id, row.dep_name]));
   const companies = new Map(options.companies.map(row => [row.company_id, row.company_name]));
   return applicationBases.value.map(base => ({
@@ -15720,7 +15861,7 @@ const applicationBaseOptions = computed(() => {
   }));
 });
 const baseFlowBaseOptions = computed(() => {
-  const options = [...internshipState.options.bases];
+  const options = [...baseOptions.value.bases];
   const form = internshipState.baseFlowForm;
   if (form.base_id && !options.some(item => Number(item.id) === Number(form.base_id))) {
     options.unshift({ id: form.base_id, name: form.base_name || '当前关联基地' });
@@ -15744,7 +15885,7 @@ async function loadBaseFlowBaseAvailability(snapshot = null, refresh = false) {
   try {
     if (refresh) {
       applicationBases.value = [];
-      const params = { for_application: 1 };
+      const params = { for_application: 1, module_key: 'companyManage' };
       if (internshipState.baseFlowForm.id) params.application_id = internshipState.baseFlowForm.id;
       const options = await fetchInternshipOptions(params);
       if (!current()) return;
@@ -15781,8 +15922,8 @@ function openBaseFlowDialog(row = null, flowType = '') {
   if (!row) {
     form.type = flowType || 'application';
     if (form.type !== 'application') {
-      form.base_id = internshipState.options.bases[0]?.id || null;
-      form.dep_id = defaultScopedFilters().dep_id || internshipState.options.departments[0]?.dep_id || null;
+      form.base_id = baseOptions.value.bases[0]?.id || null;
+      form.dep_id = defaultScopedFilters(true).dep_id || baseOptions.value.departments[0]?.dep_id || null;
     }
   } else if (flowType) {
     form.type = flowType;
@@ -15821,9 +15962,16 @@ async function openBaseDialog(row = null, mode = 'catalog') {
     } else if (row?.id) {
       const detail = await fetchInternshipBaseDetail({ id: application ? row.base_id : row.id });
       if (session !== internshipFoundationSessionKey()) return;
+      if (!readonly && detail.application?.status === 'accept') {
+        try {
+          const flow = await request('/workflow/preview?entity_type=base_change&entity_id=' + detail.application.id);
+          detail.application.steps = flow.nodes.map(node => node.name).join(' → ');
+        } catch (error) { detail.application.blocked = error.message; }
+        if (session !== internshipFoundationSessionKey()) return;
+      }
       internshipState.baseDetail = detail;
     } else {
-      const defaults = defaultScopedFilters();
+      const defaults = defaultScopedFilters(true);
       internshipState.baseDetail = {
         profile: { dep_id: defaults.dep_id || null },
         item: {
@@ -15840,6 +15988,7 @@ async function openBaseDialog(row = null, mode = 'catalog') {
     internshipState.dialog = {
       ...emptyOperationDialog(),
       type: mode === 'base' ? 'base' : 'catalog',
+      requestId: 'base-' + Date.now() + '-' + Math.random().toString(36).slice(2),
       entity: application ? 'base_application' : '',
       title: application ? row.title || '查看基地申报' : `${readonly ? '查看' : row ? '编辑' : '新增'}实习基地`,
       readonly,
@@ -15853,16 +16002,17 @@ async function openBaseDialog(row = null, mode = 'catalog') {
 }
 
 async function saveCatalogBase() {
-  if (!canManageInternship.value || internshipState.loading) return;
+  if (!canManageBases.value || internshipState.loading) return;
   internshipState.loading = true;
   internshipState.message = '';
   try {
     const { item, profile } = internshipState.baseDetail;
-    const result = await saveInternshipBase({ id: item.id, profile });
+    const result = await saveInternshipBase({ id: item.id, profile, request_id: internshipState.dialog.requestId,
+      application_version: internshipState.baseDetail.application?.updated_at });
     closeInternshipDialog();
     invalidateInternshipFoundation();
     await loadInternshipPanel('baseCatalog', item.id ? internshipState.lists.baseCatalog.pagination.page : 1);
-    internshipState.savedMessage = ['基地资料已保存', ...(result.warnings || [])].join('。');
+    internshipState.savedMessage = [result.workflow?.status === 'wait' ? '变更已提交，请到基地申报查看进度' : '基地资料已保存', ...(result.warnings || [])].join('。');
   } catch (error) {
     internshipState.message = error.message;
   } finally {
@@ -15871,7 +16021,7 @@ async function saveCatalogBase() {
 }
 
 async function submitInternshipBase(form) {
-  if (!canManageInternship.value || internshipState.loading) {
+  if (!canManageBases.value || internshipState.loading) {
     return;
   }
   if (!form.id && !String(form.name || '').trim()) {
@@ -15895,8 +16045,10 @@ async function submitInternshipBase(form) {
   internshipState.message = '';
   internshipState.savedMessage = '';
   try {
-    await saveInternshipBase({
+    const result = await saveInternshipBase({
       ...form,
+      request_id: internshipState.dialog.requestId,
+      application_version: internshipState.baseDetail.application?.updated_at,
       course_ids: form.base_type === 'temporary' && !form.course_ids?.length && legacyCourses ? undefined : form.course_ids,
       dep_id: form.dep_id || null,
       company_id: form.company_id || null,
@@ -15909,7 +16061,7 @@ async function submitInternshipBase(form) {
     closeInternshipDialog();
     invalidateInternshipFoundation();
     await loadInternshipPanel('baseCatalog', 1);
-    internshipState.savedMessage = '实习基地已保存';
+    internshipState.savedMessage = result.workflow?.status === 'wait' ? '变更已提交，请到基地申报查看进度' : '实习基地已保存';
   } catch (error) {
     internshipState.message = error.message;
   } finally {
@@ -15918,7 +16070,7 @@ async function submitInternshipBase(form) {
 }
 
 async function changeBaseAvailability(id, status, panel) {
-  if (!canManageInternship.value || internshipState.loading || internshipState.baseStatusSaving[id]) return false;
+  if (!canManageBases.value || internshipState.loading || internshipState.baseStatusSaving[id]) return false;
   const session = internshipFoundationSessionKey();
   const generation = baseOperationGeneration;
   const current = () => generation === baseOperationGeneration && session === internshipFoundationSessionKey();
@@ -15947,7 +16099,7 @@ async function changeBaseAvailability(id, status, panel) {
 }
 
 async function removeSingleBase(row, panel) {
-  if (!canManageInternship.value || internshipState.loading) return;
+  if (!canManageBases.value || internshipState.loading) return;
   const session = internshipFoundationSessionKey();
   const generation = baseOperationGeneration;
   const current = () => generation === baseOperationGeneration && session === internshipFoundationSessionKey();
@@ -16129,7 +16281,7 @@ async function confirmPlanImportPreview() {
 }
 
 function chooseBaseImportExcel() {
-  if (!canManageInternship.value || internshipState.importing) {
+  if (!canManageBases.value || internshipState.importing) {
     return;
   }
   baseImportInputRef.value?.click();
@@ -16349,6 +16501,18 @@ function openInternshipPlanWorkflow(row) {
 async function refreshInternshipPlanWorkflow() {
   invalidateInternshipFoundation();
   await loadInternshipPanel(internshipState.dialog.entity === 'internship_plan' ? 'plans' : 'baseApplications', 1);
+}
+
+function openBaseAction(row, entity, history = false) {
+  const title = entity === 'recall' ? '撤销待审申报' : entity === 'base_change' ? '基地资料变更' : '基地申报撤销';
+  internshipState.message = internshipState.savedMessage = '';
+  internshipState.dialog = { ...emptyOperationDialog(), type: history ? 'workflow' : 'baseAction', title, entity, row };
+}
+
+async function baseActionSaved(message) {
+  closeInternshipDialog();
+  await refreshInternshipPanel('baseApplications', 1);
+  internshipState.savedMessage = message;
 }
 
 function openBaseWorkflowDialog(row) {
@@ -16608,6 +16772,8 @@ function isRejectReviewStatus(status) {
 
 function workflowActionText(action) {
   const names = {
+    withdraw: '撤销申报',
+    change: '变更资料',
     trusted_initial_accept: '\u9996\u6b21\u5bfc\u5165\u514d\u5ba1\u786e\u8ba4',
     submit: '提交',
     review: '审核',
@@ -16730,6 +16896,7 @@ function submissionSnapshotText(entity, row) {
 }
 
 function canReviewRow(row, entity) {
+  if (entity === 'base_application' && (!isAdminRole.value || (permissionState.context.module_access && !canApproveBases.value))) return false;
   if (entity === 'plan' && row?.workflow?.instance_id) return row.status === 'wait' && Boolean(row.workflow.can_review);
   if (entity === 'base_application' && row?.workflow) return Boolean(row.workflow.can_review);
   if (!row || row.status !== 'wait') {
@@ -16753,6 +16920,7 @@ function canReviewRow(row, entity) {
     }
     return false;
   }
+  if (isBaseFlowEntity(entity)) return canApproveBases.value;
   if (entity === 'teacher_work_report') return isAdminRole.value && canApproveInternship.value;
   return canApproveInternship.value;
 }
@@ -16784,7 +16952,6 @@ function canRequestModification(row, entity) {
     'report',
     'plan',
     'delay',
-    'base_application',
     'base_usage',
     'base_result',
     'base_expense',
@@ -16801,6 +16968,7 @@ function canRequestModification(row, entity) {
   if (entity === 'arrangement') {
     return canReviewArrangement.value;
   }
+  if (isBaseFlowEntity(entity)) return canApproveBases.value;
   if (entity === 'teacher_work_report') return isAdminRole.value && canApproveInternship.value;
   return canApproveInternship.value;
 }
@@ -16845,6 +17013,7 @@ function internshipFoundationSessionKey() {
     permissionState.context.role_type || '',
     permissionState.context.role_id || '',
     JSON.stringify(permissionState.dataScope || null),
+    JSON.stringify(permissionState.context.module_scopes ?? null),
   ].join(':');
 }
 
@@ -16862,6 +17031,7 @@ function applyInternshipOptions(options) {
 
 function invalidateInternshipFoundation() {
   internshipOptionsLoader.clear();
+  baseOptionsLoader.clear();
   internshipOverviewLoader.clear();
 }
 
@@ -16901,8 +17071,14 @@ async function waitForPanelLoads(requests) {
   if (failed) throw failed.reason;
 }
 
-async function loadInternshipOptions() {
-  if (wechatBlocked.value || !hasPermission('internship:view')) return;
+async function loadInternshipOptions(base = false) {
+  if (wechatBlocked.value || !hasPermission('internship:view', base ? 'companyManage' : 'internship')) return;
+  if (base) {
+    return baseOptionsLoader.load(internshipFoundationSessionKey, () => fetchInternshipOptions({ module_key: 'companyManage', student_options: 'academic' }), options => {
+      baseOptions.value = { ...emptyInternshipOptions(), ...options };
+      applyDefaultScopedFilters(true);
+    });
+  }
   return internshipOptionsLoader.load(internshipFoundationSessionKey, () => fetchInternshipOptions({ student_options: 'academic' }), applyInternshipOptions);
 }
 
@@ -16912,7 +17088,8 @@ async function refreshInternshipPanel(panel = 'overview', page = 1) {
 }
 
 async function loadInternshipPanel(panel = 'overview', page = 1) {
-  if (wechatBlocked.value || ['baseVisits', 'baseVisitRecords', 'educationPlanSync'].includes(panel) || !hasPermission('internship:view')) {
+  const base = isBaseList(panel);
+  if (wechatBlocked.value || ['baseVisits', 'baseVisitRecords', 'educationPlanSync'].includes(panel) || !hasPermission('internship:view', base ? 'companyManage' : 'internship')) {
     return;
   }
 
@@ -16931,7 +17108,7 @@ async function loadInternshipPanel(panel = 'overview', page = 1) {
   internshipState.loading = true;
   internshipState.message = '';
   try {
-    const optionsReady = loadInternshipOptions();
+    const optionsReady = loadInternshipOptions(base);
     if (panel === 'overview') {
       await waitForPanelLoads([
         internshipOverviewLoader.load(internshipFoundationSessionKey, fetchInternshipOverview, (overview) => {
@@ -17044,7 +17221,7 @@ async function submitBaseFlow(status) {
 }
 
 async function saveBaseFlow() {
-  if (!canManageInternship.value) {
+  if (!canManageBases.value) {
     return;
   }
   if (!internshipState.baseFlowForm.base_id) {
@@ -17637,6 +17814,7 @@ function signTypeText(value) {
 
 function statusText(value) {
   const names = {
+    withdrawn: '已撤销',
     draft: '草稿',
     wait: '待审核',
     accept: '已通过',
@@ -17694,6 +17872,8 @@ function resetAdminState() {
   adminState.roles = [];
   adminState.menus = [];
   adminState.menu.items = [];
+  adminState.menu.selected = null;
+  adminState.menu.dialogVisible = false;
   adminState.menu.editing = emptyMenu();
   adminState.menu.keyword = '';
   adminState.menu.expanded = true;
@@ -17706,9 +17886,14 @@ function resetAdminState() {
   adminState.options.accounts = [];
   adminState.options.departments = [];
   adminState.options.grades = [];
+  adminState.options.graduationCohorts = [];
+  adminState.options.internshipCategories = [];
   adminState.options.professions = [];
   adminState.options.classes = [];
   adminState.options.companies = [];
+  moduleAccessTarget.value = null;
+  adminState.scope.account = null;
+  adminState.scope.loadedScopes = '';
   adminState.scope.account_id = null;
   adminState.scope.role_id = null;
   adminState.scope.scopes = [];
@@ -17729,6 +17914,9 @@ function resetAdminState() {
   userAdminState.filters.profession_id = '';
   userAdminState.filters.class_id = '';
   userAdminState.editing = emptyUserForm();
+  userAdminState.originalProfiles = {};
+  userAdminState.roleEditable = true;
+  userAdminState.singleRole = false;
   userAdminState.dialogVisible = false;
   userAdminState.passwordDialogVisible = false;
   userAdminState.passwordForm = {
@@ -17750,6 +17938,8 @@ function resetAdminState() {
   userAdminState.passkeyLoadingId = null;
   userAdminState.passkeyUrl = '';
   userAdminState.message = '';
+  userAdminState.listError = '';
+  userAdminState.retryPage = 1;
   Object.entries(archiveStates).forEach(([type, state]) => {
     state.items = [];
     state.filters.keyword = '';
@@ -17778,7 +17968,6 @@ function resetAdminState() {
   dataManageState.preserveEduData = true;
   dataManageState.task = null;
   dataManageState.message = '';
-  resetInternshipState();
 }
 
 function resetFavoriteState() {
@@ -17795,6 +17984,13 @@ function resetInternshipState() {
   internshipLoadRequest++;
   internshipPanelRequests.clear();
   baseFlowBaseRequest++;
+  closeInternshipDialog();
+  applicationBases.value = [];
+  archiveRequirementVisible.value = false;
+  internshipState.overviewTab = 'metrics';
+  internshipState.requestTab = 'applications';
+  internshipState.importing = false;
+  internshipState.scorePairLoading = false;
   internshipState.baseStatusSaving = {};
   internshipState.baseFlowBaseLoading = false;
   internshipState.loading = false;
@@ -17811,6 +18007,7 @@ function resetInternshipState() {
   internshipState.reviewOpinion = '';
   internshipState.overview = emptyInternshipOverview();
   internshipState.options = emptyInternshipOptions();
+  baseOptions.value = emptyInternshipOptions();
   internshipState.arrangementForm = emptyArrangementForm();
   internshipState.planForm = emptyPlanForm();
   internshipState.scoreForm = emptyScoreForm();
@@ -18021,7 +18218,9 @@ function applyWechatConfig(data) {
   wechatProxy.proxy_url = data.proxy_url || '';
   wechatProxy.proxy_enabled = Boolean(data.proxy_enabled);
   wechatProxy.allow_unbound_login = data.allow_unbound_login === true;
+  wechatProxy.auto_bind_by_number = data.auto_bind_by_number === true;
   wechatProxy.menu = normalizeWechatMenu(data.menu || []);
+  savedWechatConfig = data.partial_save ? wechatConfigPayload() : null;
   wechatProxy.checkResult = null;
   wechatProxy.selectedMenuIndex = wechatProxy.menu.length ? 0 : -1;
   wechatProxy.selectedSubMenuIndex = -1;
@@ -18178,30 +18377,51 @@ function wechatConfigPayload() {
     proxy_url: wechatProxy.proxy_url,
     proxy_enabled: wechatProxy.proxy_enabled,
     allow_unbound_login: wechatProxy.allow_unbound_login,
+    auto_bind_by_number: wechatProxy.auto_bind_by_number,
     menu: wechatMenuPayload(wechatProxy.menu),
   };
+}
+
+function wechatConfigChanges() {
+  const payload = wechatConfigPayload();
+  if (!savedWechatConfig) return payload;
+  const corpChanged = payload.corp_id !== savedWechatConfig.corp_id;
+  for (const key of Object.keys(payload)) {
+    if (key === 'auto_bind_by_number' && corpChanged) continue;
+    if (key === 'menu' ? JSON.stringify(payload.menu) === JSON.stringify(savedWechatConfig.menu) : payload[key] === savedWechatConfig[key]) {
+      delete payload[key];
+    }
+  }
+  return payload;
 }
 
 async function saveProxy() {
   if (!wechatConfigReady.value || wechatProxy.loading || wechatProxy.syncing || wechatProxy.checking || !hasPermission('wechat:proxy:save')) {
     return;
   }
-  const menuError = validateWechatMenus(wechatProxy.menu);
+  const changes = wechatConfigChanges();
+  if (!Object.keys(changes).length) {
+    wechatProxy.message = '配置未修改';
+    return;
+  }
+  const menuError = changes.menu && validateWechatMenus(wechatProxy.menu);
   if (menuError) {
     wechatProxy.message = menuError;
     return;
   }
 
+  const scope = workspaceContextKey.value;
   wechatProxy.loading = true;
   wechatProxy.message = '';
   try {
-    const data = await saveWechatConfig(wechatConfigPayload());
+    const data = await saveWechatConfig(changes);
+    if (scope !== workspaceContextKey.value) return;
     applyWechatConfig(data);
     wechatProxy.message = '已保存';
   } catch (error) {
-    wechatProxy.message = error.message;
+    if (scope === workspaceContextKey.value) wechatProxy.message = error.message;
   } finally {
-    wechatProxy.loading = false;
+    if (scope === workspaceContextKey.value) wechatProxy.loading = false;
   }
 }
 
@@ -18219,7 +18439,7 @@ async function syncProxyMenu() {
   wechatProxy.message = '';
   let saved = false;
   try {
-    const data = await saveWechatConfig(wechatConfigPayload());
+    const data = await saveWechatConfig({ ...wechatConfigChanges(), menu: wechatMenuPayload(wechatProxy.menu) });
     saved = true;
     applyWechatConfig(data);
     const result = await syncWechatMenu();
@@ -18280,7 +18500,11 @@ async function loadWindowPanel(win) {
   if (module.id === 'message') return loadMessages();
   if (module.id === 'log') return loadLogs(logState.pagination.page);
   if (module.id === 'stat') {
-    const report = statReports.some(item => item.key === panel) ? panel : 'overview';
+    const report = visibleStatReports.value.find(item => item.key === panel)?.key || visibleStatReports.value[0]?.key;
+    if (!report) return;
+    if (permissionState.context.module_access && isPracticeScoreSheetReport() !== (report === 'practice_score_sheet')) {
+      statState.filters = createStatState().filters;
+    }
     const page = report === statState.report ? statState.pagination.page : 1;
     statState.report = report;
     return loadStats(page);
@@ -18322,6 +18546,7 @@ watch(() => [workspaceContextKey.value, wechatBlocked.value], ([, blocked]) => {
   } else {
     resetMessageState();
     switchAccountState.items = [];
+    switchAccountState.roles = [];
     desktopLauncherState.items = [];
     resetFavoriteState();
   }
@@ -18353,6 +18578,8 @@ function handleAuthExpired(event) {
   openWindows.splice(0, openWindows.length);
   focusedWindowId.value = null;
   switchAccountState.items = [];
+  switchAccountState.roles = [];
+  switchAccountState.singleRole = false;
   switchAccountState.message = '';
   desktopLauncherState.items = [];
   desktopLauncherState.message = '';
@@ -18414,13 +18641,13 @@ watch(() => [desktopLock.locked, desktopLock.initialized], async ([locked, initi
   }
   if (!wasLocked || !wasInitialized) return;
   const version = ++unlockVersion;
-  const identity = JSON.stringify([workspaceIdentityKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes]);
+  const identity = JSON.stringify([workspaceIdentityKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes, permissionState.context.module_access, permissionState.context.module_scopes]);
   lockRefreshing.value = true;
   try {
     await load();
     if (version !== unlockVersion || desktopLock.locked) return;
     if (permissionState.error) throw new Error(permissionState.error);
-    if (JSON.stringify([workspaceIdentityKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes]) !== identity) resetAuthenticatedWorkspace();
+    if (JSON.stringify([workspaceIdentityKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes, permissionState.context.module_access, permissionState.context.module_scopes]) !== identity) resetAuthenticatedWorkspace();
     await wechatBinding.refresh();
   } catch (error) {
     if (version === unlockVersion) handleAuthExpired({ detail: { message: error.message || '读取解锁会话失败，请重新登录' } });
