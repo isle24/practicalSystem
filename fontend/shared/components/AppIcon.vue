@@ -29,7 +29,7 @@ const failedUrl = ref('');
 const preference = inject(MENU_ICON_STYLE, null);
 const styleKey = computed(() => props.iconStyle || preference?.value || DEFAULT_MENU_ICON_STYLE);
 const customUrl = computed(() => props.iconUrl ? props.backendUrl(props.iconUrl) : '');
-const artwork = computed(() => menuArtwork(props.menuKey, props.iconName));
+const artwork = computed(() => menuArtwork(props.menuKey, props.iconName, props.icon));
 </script>
 
 <style scoped>

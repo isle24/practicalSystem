@@ -1,14 +1,16 @@
 <template>
   <DesktopTaskStrip v-if="visibleItems.length" ref="strip" :items="visibleItems" :suspended="blocked"
     label="下载任务" entry-label="下载中心" dismiss-label="隐藏下载提醒" @dismiss="hideReminders"
-    @locate="item => openCenter(item, 'locate')" @action="item => openCenter(item, item.action.key)"
+    @locate="item => emit('open-center', { id: item.key, action: 'locate' })"
+    @preview="item => previewExportTask(item.task)" @action="handleAction"
     @open-entry="emit('open-center', {})" />
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 import { Download } from '@lucide/vue';
-import { exportTaskName } from '../../../shared/exportDownload';
+import { canPreviewExportTask, downloadExportTask, exportTaskName, previewExportTask } from '../../../shared/exportDownload';
 import { request } from '../api/client';
 import DesktopTaskStrip from './DesktopTaskStrip.vue';
 
@@ -21,7 +23,10 @@ const strip = ref(null);
 const items = shallowRef([]);
 const hiddenIds = shallowRef(new Set());
 const hiddenStorageKey = computed(() => `practical:pc:hidden-download-reminders:${props.scopeKey}`);
-const visibleItems = computed(() => items.value.filter(item => !hiddenIds.value.has(item.key)));
+const downloading = reactive(new Set());
+let transfers = new AbortController();
+const visibleItems = computed(() => items.value.filter(item => !hiddenIds.value.has(item.key))
+  .map(item => downloading.has(item.key) ? { ...item, busy: true } : item));
 const visible = ref(false);
 const focused = ref(false);
 const modalOpen = ref(false);
@@ -41,7 +46,7 @@ let modalObserver;
 function itemFor(id, row) {
   const title = exportTaskName(row);
   return {
-    source: 'export', key: id, title,
+    source: 'export', key: id, title, task: row, previewable: canPreviewExportTask(row),
     displayTitle: title.replace(/_\d{8}_\d{6}(?=\.[^./\s]+$)/, ''),
     time: row.created_at?.slice(11, 16), status: row.status,
     statusLabel: labels[row.status],
@@ -51,8 +56,19 @@ function itemFor(id, row) {
   };
 }
 
-function openCenter(item, action) {
-  emit('open-center', { id: item.key, action });
+async function handleAction(item) {
+  if (item.action.key !== 'download') return emit('open-center', { id: item.key, action: item.action.key });
+  if (downloading.has(item.key)) return;
+  const { signal } = transfers;
+  downloading.add(item.key);
+  try {
+    const result = await downloadExportTask(request, item.task, signal);
+    if (!signal.aborted && result?.delivery) ElMessage.success(result.delivery);
+  } catch (failure) {
+    if (!signal.aborted) { ElMessage.error(failure.message); refresh(); }
+  } finally {
+    if (!signal.aborted) downloading.delete(item.key);
+  }
 }
 
 function restoreHidden(event) {
@@ -138,6 +154,9 @@ watch(items, (rows, _, onCleanup) => {
 
 watch([() => props.scopeKey, active], ([scope, enabled], [previousScope]) => {
   if (scope !== previousScope) {
+    transfers.abort();
+    transfers = new AbortController();
+    downloading.clear();
     items.value = [];
     priorityId = 0;
     restoreHidden();
@@ -158,6 +177,7 @@ onMounted(() => {
   visibilityChanged();
 });
 onBeforeUnmount(() => {
+  transfers.abort();
   window.removeEventListener('storage', restoreHidden);
   window.removeEventListener('practical:export-task-created', created);
   window.removeEventListener('practical:export-task-changed', refresh);

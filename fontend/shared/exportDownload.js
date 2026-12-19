@@ -1,5 +1,24 @@
+import { previewFile } from './filePreview';
+import formats from './previewFormats.json';
+
+const supported = new Set(Object.values(formats).flat());
+
 export function exportTaskName(task) {
-  return task.download_name?.trim() || task.file_name?.trim() || task.type?.trim() || `导出任务 #${task.id}`;
+  return task.download_name?.trim() || task.file_name?.trim() || task.type_name || `导出任务 #${task.id}`;
+}
+
+function exportExtension(task) {
+  return (task.file_ext || exportTaskName(task).split('.').pop()).toLowerCase();
+}
+
+export function canPreviewExportTask(task) {
+  return task.status === 'completed' && Boolean(task.preview_url || task.download_url || task.file_url)
+    && supported.has(exportExtension(task));
+}
+
+export function previewExportTask(task, ownTask = true) {
+  if (!canPreviewExportTask(task)) return;
+  return previewFile({ exportTask: task, ownTask, name: exportTaskName(task), extension: exportExtension(task), size: task.file_size });
 }
 
 export async function acknowledgeExportTask(request, task, receipt, signal) {

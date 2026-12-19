@@ -396,14 +396,15 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .shortcut-tile-desktop .shortcut-tile-label strong {
-  max-width: 76px;
+  max-width: 100%;
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-wrap: balance;
 }
 
 .shortcut-tile-desktop .shortcut-tile-label {
-  max-width: 76px;
+  max-width: calc(var(--desktop-cell-width, 92px) - 2 * var(--desktop-tile-padding-x, 6px));
   font-size: 13px;
   line-height: 1.25;
   overflow: hidden;

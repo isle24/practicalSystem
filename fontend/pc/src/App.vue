@@ -4083,6 +4083,7 @@
                 <div v-else-if="win.module.id === 'stat'" class="admin-panel stat-panel">
                   <section class="stat-report-content">
                     <PageHeading :title="currentStatReport.name" :description="currentStatReport.description" :view-key="statState.report">
+                      <el-button v-if="canViewPracticeScreen" :icon="practiceScreenModule.icon" size="small" type="primary" plain @click="openModule(practiceScreenModule)">实践教学大屏</el-button>
                       <small>{{ statState.generated_at ? `生成时间 ${statState.generated_at}` : '等待生成' }}</small>
                     </PageHeading>
                     <FilterToolbar class="stat-filter-bar" :values="statState.filters">
@@ -4387,11 +4388,13 @@
       </TransitionGroup>
     </section>
 
+    <PracticeScreenEntry v-if="practiceScreenOpen && canViewPracticeScreen && !desktopIsLocked && !workspaceFrozen"
+      :key="workspaceContextKey" @close="practiceScreenOpen = false" />
     <DesktopDownloadTaskStrip
       v-if="downloadTaskScope"
       :key="downloadTaskScope"
       :scope-key="downloadReminderScope"
-      :suspended="workspaceFrozen || desktopIsLocked || desktopLauncherState.visible"
+      :suspended="workspaceFrozen || desktopIsLocked || desktopLauncherState.visible || practiceScreenOpen"
       @open-center="openDownloadCenter"
     />
 
@@ -4658,7 +4661,7 @@
     <WechatBindingGate :show="wechatShow" :state="wechatBinding.state" :status="wechatStatus" :account-name="operatorName" :role-name="roleText" :in-wechat="wechatBinding.inWechat" :binding-url="wechatBindingUrl" :dismissible="!wechatBlocked" @start="wechatBinding.start" @bind="wechatBinding.bind" @recheck="wechatBinding.recheck" @copy="wechatBinding.copyLink" @close="wechatBinding.close" @logout="submitLogout" />
     <OperationDialog :visible="Boolean(currentExternalItem)" title="外部网页" @close="currentExternalItem = null"><EmbeddedExternalPage v-if="currentExternalItem" :item="currentExternalItem" @close="currentExternalItem = null" /></OperationDialog>
     <DesktopUpdateStatus v-if="DesktopUpdateStatus" />
-    <ReleaseNotice v-if="isLoggedIn && !wechatBlocked" :key="noteSessionKey" :request="request" :session-key="noteSessionKey" :suppressed="desktopLauncherState.visible || Boolean(moduleTour)" @open="openModule(modules.find(item => item.id === 'releaseNotes'))" />
+    <ReleaseNotice v-if="isLoggedIn && !wechatBlocked" :key="noteSessionKey" :request="request" :session-key="noteSessionKey" :suppressed="desktopLauncherState.visible || practiceScreenOpen || Boolean(moduleTour)" @open="openModule(modules.find(item => item.id === 'releaseNotes'))" />
     <Teleport to="body">
       <div v-if="passwordRecoveryVisible && !desktopIsLocked" class="password-recovery-mask" role="dialog" aria-modal="true" aria-label="找回密码" @keydown.esc.prevent="passwordRecoveryVisible = false" @click.self="passwordRecoveryVisible = false">
         <PasswordRecovery :request="request" :public-origin="publicSchoolOrigin" @close="passwordRecoveryVisible = false" @done="passwordRecovered" />
@@ -4720,11 +4723,13 @@ import {
   CheckCircle2,
   CircleHelp,
   ClipboardList,
+  createLucideIcon,
   Download,
   Edit3,
   Eye,
   EyeOff,
   FileClock,
+  FileBadge2,
   FileText,
   FlaskConical,
   FolderOpen,
@@ -4944,6 +4949,7 @@ import {
   unbindAdminWechat,
 } from './api/system';
 import { asyncPanel } from '../../shared/asyncPanel';
+import PracticeScreenEntry from './components/practice-screen/PracticeScreenEntry.vue';
 const { DesktopLockScreen, DesktopTitlebar, DesktopUpdateStatus } = inject('desktopControls', {});
 const DirectiveReader = asyncPanel(() => import('../../shared/components/DirectiveReader.vue'));
 
@@ -5459,9 +5465,17 @@ const userAdminState = reactive({
   message: '',
 });
 
+const practiceScreenModule = {
+  id: 'practiceScreen', name: '实践教学大屏', color: 'blue',
+  icon: createLucideIcon('MonitorChart', [
+    ['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }],
+    ['path', { d: 'M8 21h8M12 17v4M6 12l4-4 3 3 5-5' }],
+  ]),
+  scope: '三维校园 / 上课位置 / 基地分布 / 实习打卡',
+};
 const modules = [
   {
-    id: 'directiveFiles', name: '指示文件管理', icon: FileText, color: 'blue',
+    id: 'directiveFiles', name: '指示文件管理', icon: FileBadge2, color: 'blue',
     scope: '按模块、发布范围和可见角色维护指示文件', defaultPanel: 'documents',
   },
   {
@@ -5498,6 +5512,7 @@ const modules = [
     managePermission: 'practice:manage',
     defaultPanel: 'overview',
   },
+  practiceScreenModule,
   {
     id: 'socialPractice',
     name: '社会实践管理',
@@ -6360,6 +6375,7 @@ const moduleSearchKeywords = {
   workflow: '工作流 审批流程 画布 拖拽 节点 会签 或签 抄送 发布 版本',
   internship: '学生 教师 学院 专业 企业 任务 绑定 申请管理 实习方式申请 审核 签到 日志 报告 延期 成绩 归档 实习任务 实习计划',
   practice: '实验 实训 教学计划 课表 项目 过程记录 成绩 审核 课节',
+  practiceScreen: '数据大屏 3D 校园 教学楼 课程 教室 排课 实验实训 社会实践 签到 基地走访',
   dataCenter: '数据管理 统计 用户 年级 学院 专业 班级 基地 测试数据',
   auditCenter: '日志审计 操作日志 导出任务',
   resourceCenter: '资源中心 文件 文档 模板 插件 网盘 收藏夹',
@@ -6511,6 +6527,12 @@ provide(BUSINESS_RECORD_SESSION, { role: currentRoleType, request, key: tableWid
 const isStudentRole = computed(() => currentRoleType.value === 'student');
 const isTeacherRole = computed(() => currentRoleType.value === 'teacher');
 const isAdminRole = computed(() => ['super_admin', 'school_admin', 'college_admin', 'profession_admin'].includes(currentRoleType.value));
+const practiceScreenOpen = ref(false);
+const canViewPracticeScreen = computed(() => isLoggedIn.value && isAdminRole.value && !schoolDemo.selection && hasPermission('stat:view', 'stat')
+  && (permissionState.context.school_name || permissionState.context.school?.school_name) === '成都锦城学院');
+watch([workspaceContextKey, desktopIsLocked, workspaceFrozen, wechatBlocked, canViewPracticeScreen], () => {
+  practiceScreenOpen.value = false;
+}, { flush: 'sync' });
 const canViewBaseVisits = computed(() => (isTeacherRole.value || isAdminRole.value) && hasPermission('internship:view', 'companyManage'));
 const canManageBases = computed(() => hasPermission('internship:manage', 'companyManage'));
 const canApproveBases = computed(() => hasPermission('internship:approve', 'companyManage') && !isStudentRole.value);
@@ -6518,7 +6540,7 @@ const configChildModuleIds = new Set(['userManage', 'gradeManage', 'graduationCo
 const schoolConfigModuleIds = new Set(['gradeManage', 'graduationCohortManage', 'internshipCategoryManage', 'departmentManage', 'professionManage', 'classManage', 'dataManage']);
 const visibleModules = computed(() => modules.map(decorateModule).filter(canShowModule));
 const menuModuleItems = computed(() => buildLaunchableMenuModules(permissionState.menus, modules, resolveMenuIcon)
-  .filter(item => permissionState.context.module_access ? canShowModule(item) : item.id !== 'directiveFiles' || canManageDirectives.value));
+  .filter(item => (!permissionState.context.module_access && !['directiveFiles', 'practiceScreen'].includes(item.id)) || canShowModule(item)));
 const allLaunchableModules = computed(() => {
   const merged = mergeMenuModules(visibleModules.value, menuModuleItems.value);
   const available = new Set(merged.map(item => item.id));
@@ -6673,7 +6695,7 @@ const allVisibleScoreRowsSelected = computed(() => {
   const ids = statState.rows.map(row => Number(row.student_id)).filter(Boolean);
   return ids.length > 0 && ids.every(id => statState.selectedStudentIds.includes(id));
 });
-const guideModuleOptions = computed(() => modules.map(item => ({
+const guideModuleOptions = computed(() => modules.filter(item => item.id !== 'practiceScreen').map(item => ({
   label: moduleDisplayName(item),
   value: item.id,
 })));
@@ -6838,6 +6860,7 @@ function collectionModuleItems(moduleId) {
 }
 
 function canShowModule(module) {
+  if (module.id === 'practiceScreen') return canViewPracticeScreen.value;
   const key = ['baseVisits', 'baseVisitRecords'].includes(module.id) ? 'companyManage' : module.id;
   const access = permissionState.context.module_access?.[key];
   if (access && !access.length) return false;
@@ -8543,6 +8566,10 @@ function openModule(module, options = {}) {
     else window.open(url.href, '_blank', 'noopener,noreferrer');
     return;
   }
+  if (module.id === 'practiceScreen') {
+    if (!desktopIsLocked.value) practiceScreenOpen.value = true;
+    return;
+  }
   openModuleWindow(module, { reuse: module.id !== 'notebook', direct: options.direct });
 }
 
@@ -8758,7 +8785,7 @@ function openLauncherModule(module) {
 function handleDesktopSearchShortcut(event) {
   if (event.defaultPrevented || event.isComposing || event.repeat || !(event.metaKey || event.ctrlKey) || event.altKey
     || event.shiftKey || event.key.toLowerCase() !== 'k' || !isCampusOs.value || !isLoggedIn.value
-    || desktopIsLocked.value || workspaceFrozen.value || desktopLauncherState.visible || moduleTour.value
+    || desktopIsLocked.value || workspaceFrozen.value || desktopLauncherState.visible || practiceScreenOpen.value || moduleTour.value
     || !document.querySelector('.desktop-shell-campus-os')) return;
   const dialogs = document.querySelectorAll('body > .operation-mask, .el-overlay-dialog[aria-modal="true"]');
   if (document.body.classList.contains('el-popup-parent--hidden') || [...dialogs].some(dialog => dialog.getClientRects().length)) return;
@@ -9532,6 +9559,11 @@ async function handleHashNavigation() {
     if (separator > 0) {
       let moduleId = decodeURIComponent(value.slice(0, separator));
       let panel = decodeURIComponent(value.slice(separator + 1));
+      if (moduleId === 'practiceScreen') {
+        openModule(practiceScreenModule, { skipOpenPreference: true });
+        clearNavigationHash();
+        return;
+      }
       if (moduleId === 'internship' && panel === 'baseFlows') {
         moduleId = 'companyManage';
         panel = 'baseFlows';

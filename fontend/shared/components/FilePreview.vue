@@ -3,9 +3,11 @@
     <section ref="dialog" class="file-preview" role="dialog" aria-modal="true" :aria-label="name" tabindex="-1" @keydown="keyboard">
       <header><strong>{{ name || '文件预览' }}</strong><div class="preview-actions">
         <button v-if="officeFileId && !loading" type="button" title="使用本机 Office 打开；外部 Office 窗口不受客户端锁屏控制，修改不会上传服务器" @click="openOffice">本机 Office</button>
-        <a v-if="originalUrl" :href="originalUrl" target="_blank" rel="noopener noreferrer" :download="name" title="下载原文件" aria-label="下载原文件"><Download :size="19" /></a>
+        <button v-if="file.exportTask" type="button" title="下载原文件" aria-label="下载原文件" :disabled="downloading" @click="downloadExport"><Download :size="19" /></button>
+        <a v-else-if="originalUrl" :href="originalUrl" target="_blank" rel="noopener noreferrer" :download="name" title="下载原文件" aria-label="下载原文件"><Download :size="19" /></a>
         <button type="button" title="关闭" aria-label="关闭预览" @click="emit('close')"><X :size="20" /></button>
       </div></header>
+      <div v-if="downloadStatus" class="preview-tools" role="status">{{ downloadStatus }}</div>
       <nav v-if="!loading && !error && ['image', 'pdf'].includes(kind)" class="preview-tools" aria-label="预览工具">
         <template v-if="kind === 'pdf'"><button :disabled="page <= 1 || rendering" title="上一页" @click="page--"><ChevronLeft :size="18" /></button><span>{{ page }} / {{ pages }}</span><button :disabled="page >= pages || rendering" title="下一页" @click="page++"><ChevronRight :size="18" /></button></template>
         <button :disabled="scale <= .25 || rendering" title="缩小" @click="zoom(-.25)"><ZoomOut :size="18" /></button><span>{{ Math.round(scale * 100) }}%</span><button :disabled="scale >= 3 || rendering" title="放大" @click="zoom(.25)"><ZoomIn :size="18" /></button><button title="适应窗口" @click="scale = 1"><Maximize :size="18" /></button>
@@ -51,6 +53,7 @@ import { ref, shallowRef, defineAsyncComponent, onMounted, onBeforeUnmount, next
 import { Download, X, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, RotateCw, Maximize, Search } from '@lucide/vue';
 import DOMPurify from 'dompurify';
 import formats from '../previewFormats.json';
+import { downloadExportTask } from '../exportDownload';
 const TextFilePreview = defineAsyncComponent(() => import('./TextFilePreview.vue'));
 const types = Object.fromEntries(Object.entries(formats).flatMap(([type, extensions]) => extensions.map(ext => [ext, type])));
 const props = defineProps({ file: { type: Object, required: true }, adapter: { type: Object, required: true } });
@@ -65,6 +68,18 @@ const scale = ref(1), rotation = ref(0), page = ref(1), pages = ref(0), renderin
 const query = ref(''), searchStatus = ref(''), searching = ref(false), documentHtml = ref('');
 const sheets = shallowRef([]), sheetIndex = ref(0), sheetPage = shallowRef(null);
 const controller = new AbortController();
+const downloadController = new AbortController();
+const downloading = ref(false), downloadStatus = ref('');
+async function downloadExport() {
+  if (downloading.value) return;
+  downloading.value = true;
+  downloadStatus.value = '正在下载…';
+  try {
+    const result = await downloadExportTask(props.adapter.request, props.file.exportTask, downloadController.signal, props.file.ownTask);
+    downloadStatus.value = result?.delivery || '';
+  } catch (failure) { downloadStatus.value = failure.message; }
+  finally { downloading.value = false; }
+}
 const limit = 30 * 1024 * 1024;
 let pdfTask, pdf, renderTask, disposed = false, renderSequence = 0, resizeObserver, spreadsheetWorker, officeRequest;
 let timeout;
@@ -160,7 +175,7 @@ async function changeSheet(index, offset, bytes) {
 }
 
 /** 载入元数据并按格式延迟解析。 */
-let archiveObjectUrl;
+let objectUrl;
 async function load() {
   try {
     let file = props.file;
@@ -169,7 +184,23 @@ async function load() {
     if (disposed) return;
     name.value = file.download_name || file.name || file.file_name || '文件预览';
     let address;
-    if (file.archive_id && file.archive_entry) {
+    if (file.exportTask) {
+      const maxBytes = ['text', 'csv', 'markdown'].includes(types[file.extension]) ? 5 * 1024 * 1024 : limit;
+      const tooLarge = '文档超过 ' + maxBytes / 1024 / 1024 + ' MB，请下载查看';
+      if (Number(file.size) > maxBytes) throw new Error(tooLarge);
+      const path = file.exportTask.preview_url ? '/export/preview' : '/export/download';
+      const blob = await props.adapter.request(path + '?id=' + encodeURIComponent(file.exportTask.id), {
+        signal: controller.signal, headers: { Accept: '*/*' },
+        readAttachment: async response => {
+          if (Number(response.headers.get('content-length')) > maxBytes) throw new Error(tooLarge);
+          return response.blob();
+        },
+      });
+      if (disposed) return;
+      if (!(blob instanceof Blob) || (Number(file.size) && blob.size !== Number(file.size))) throw new Error('文件未完整返回，请刷新后重试');
+      if (blob.size > maxBytes) throw new Error(tooLarge);
+      address = objectUrl = URL.createObjectURL(blob);
+    } else if (file.archive_id && file.archive_entry) {
       if (Number(file.size) > limit) throw new Error('文档超过 30 MB，请通过下载中心导出查看');
       const params = new URLSearchParams({ archive_id: file.archive_id, entry: file.archive_entry });
       const blob = await props.adapter.request('/social-practice/archive-preview?' + params, {
@@ -177,7 +208,7 @@ async function load() {
       });
       if (disposed) return;
       if (!blob || blob.size > limit) throw new Error('归档原件超出预览限制，请通过下载中心导出查看');
-      address = archiveObjectUrl = URL.createObjectURL(blob);
+      address = objectUrl = URL.createObjectURL(blob);
     } else {
       address = props.adapter.backendUrl(file.url || file.file_url || '');
       if (!address || !['http:', 'https:'].includes(new URL(address).protocol)) throw new Error('文件地址无效');
@@ -185,7 +216,7 @@ async function load() {
     }
     url.value = id && window.__PRACTICAL_DESKTOP__?.previewFileUrl && new URL(address).origin === new URL(props.adapter.backendUrl('/')).origin
       ? new URL(window.__PRACTICAL_DESKTOP__.previewFileUrl(id), window.location.origin).href : address;
-    const ext = String(file.blob?.ext || name.value.split('.').pop() || '').toLowerCase();
+    const ext = String(file.blob?.ext || file.extension || name.value.split('.').pop() || '').toLowerCase();
     const suffix = new URL(address).pathname.split('.').pop().toLowerCase();
     extension.value = types[ext] ? ext : suffix;
     kind.value = types[ext] || types[suffix] || '';
@@ -287,7 +318,7 @@ function keyboard(event) {
 }
 watch([page, scale], renderPage);
 onMounted(() => { dialog.value.focus(); load(); resizeObserver = new ResizeObserver(() => { if (pdf) renderPage(); }); resizeObserver.observe(body.value); });
-onBeforeUnmount(() => { disposed = true; if (archiveObjectUrl) URL.revokeObjectURL(archiveObjectUrl); cancelOffice(); controller.abort(); spreadsheetWorker?.terminate(); clearTimeout(timeout); resizeObserver?.disconnect(); renderTask?.cancel(); pdfTask?.destroy()?.catch(() => {}); });
+onBeforeUnmount(() => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); cancelOffice(); controller.abort(); downloadController.abort(); spreadsheetWorker?.terminate(); clearTimeout(timeout); resizeObserver?.disconnect(); renderTask?.cancel(); pdfTask?.destroy()?.catch(() => {}); });
 </script>
 
 <style scoped>

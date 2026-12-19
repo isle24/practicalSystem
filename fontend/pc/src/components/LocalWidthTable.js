@@ -15,7 +15,7 @@ export default defineComponent({
   name: 'LocalWidthTable',
   inheritAttrs: false,
   emits: ['records-deleted', 'list-sort', 'open-filter'],
-  props: { filterColumns: Array, listSort: Object, data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' } },
+  props: { filterColumns: Array, filterDictionaries: Object, listSort: Object, data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' } },
   setup(props, { attrs, slots, expose, emit }) {
     const table = shallowRef(null);
     const { enabled: canDelete } = useBusinessRecords(computed(() => props.deleteResource));
@@ -49,9 +49,13 @@ export default defineComponent({
     const rows = computed(() => orderedRows(props.data, { ...localSort.value, list_filters: localFilters.value, getters }));
     const available = shallowRef([]);
     const extraSearch = shallowRef([]);
-    const fields = computed(() => props.filterColumns || configuredFields(available.value, list.value, store.settings.value)
+    const filterFields = computed(() => !props.filterDictionaries ? available.value : available.value.map(column => {
+      const options = props.filterDictionaries[column.field];
+      return options?.length ? { ...column, type: 'dictionary', options } : column;
+    }));
+    const fields = computed(() => props.filterColumns || configuredFields(filterFields.value, list.value, store.settings.value)
       .filter(f => f.placement !== 'off'));
-    watch([list, available, store.admin], ([key, items, admin]) => {
+    watch([list, filterFields, store.admin], ([key, items, admin]) => {
       if (admin && items.length) store.register(key, items);
     });
     function openFilters(anchor, key) {

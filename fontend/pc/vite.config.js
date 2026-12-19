@@ -9,7 +9,8 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     plugins: [vue(), pdfAssetsPlugin(process.cwd())],
-    resolve: { dedupe: ['qrcode', 'vue', 'markdown-it', 'dompurify', '@lucide/vue', 'pdfjs-dist', 'docx-preview', 'exceljs', 'fflate', 'papaparse'] },
+    resolve: { dedupe: ['qrcode', 'vue', 'markdown-it', 'dompurify', '@lucide/vue', 'pdfjs-dist', 'docx-preview', 'exceljs', 'fflate', 'papaparse',
+      '@codemirror/commands', '@codemirror/lang-markdown', '@codemirror/language', '@codemirror/state', '@codemirror/view', '@lezer/markdown'] },
     server: {
       fs: { allow: ['.', '../shared'] },
       proxy: {

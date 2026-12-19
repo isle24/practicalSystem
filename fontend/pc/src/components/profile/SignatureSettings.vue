@@ -12,7 +12,7 @@
     <el-button type="primary" :disabled="busy || loading" @click="create">{{ signature ? '手机扫码重新签名' : '手机扫码签名' }}</el-button>
     <div v-if="session" class="signature-session">
       <QRCode :value="session.scan_url" label="手机签名二维码" />
-      <p>请在手机登录同一系统用户后签名。二维码 {{ seconds }} 秒后失效。</p>
+      <p>请在手机登录同一系统用户，逐字书写姓名，核对合成预览后保存。二维码 {{ seconds }} 秒后失效。</p>
       <el-button :disabled="busy" @click="cancel">取消本次签名</el-button>
     </div>
   </section>

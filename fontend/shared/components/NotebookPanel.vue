@@ -1,270 +1,631 @@
 <template>
-  <section ref="notebook" class="notebook" :class="{ 'note-mobile-detail': mobileDetail }">
-    <aside class="note-list">
-      <component :is="pageHeading || 'header'" :title="pageHeading ? '记事本' : undefined">
-        <strong v-if="!pageHeading">记事本</strong>
-        <component :is="pageHeading ? 'el-button' : 'button'" :type="pageHeading ? 'primary' : undefined" title="新建笔记" :disabled="busy || trash" @click="createNote">
-          <Plus :size="pageHeading ? 16 : 20" /><span v-if="pageHeading">新建笔记</span>
-        </component>
-      </component>
-      <div v-if="recovery" class="note-recovery"><span>有未保存的本机草稿</span><div><button @click="restoreDraft">恢复编辑</button><button @click="recovery = null">暂不恢复</button></div></div>
-      <form class="note-search" @submit.prevent="load(1)"><Search :size="17" /><input v-model="keyword" placeholder="搜索笔记" /><button title="搜索"><ArrowRight :size="17" /></button></form>
-      <div v-if="error && !mobileDetail" class="note-error" role="alert">{{ error }}<button title="关闭提示" @click="error = ''"><X :size="16" /></button></div>
-      <nav><button :class="{ selected: !trash }" @click="setTrash(false)">全部</button><button :class="{ selected: trash }" @click="setTrash(true)">回收站</button><span>{{ pagination.total }} 篇</span></nav>
-      <div class="note-rows" :aria-busy="loading">
-        <BusinessCardList :resource="trash ? '' : 'note.item'" :rows="items" @deleted="afterSelectedDelete">
-          <div v-for="row in items" :key="row.id" class="note-entry">
-            <BusinessRecordCheck :row="row" />
-            <button class="note-row" :class="{ active: current?.id === row.id }" @click="selectNote(row)">
-              <strong>{{ row.title }}</strong><time>{{ row.updated_at }}</time><p>{{ row.preview || '暂无内容' }}</p>
-            </button>
-          </div>
-        </BusinessCardList>
-        <p v-if="!items.length" class="note-empty">{{ loading ? '正在加载…' : trash ? '回收站为空' : '暂无笔记' }}</p>
+  <section ref="notebook" class="notebook" :class="{ compact, 'show-detail': mobileDetail, handheld: !pageHeading }" aria-label="记事本"
+    @keydown.esc="menu = false" @keydown="shortcut" @pointerdown="closeMenu">
+    <component v-if="pageHeading" :is="pageHeading" title="记事本" />
+    <aside class="note-list" aria-label="笔记列表">
+      <header class="list-head">
+        <form class="note-search" @submit.prevent="refresh">
+          <Search :size="17" />
+          <input v-model="keyword" type="search" placeholder="搜索笔记" aria-label="搜索标题、正文或附件名">
+        </form>
+        <button v-if="directListDelete && !trash && items.length" class="icon" :class="{ selected: selecting }" :title="selecting ? '结束选择' : '选择笔记'"
+          :aria-pressed="selecting" @click="toggleSelection"><ListChecks :size="19" /></button>
+        <button class="icon new-note" title="新建笔记" aria-label="新建笔记" :disabled="locked" @click="createNote"><SquarePen :size="19" /></button>
+      </header>
+      <nav class="note-filters" aria-label="筛选笔记">
+        <button v-for="item in filters" :key="item.key" :aria-pressed="filter === item.key" :disabled="locked" @click="setFilter(item.key)">{{ item.label }}</button>
+      </nav>
+      <div v-if="recovery" class="notice">有未保存的本机草稿
+        <button @click="restoreDraft">恢复编辑</button><button class="icon" title="暂不恢复" @click="recovery = null"><X :size="16" /></button>
       </div>
-      <footer><button title="上一页" :disabled="pagination.page <= 1 || loading" @click="load(pagination.page - 1)"><ChevronLeft :size="18" /></button><span class="note-page-summary"><span>{{ pagination.page }} / {{ Math.max(1, Math.ceil(pagination.total / pagination.page_size)) }}</span><span>{{ pagination.page_size }} 条/页</span></span><button title="下一页" :disabled="pagination.page * pagination.page_size >= pagination.total || loading" @click="load(pagination.page + 1)"><ChevronRight :size="18" /></button></footer>
-    </aside>
-    <main class="note-main">
-      <div v-if="error" class="note-error" role="alert">{{ error }}<button title="关闭提示" @click="error = ''"><X :size="16" /></button></div>
-      <template v-if="current">
-        <header class="note-editor-head">
-          <button class="note-back" title="返回笔记列表" @click="back"><ChevronLeft :size="20" /></button>
-          <label class="note-title-field"><FormFieldLabel v-if="!current.deleted_at" :required="false">笔记标题</FormFieldLabel><input v-model="current.title" maxlength="180" placeholder="未命名笔记" :readonly="Boolean(current.deleted_at)" aria-label="笔记标题" /></label>
-          <span class="note-save-state" aria-live="polite">{{ busy ? '保存中…' : dirty ? '待保存' : '已保存' }}</span>
-          <button v-if="current.id" title="重新读取已保存内容" :disabled="busy" @click="reloadNote"><RefreshCw :size="18" /></button>
-          <template v-if="!current.deleted_at"><button title="保存笔记" class="note-primary" :disabled="busy || !dirty" @click="save"><Save :size="19" /></button><button title="移入回收站" :disabled="busy || !current.id" @click="change('delete')"><Trash2 :size="19" /></button></template>
-          <template v-else><button title="恢复笔记" :disabled="busy" @click="change('restore')"><RotateCcw :size="19" /></button><button title="永久删除" :disabled="busy" @click="change('purge')"><Trash2 :size="19" /></button></template>
-        </header>
-        <div class="note-editor-tools"><nav><button v-for="item in modes" :key="item.key" :class="{ selected: mode === item.key }" @click="mode = item.key">{{ item.name }}</button></nav><span>{{ current.content_md.length }} 字符</span><button v-if="mode !== 'preview' && !current.deleted_at" title="插入标题" @click="insert('## ')"><Heading2 :size="17" /></button><button v-if="mode !== 'preview' && !current.deleted_at" title="插入待办事项" @click="insert('- [ ] ')"><ListChecks :size="17" /></button></div>
-        <div class="note-editor-body" :class="`note-mode-${mode}`">
-          <label v-if="mode !== 'preview'" class="note-content-field"><FormFieldLabel v-if="!current.deleted_at" :required="false" help="支持 Markdown，正文最多 1MB">正文</FormFieldLabel><textarea ref="editor" v-model="current.content_md" :readonly="Boolean(current.deleted_at)" placeholder="开始记录…" aria-label="Markdown 内容" spellcheck="false" /></label>
-          <article v-if="mode !== 'edit'" class="note-rendered" v-html="rendered" />
+      <div ref="list" class="note-rows" :aria-busy="loading">
+        <BusinessCardList :resource="selecting ? 'note.item' : ''" :rows="items" @deleted="afterSelectedDelete">
+          <template v-for="row in summaries" :key="row.id">
+            <h3 v-if="row.group"><Pin v-if="row.pinned_at && !trash" :size="13" />{{ row.group }}</h3>
+            <div class="note-entry" :class="{ active: current?.id === row.id && !compact }">
+              <BusinessRecordCheck v-if="selecting" :row="row" :label="row.title" />
+              <button class="note-row" :aria-current="current?.id === row.id ? 'true' : undefined" @click="selectNote(row)">
+                <strong>{{ row.title }}</strong>
+                <span class="row-sub"><time>{{ row.time }}</time><span v-if="row.text">{{ row.text }}</span>
+                  <small v-if="Number(row.attachment_count)"><Paperclip :size="13" />{{ row.attachment_count }}</small>
+                </span>
+              </button>
+            </div>
+          </template>
+        </BusinessCardList>
+        <div v-if="!items.length" class="empty-list">
+          <component :is="trash ? Trash2 : keyword ? Search : NotebookPen" :size="28" />
+          <span>{{ loading ? '正在读取…' : keyword ? '没有匹配的笔记' : emptyLabel }}</span>
+          <button v-if="!loading && !trash && !keyword && compact" class="text-button" @click="createNote">新建笔记</button>
         </div>
-        <footer class="note-meta">{{ current.updated_at ? `最后保存 ${current.updated_at}` : '新笔记' }}<span v-if="dirty && draftSaved">编辑内容已暂存于本机</span><span v-if="!current.deleted_at && !current.title.trim()">标题留空时保存为“未命名笔记”</span></footer>
+      </div>
+      <footer class="note-pager">
+        <span>{{ pagination.total }} 篇笔记</span>
+        <template v-if="pages > 1">
+          <button class="icon" title="上一页" :disabled="pagination.page <= 1 || loading" @click="load(pagination.page - 1, true)"><ChevronLeft :size="16" /></button>
+          <span>{{ pagination.page }} / {{ pages }}</span>
+          <button class="icon" title="下一页" :disabled="pagination.page >= pages || loading" @click="load(pagination.page + 1, true)"><ChevronRight :size="16" /></button>
+        </template>
+        <button class="icon" title="刷新列表" :disabled="loading" @click="refresh"><RefreshCw :size="15" /></button>
+      </footer>
+    </aside>
+    <main class="note-main" :class="{ dragging }" @paste.capture="paste" @dragover.capture="dragOver" @dragleave="dragLeave" @drop.capture="drop">
+      <template v-if="current">
+        <header class="note-head">
+          <button v-if="compact && !headerBack" class="icon" title="返回笔记列表" aria-label="返回笔记列表" @click="back"><ChevronLeft :size="22" /></button>
+          <template v-if="!readOnly">
+            <button class="save-state" title="保存笔记" :disabled="!dirty || saving || locked" aria-live="polite" @click="save">
+              <component :is="saving || uploading ? LoaderCircle : saveError ? CloudAlert : dirty ? Save : current.id ? CloudCheck : PenLine"
+                :class="{ rotating: saving || uploading }" :size="16" />{{ saveLabel }}
+            </button>
+            <span class="spacer" />
+            <button class="icon" :class="{ selected: current.pinned }" :title="current.pinned ? '取消置顶' : '置顶笔记'" :aria-pressed="current.pinned" @click="current.pinned = !current.pinned"><Pin :size="18" :fill="current.pinned ? 'currentColor' : 'none'" /></button>
+            <button class="icon" :class="{ selected: mode === 'preview' }" :title="mode === 'preview' ? '返回编辑' : '预览笔记'" @click="setMode(mode === 'preview' ? 'memo' : 'preview')">
+              <component :is="mode === 'preview' ? PenLine : Eye" :size="19" />
+            </button>
+            <div ref="menuRoot" class="note-more">
+              <button class="icon" title="更多操作" :aria-expanded="menu" @click="menu = !menu"><Ellipsis :size="21" /></button>
+              <div v-if="menu" class="menu-pop">
+                <button v-for="item in modes" :key="item.key" :class="{ selected: mode === item.key }" @click="setMode(item.key)">
+                  <component :is="item.icon" :size="16" />{{ item.label }}<Check v-if="mode === item.key" class="check" :size="15" />
+                </button>
+                <hr>
+                <button @click="showHelp = !showHelp; menu = false"><CircleHelp :size="16" />格式与附件说明</button>
+                <button v-if="current.id" :disabled="locked || saving" @click="reloadNote"><RefreshCw :size="16" />重新读取</button>
+                <button v-if="current.id" class="danger" :disabled="locked" @click="change('delete')"><Trash2 :size="16" />移入回收站</button>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <span class="muted">回收站</span><span class="spacer" />
+            <button class="text-button" :disabled="locked" @click="change('restore')"><RotateCcw :size="16" />恢复</button>
+            <button class="icon danger" title="永久删除" :disabled="locked" @click="change('purge')"><Trash2 :size="18" /></button>
+          </template>
+        </header>
+        <div v-if="showHelp" class="notice">
+          <span>正文选填，限 1 MB，支持 Markdown。可粘贴、拖入或选择附件，每篇最多 50 个。图片、TXT、CSV 每个限 10 MB，PDF 和 Office 文件限 50 MB，ZIP 限 100 MB。</span>
+          <button class="icon" title="关闭说明" @click="showHelp = false"><X :size="16" /></button>
+        </div>
+        <div v-if="saveError" class="notice error" role="alert">
+          <span>{{ saveError }}{{ draftSaved ? '，已暂存本机' : '' }}</span>
+          <button v-if="conflict" @click="saveCopy">另存副本</button>
+          <button v-else @click="save">重试</button>
+        </div>
+        <div class="note-title">
+          <input ref="titleInput" v-model="current.title" maxlength="180" :readonly="readOnly || mode === 'preview'" :placeholder="readOnly || mode === 'preview' ? '未命名笔记' : '标题（选填）'"
+            aria-label="笔记标题，选填，最多180字" title="标题选填，最多 180 字" @keydown.enter.prevent="editor?.focus()">
+          <div class="meta"><time>{{ current.updated_at || '新笔记' }}</time><span>{{ characterCount }} 字</span>
+            <span v-if="currentFiles.length">{{ currentFiles.length }} 个附件</span>
+            <span v-if="mode === 'source' || mode === 'split'">Markdown</span>
+          </div>
+        </div>
+        <div class="note-content" :class="{ split: mode === 'split' }">
+          <NotebookEditor v-if="!readOnly" v-show="mode !== 'preview'" :key="serial" ref="editor" v-model="current.content_md" :files="fileMap" :source="mode !== 'memo'" />
+          <article v-if="mode === 'preview' || mode === 'split'" class="note-rendered" @click="previewClick" v-html="rendered" />
+          <div v-if="dragging" class="drop-hint"><Paperclip :size="22" />松开添加附件</div>
+        </div>
+        <footer v-if="!readOnly && mode !== 'preview'" class="note-tools" aria-label="编辑工具">
+          <input ref="picker" type="file" hidden multiple :accept="noteFileTypes" @change="chooseFiles">
+          <button class="icon attach" title="添加图片或文件" aria-label="添加图片或文件" :disabled="locked" @click="picker.click()"><Paperclip :size="19" /></button>
+          <button v-for="item in commands" :key="item.key" class="icon" :title="item.label" :aria-label="item.label"
+            @mousedown.prevent @click="editor.format(item.key)"><component :is="item.icon" :size="19" /></button>
+          <span class="spacer" />
+          <button class="icon" title="撤销" aria-label="撤销" @mousedown.prevent @click="editor.format('undo')"><Undo2 :size="17" /></button>
+          <button class="icon" title="重做" aria-label="重做" @mousedown.prevent @click="editor.format('redo')"><Redo2 :size="17" /></button>
+        </footer>
       </template>
-      <div v-else class="note-welcome"><NotebookPen :size="44" /><strong>{{ trash ? '回收站' : '记录此刻的想法' }}</strong><button v-if="!trash" class="note-new" @click="createNote">新建笔记</button></div>
+      <div v-else class="note-welcome">
+        <component :is="trash ? Trash2 : NotebookPen" :size="44" :stroke-width="1.45" />
+        <strong>{{ busy || loading ? '正在读取…' : items.length ? '选择一篇笔记' : trash ? '回收站为空' : keyword ? '没有匹配的笔记' : '记下此刻的想法' }}</strong>
+        <button v-if="!trash && !busy && !loading" class="create-button" @click="createNote"><SquarePen :size="17" />新建笔记</button>
+      </div>
     </main>
+    <div v-if="error" class="notice error floating-error" role="alert"><span>{{ error }}</span><button class="icon" title="关闭提示" @click="error = ''"><X :size="16" /></button></div>
   </section>
 </template>
 
 <script setup>
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  Bold, Check, ChevronLeft, ChevronRight, CircleHelp, CloudAlert, CloudCheck, CodeXml, Columns2, Ellipsis, Eye, Heading2,
+  List, ListChecks, ListTodo, LoaderCircle, NotebookPen, Paperclip, PenLine, Pin, Redo2, RefreshCw, RotateCcw, Save, Search,
+  SquarePen, Trash2, Undo2, X,
+} from '@lucide/vue';
 import { useBusinessRecords } from '../businessRecords';
+import { claimNoteDraft } from '../noteDrafts';
+import { attachmentMarkdown, noteFileTypes, noteSummary, openNoteAttachment, renderNote } from '../noteContent';
 import BusinessCardList from './BusinessCardList.vue';
 import BusinessRecordCheck from './BusinessRecordCheck.vue';
-import FormFieldLabel from './FormFieldLabel.vue';
-import { claimNoteDraft } from '../noteDrafts';
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import MarkdownIt from 'markdown-it';
-import DOMPurify from 'dompurify';
-import { Plus, Search, ArrowRight, ChevronLeft, ChevronRight, Save, Trash2, RotateCcw, RefreshCw, X, Heading2, ListChecks, NotebookPen } from '@lucide/vue';
+import NotebookEditor from './NotebookEditor.vue';
 
+const props = defineProps({ pageHeading: String, headerBack: Boolean, request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
 const { enabled: directListDelete } = useBusinessRecords('note.item');
-const props = defineProps({ pageHeading: String, request: { type: Function, required: true }, sessionKey: { type: String, required: true } });
-const items = ref([]), keyword = ref(''), trash = ref(false), loading = ref(false), busy = ref(false), error = ref('');
-const current = ref(null), baseline = ref(null), mobileDetail = ref(false), mode = ref('edit'), editor = ref(null), notebook = ref(null);
+const filters = [
+  { key: 'all', label: '全部', empty: '还没有笔记' }, { key: 'todo', label: '待办', empty: '没有未完成的待办' },
+  { key: 'files', label: '附件', empty: '还没有带附件的笔记' }, { key: 'trash', label: '回收站', empty: '回收站为空' },
+];
+const commands = [
+  { key: 'task', label: '插入待办事项', icon: ListTodo }, { key: 'list', label: '项目列表', icon: List },
+  { key: 'heading', label: '插入标题', icon: Heading2 }, { key: 'bold', label: '加粗', icon: Bold },
+];
+const modes = computed(() => [
+  { key: 'memo', label: '备忘录', icon: NotebookPen }, { key: 'source', label: 'Markdown 源码', icon: CodeXml },
+  ...(!compact.value ? [{ key: 'split', label: '左右对照', icon: Columns2 }] : []),
+]);
+const notebook = ref(), list = ref(), editor = ref(), picker = ref(), titleInput = ref(), menuRoot = ref();
+const compact = ref(!props.pageHeading), mobileDetail = ref(false), menu = ref(false), showHelp = ref(false), selecting = ref(false);
+const items = ref([]), loading = ref(false), busy = ref(false), error = ref(''), keyword = ref(''), filter = ref('all');
 const pagination = ref({ page: 1, page_size: 20, total: 0 });
-const modes = [{ key: 'edit', name: '编辑' }, { key: 'preview', name: '预览' }, { key: 'split', name: '对照' }];
-const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
-markdown.renderer.rules.link_open = (tokens, index, options, env, self) => {
-  tokens[index].attrSet('target', '_blank');
-  tokens[index].attrSet('rel', 'noopener noreferrer');
-  return self.renderToken(tokens, index, options);
-};
+const pages = computed(() => Math.max(1, Math.ceil(pagination.value.total / pagination.value.page_size)));
+const trash = computed(() => filter.value === 'trash');
+const emptyLabel = computed(() => filters.find(i => i.key === filter.value).empty);
+const current = ref(null), serial = ref(0), baseline = ref(null), mode = ref('memo');
+const readOnly = computed(() => Boolean(current.value?.deleted_at));
+const saving = ref(false), saveError = ref(''), conflict = ref(false), uploading = ref(''), dragging = ref(false);
+const locked = computed(() => busy.value || Boolean(uploading.value));
+const localDraft = claimNoteDraft(props.sessionKey);
+const recovery = ref(localDraft.draft), draftSaved = ref(false);
+const lifetime = new AbortController();
+let listSequence = 0, observer, searchTimer, saveTimer, draftTimer, draftDeadline, pendingSave, disposed = false;
+const snapshot = () => [current.value.title, current.value.content_md, current.value.pinned];
+const dirty = computed(() => Boolean(current.value && !readOnly.value && (!baseline.value || snapshot().some((value, i) => value !== baseline.value[i]))));
+const saveLabel = computed(() => uploading.value || (saving.value ? '保存中…' : saveError.value ? '保存失败' : dirty.value ? '待保存' : current.value?.id ? '已保存' : '新笔记'));
+const fileMap = computed(() => new Map((current.value?.attachments || []).map(file => [Number(file.id), file])));
+const currentFiles = computed(() => [...new Set(Array.from(current.value?.content_md.matchAll(/\]\(note-file:([1-9]\d{0,15})\)/g) || [], m => Number(m[1])))]);
+const characterCount = computed(() => (current.value?.content_md || '').replace(/!?\[[^\]\n]*\]\(note-file:\d+\)|\s/g, '').length);
+
+const summaries = computed(() => {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let previous;
+  return items.value.map(row => {
+    const stamp = row.deleted_at || row.updated_at;
+    const date = new Date(stamp.replace(' ', 'T'));
+    date.setHours(0, 0, 0, 0);
+    const days = Math.round((today - date) / 86400000);
+    const label = !trash.value && row.pinned_at ? '置顶' : days === 0 ? '今天' : days === 1 ? '昨天' : days < 7 ? '过去七天' : days < 30 ? '过去一个月' : '更早';
+    const group = label === previous ? '' : label;
+    previous = label;
+    const time = days === 0 ? stamp.slice(11, 16) : stamp.slice(date.getFullYear() === today.getFullYear() ? 5 : 0, 10).replaceAll('-', '/');
+    return { ...row, ...noteSummary(row), group, time };
+  });
+});
+
 const previewText = ref('');
-watch(() => [mode.value, current.value?.uuid, current.value?.content_md], ([view, uuid, text], previous, onCleanup) => {
-  if (view === 'edit') { previewText.value = ''; return; }
-  if (view !== previous?.[0] || uuid !== previous?.[1]) { previewText.value = text || ''; return; }
+watch(() => [mode.value, serial.value, current.value?.content_md], ([view, key, text], last, onCleanup) => {
+  if (!['preview', 'split'].includes(view)) { previewText.value = ''; return; }
+  if (view !== last?.[0] || key !== last?.[1]) { previewText.value = text || ''; return; }
   const timer = setTimeout(() => { previewText.value = text || ''; }, 180);
   onCleanup(() => clearTimeout(timer));
 });
-const rendered = computed(() => DOMPurify.sanitize(markdown.render(previewText.value), { FORBID_TAGS: ['img', 'iframe', 'form'], ADD_ATTR: ['target'] }));
-const snapshot = () => [current.value.title, current.value.content_md];
-const matches = saved => saved && current.value.title === saved[0] && current.value.content_md === saved[1];
-const dirty = computed(() => Boolean(current.value && !current.value.deleted_at && !matches(baseline.value)));
-const localDraft = claimNoteDraft(props.sessionKey);
-const recovery = ref(localDraft.draft);
-const draftSaved = ref(false);
-let draftTimer = null;
-let draftDeadline = null;
-let listSequence = 0, disposed = false, autoSaveTimer = null;
-
-/** 获取分页摘要，不让旧请求覆盖新筛选。 */
-async function afterSelectedDelete({ ids }) {
-  if (ids.includes(Number(current.value?.id))) {
-    current.value = null; baseline.value = null; mobileDetail.value = false;
-    localDraft.clear();
-  }
-  await load(1);
+const rendered = computed(() => renderNote(previewText.value, fileMap.value));
+function previewClick(event) {
+  const link = event.target.closest('[data-note-file]');
+  if (!link) return;
+  event.preventDefault();
+  openNoteAttachment(Number(link.dataset.noteFile));
 }
-async function load(page = 1) {
+function closeMenu(event) {
+  if (!menuRoot.value?.contains(event.target)) menu.value = false;
+}
+function setMode(next) {
+  menu.value = false;
+  mode.value = next;
+  if (next !== 'preview') nextTick(() => editor.value?.focus());
+}
+async function load(page, resetScroll = false) {
   const sequence = ++listSequence;
   loading.value = true;
+  const params = new URLSearchParams({ page, page_size: 20, keyword: keyword.value.trim(), filter: filter.value, trash: trash.value });
   try {
-    const data = await props.request(`/note/list?${new URLSearchParams({ page, page_size: 20, keyword: keyword.value, trash: trash.value })}`);
-    if (!disposed && sequence === listSequence) { items.value = data.items; pagination.value = data.pagination; }
-  } catch (e) { if (!disposed) error.value = e.message; }
+    const data = await props.request('/note/list?' + params, { signal: lifetime.signal });
+    if (disposed || sequence !== listSequence) return;
+    if (page > 1 && !data.items.length) return load(1, true);
+    items.value = data.items;
+    pagination.value = data.pagination;
+    if (resetScroll) list.value?.scrollTo(0, 0);
+  } catch (e) { if (!disposed && sequence === listSequence) error.value = e.message; }
   finally { if (sequence === listSequence) loading.value = false; }
 }
+function refresh() { clearTimeout(searchTimer); return load(1, true); }
+watch(keyword, () => {
+  ++listSequence;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(refresh, 250);
+});
 
-/** 在切换或关闭之前处理未保存内容。 */
-async function beforeLeave() {
-  if (busy.value) return false;
-  if (!dirty.value) return true;
-  if (!window.confirm('当前笔记尚未保存，保存后继续？取消将保留当前编辑。')) return false;
-  return save();
+function showItem(item, draft = false) {
+  serial.value++;
+  menu.value = showHelp.value = selecting.value = conflict.value = false;
+  saveError.value = error.value = '';
+  current.value = item ? {
+    ...item, title: item.title === '未命名笔记' ? '' : item.title,
+    pinned: item.pinned ?? Boolean(item.pinned_at), attachments: item.attachments || [],
+  } : null;
+  baseline.value = item && !draft ? snapshot() : null;
+  mode.value = readOnly.value ? 'preview' : 'memo';
+  mobileDetail.value = Boolean(item);
 }
-
-/** 新建笔记只在首次保存时写入服务器。 */
+async function beforeLeave() {
+  if (locked.value) {
+    if (uploading.value) error.value = '正在添加附件，请稍候';
+    return false;
+  }
+  if (pendingSave && !(await pendingSave)) return false;
+  if (conflict.value) return false;
+  return !dirty.value || (await save() && !dirty.value);
+}
+async function selectNote(row, reload = false) {
+  if (!reload && row.id === current.value?.id) { mobileDetail.value = true; return; }
+  if (!reload && !(await beforeLeave())) return;
+  busy.value = true;
+  try {
+    const { item } = await props.request('/note/detail?id=' + row.id, { signal: lifetime.signal });
+    if (!disposed) showItem(item);
+  } catch (e) { if (!disposed) error.value = e.message; }
+  finally { busy.value = false; }
+}
 async function createNote() {
   if (!(await beforeLeave())) return;
-  current.value = { id: null, uuid: crypto.randomUUID(), title: '', content_md: '', revision: 0 };
-  baseline.value = snapshot();
-  mobileDetail.value = true;
-  await nextTick(); editor.value?.focus();
+  const clear = filter.value !== 'all' || keyword.value;
+  filter.value = 'all';
+  keyword.value = '';
+  showItem({ id: null, uuid: crypto.randomUUID(), title: '', content_md: '', revision: 0 });
+  if (clear) refresh();
+  await nextTick();
+  editor.value?.focus();
 }
-
-/** 读取属于当前账号的完整内容。 */
-async function selectNote(row) {
+async function setFilter(value) {
+  if (value === filter.value || !(await beforeLeave())) return;
+  filter.value = value;
+  showItem(null);
+  await refresh();
+  if (!compact.value && !current.value && items.value.length && value === filter.value) selectNote(items.value[0]);
+}
+function reloadNote() {
+  menu.value = false;
+  if (dirty.value && !window.confirm('重新读取会放弃本窗口未保存的修改，确认继续？')) return;
+  clearTimeout(saveTimer);
+  selectNote(current.value, true);
+}
+async function back() {
   if (!(await beforeLeave())) return;
-  busy.value = true; error.value = '';
-  try { const data = await props.request(`/note/detail?id=${row.id}`); current.value = data.item; baseline.value = snapshot(); mobileDetail.value = true; }
-  catch (e) { error.value = e.message; }
-  finally { busy.value = false; }
+  mobileDetail.value = menu.value = false;
 }
-
-/** 放弃本机修改并读取服务器最新修订。 */
-async function reloadNote() {
-  if (busy.value || !current.value?.id) return;
-  if (dirty.value && !window.confirm('重新读取将放弃本窗口尚未保存的修改，确认继续？')) return;
-  busy.value = true; error.value = '';
-  try {
-    const { item } = await props.request(`/note/detail?id=${current.value.id}`);
-    current.value = item; baseline.value = snapshot();
-    try { localDraft.clear(); } catch { /* 不影响服务器读取。 */ }
-  } catch (e) { error.value = e.message; }
-  finally { busy.value = false; }
+async function toggleSelection() {
+  if (!(await beforeLeave())) return;
+  selecting.value = !selecting.value;
+  if (selecting.value) { current.value = null; baseline.value = null; mobileDetail.value = false; }
 }
-
-/** 保存当前快照，编辑期间的新输入不会被响应覆盖。 */
-async function save() {
-  if (busy.value || !current.value) return false;
-  const payload = { ...current.value }, sent = snapshot();
-  busy.value = true; error.value = '';
-  try {
-    const { item } = await props.request('/note/save', { method: 'POST', body: JSON.stringify(payload) });
-    if (disposed) return true;
-    if (matches(sent)) { current.value = item; baseline.value = snapshot(); }
-    else { current.value.id = item.id; current.value.revision = item.revision; current.value.updated_at = item.updated_at; baseline.value = sent; }
-    if (!dirty.value) { try { localDraft.clear(); } catch { /* 服务器保存已完成。 */ } }
-    if (dirty.value) { draftSaved.value = false; flushDraft(); }
-    await load(pagination.value.page);
-    return !dirty.value;
-  } catch (e) { if (!disposed) error.value = e.message; return false; }
-  finally {
-    busy.value = false;
-    if (!disposed && dirty.value) queueAutoSave(1000);
-  }
+async function afterSelectedDelete() {
+  selecting.value = false;
+  await refresh();
 }
-
-/** 变更回收站状态，永久删除必须显式确认。 */
 async function change(action) {
-  if (busy.value || !current.value?.id) return;
-  const prompts = { delete: '将这篇笔记移入回收站？未保存的更改不会提交。', restore: '恢复这篇笔记？', purge: '永久删除这篇笔记？此操作无法恢复。' };
-  if ((action !== 'delete' || !directListDelete.value) && !window.confirm(prompts[action])) return;
-  busy.value = true; error.value = '';
+  menu.value = false;
+  if (!(await beforeLeave()) || !current.value?.id) return;
+  const prompts = { delete: '将这篇笔记移入回收站？', restore: '恢复这篇笔记？', purge: '永久删除这篇笔记？此操作无法恢复。' };
+  if (!window.confirm(prompts[action])) return;
+  busy.value = true;
   try {
-    await props.request(`/note/${action}`, { method: 'POST', body: JSON.stringify({ id: current.value.id, revision: current.value.revision }) });
-    current.value = null; baseline.value = null; mobileDetail.value = false; try { localDraft.clear(); } catch { /* 不影响服务器操作。 */ } await load(1);
+    const { id, revision } = current.value;
+    await props.request('/note/' + action, { method: 'POST', body: JSON.stringify({ id, revision }) });
+    showItem(null);
+    await load(pagination.value.page);
   } catch (e) { error.value = e.message; }
   finally { busy.value = false; }
 }
 
-async function setTrash(value) { if (value === trash.value || !(await beforeLeave())) return; trash.value = value; current.value = null; mobileDetail.value = false; await load(1); }
-async function back() { if (await beforeLeave()) mobileDetail.value = false; }
-function insert(value) { const el = editor.value; if (!el) return; const at = el.selectionStart; current.value.content_md = current.value.content_md.slice(0, at) + value + current.value.content_md.slice(at); nextTick(() => { el.focus(); el.setSelectionRange(at + value.length, at + value.length); }); }
+
+function clearDraft() {
+  try { localDraft.clear(); } catch { /* 本机存储可能被禁用。 */ }
+}
 function flushDraft() {
   clearTimeout(draftTimer);
   clearTimeout(draftDeadline);
-  draftTimer = draftDeadline = null;
+  draftDeadline = null;
   if (!dirty.value || draftSaved.value) return;
-  const { id, uuid, title, content_md, revision, updated_at } = current.value;
+  const { id, uuid, title, content_md, revision, updated_at, pinned } = current.value;
+  const attachments = currentFiles.value.map(id => fileMap.value.get(id)).filter(Boolean);
   try {
-    localStorage.setItem(localDraft.key, JSON.stringify({ item: { id, uuid, title, content_md, revision, updated_at } }));
+    localStorage.setItem(localDraft.key, JSON.stringify({ item: { id, uuid, title, content_md, revision, updated_at, pinned, attachments } }));
     draftSaved.value = true;
-  } catch {
-    error.value = '本机草稿存储不可用，请及时保存到服务器';
-  }
+  } catch { error.value = '本机草稿存储不可用，请及时保存到服务器'; }
 }
-
-function hide() { if (document.hidden) flushDraft(); }
-function unload(event) { if (dirty.value) { flushDraft(); event.preventDefault(); event.returnValue = ''; } }
-
-function queueAutoSave(delay = 1000) {
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  if (!dirty.value || current.value?.deleted_at) return;
-  autoSaveTimer = setTimeout(() => {
-    autoSaveTimer = null;
-    if (dirty.value && !busy.value) save();
-    else if (dirty.value) queueAutoSave(500);
-  }, delay);
-}
-
-function handleShortcut(event) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's'
-    && notebook.value?.contains(document.activeElement) && current.value && dirty.value) {
-    event.preventDefault();
-    if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
-    save();
-  }
-}
-
-/** 用户主动恢复草稿，保留其他窗口的本机副本。 */
 async function restoreDraft() {
   if (!recovery.value || !(await beforeLeave())) return;
   localDraft.accept();
-  current.value = recovery.value.item;
-  baseline.value = null;
-  recovery.value = null; mobileDetail.value = true;
+  if (trash.value) { filter.value = 'all'; refresh(); }
+  showItem(recovery.value.item, true);
+  recovery.value = null;
 }
-
-watch(() => [current.value?.title, current.value?.content_md], () => {
+function queueSave() {
+  clearTimeout(saveTimer);
+  if (dirty.value && !conflict.value && !locked.value && !saving.value) saveTimer = setTimeout(save, 900);
+}
+watch(() => [serial.value, current.value?.title, current.value?.content_md, current.value?.pinned], () => {
   clearTimeout(draftTimer);
   draftSaved.value = false;
   if (dirty.value) {
     draftTimer = setTimeout(flushDraft, 350);
     draftDeadline ??= setTimeout(flushDraft, 2000);
-    queueAutoSave();
   } else {
+    saveError.value = '';
+    conflict.value = false;
     clearTimeout(draftDeadline);
     draftDeadline = null;
-    try { localDraft.clear(); } catch { /* 本机存储可能被禁用。 */ }
+    clearDraft();
   }
+  queueSave();
 });
-onMounted(() => {
+
+function save() {
+  if (pendingSave) return pendingSave;
+  if (!dirty.value || locked.value || conflict.value) return false;
+  clearTimeout(saveTimer);
+  const sent = snapshot();
+  const { id, uuid, title, content_md, revision, pinned } = current.value;
+  const payload = { id, uuid, title, content_md, revision, pinned };
+  const resetPage = !id || pinned !== baseline.value?.[2];
+  saving.value = true;
+  saveError.value = '';
+  pendingSave = props.request('/note/save', { method: 'POST', body: JSON.stringify(payload) }).then(({ item }) => {
+    if (disposed) return true;
+    Object.assign(current.value, { id: item.id, revision: item.revision, updated_at: item.updated_at, pinned_at: item.pinned_at });
+    baseline.value = sent;
+    if (dirty.value) { draftSaved.value = false; flushDraft(); }
+    else clearDraft();
+    load(resetPage ? 1 : pagination.value.page, resetPage);
+    return true;
+  }).catch(e => {
+    if (!disposed) {
+      conflict.value = e.status === 409 || e.code === 409;
+      saveError.value = e.message;
+      flushDraft();
+    }
+    return false;
+  }).finally(() => {
+    pendingSave = null;
+    saving.value = false;
+    if (!disposed && !saveError.value) queueSave();
+  });
+  return pendingSave;
+}
+async function saveCopy() {
+  if (locked.value || saving.value) return;
+  const copy = { ...current.value, id: null, uuid: crypto.randomUUID(), revision: 0, updated_at: null };
+  copy.title = (copy.title || '未命名笔记').slice(0, 175) + '（副本）';
+  showItem(copy, true);
+  await save();
+}
+
+function chooseFiles(event) {
+  const files = [...event.target.files];
+  event.target.value = '';
+  upload(files);
+}
+function paste(event) {
+  if (readOnly.value || mode.value === 'preview') return;
+  const files = [...(event.clipboardData?.files || [])];
+  if (!files.length) {
+    for (const item of event.clipboardData?.items || []) {
+      const file = item.kind === 'file' && item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  if (!files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  upload(files);
+}
+function dragOver(event) {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dragging.value = Boolean(current.value && !locked.value && !readOnly.value && mode.value !== 'preview');
+  event.dataTransfer.dropEffect = dragging.value ? 'copy' : 'none';
+}
+function dragLeave(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) dragging.value = false;
+}
+function drop(event) {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dragging.value = false;
+  upload([...event.dataTransfer.files], { x: event.clientX, y: event.clientY });
+}
+async function upload(files, point) {
+  if (!files.length || !editor.value || readOnly.value || mode.value === 'preview') return;
+  if (locked.value) { error.value = '请等待当前操作完成后再添加'; return; }
+  if (files.length + currentFiles.value.length > 50) { error.value = '每篇笔记最多添加 50 个附件'; return; }
+  error.value = '';
+  clearTimeout(saveTimer);
+  editor.value.markInsertion(point);
+  const markup = [], failed = [];
+  for (const [index, input] of files.entries()) {
+    if (disposed) return;
+    uploading.value = '上传中 ' + (index + 1) + '/' + files.length;
+    const form = new FormData();
+    form.append('file', input);
+    try {
+      const { file } = await props.request('/note/upload', { method: 'POST', body: form, signal: lifetime.signal });
+      if (disposed) return;
+      current.value.attachments.push(file);
+      markup.push(attachmentMarkdown(file));
+    } catch (e) { failed.push(input.name + '，' + e.message); }
+  }
+  uploading.value = '';
+  if (disposed) return;
+  editor.value.insertFiles(markup);
+  if (failed.length) error.value = failed.join('。');
+  queueSave();
+}
+
+function hide() { if (document.hidden) flushDraft(); }
+function unload(event) {
+  if (dirty.value || uploading.value) { flushDraft(); event.preventDefault(); event.returnValue = ''; }
+}
+function shortcut(event) {
+  if (!event.ctrlKey && !event.metaKey) return;
+  if (event.key.toLowerCase() === 's') { event.preventDefault(); save(); }
+  if (event.key.toLowerCase() === 'f' && (!compact.value || !mobileDetail.value)) {
+    event.preventDefault();
+    notebook.value.querySelector('.note-search input').focus();
+  }
+}
+function resize() {
+  compact.value = notebook.value.clientWidth < 730;
+  if (compact.value && mode.value === 'split') mode.value = 'memo';
+}
+onMounted(async () => {
   window.addEventListener('pagehide', flushDraft);
+  window.addEventListener('beforeunload', unload);
   document.addEventListener('visibilitychange', hide);
-  load(1); window.addEventListener('beforeunload', unload); window.addEventListener('keydown', handleShortcut);
+  observer = new ResizeObserver(resize);
+  observer.observe(notebook.value);
+  resize();
+  await refresh();
+  if (!disposed && !compact.value && !current.value && !recovery.value && items.value.length) selectNote(items.value[0]);
 });
 onBeforeUnmount(() => {
+  disposed = true;
   flushDraft();
+  lifetime.abort();
+  observer.disconnect();
+  clearTimeout(saveTimer);
+  clearTimeout(searchTimer);
   window.removeEventListener('pagehide', flushDraft);
   document.removeEventListener('visibilitychange', hide);
-  disposed = true;
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  localDraft.release();
   window.removeEventListener('beforeunload', unload);
-  window.removeEventListener('keydown', handleShortcut);
+  localDraft.release();
 });
-defineExpose({ beforeLeave });
+defineExpose({ beforeLeave, back, mobileDetail, refresh });
 </script>
 
 <style scoped>
-.note-entry { display: flex; align-items: center; }
-.note-entry .note-row { flex: 1; min-width: 0; }
-.note-entry > .business-record-check { margin-inline-start: 8px; }
-.note-rows :deep(.business-card-actions) { padding: 4px 12px; }
-.note-title-field { display: grid; gap: 2px; flex: 1; min-width: 0; }.note-title-field input { width: 100%; }.note-content-field { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }.note-content-field > :deep(.form-field-label) { padding: 10px 24px 0; }.note-content-field textarea { flex: 1; }.note-meta { flex-wrap: wrap; }
-.note-page-summary{display:grid;gap:3px;text-align:center}
-.note-recovery{margin:6px 14px;padding:10px;background:var(--amber-soft, #fff5cf);border-radius:5px;font-size:12px;color:var(--amber, #715c21)}.note-recovery>div{display:flex;gap:8px;margin-top:5px}
-.notebook{display:grid;grid-template-columns:260px minmax(0,1fr);height:100%;min-height:420px;background:var(--surface, #fff);color:var(--text, #25282c);overflow:hidden;letter-spacing:0}.notebook *{box-sizing:border-box}.notebook button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:5px;background:transparent;color:inherit;cursor:pointer;min-height:34px;padding:6px 9px;font:inherit}.notebook button:hover{background:var(--surface-2, #edf0f3)}.notebook button:disabled{opacity:.45;cursor:default}.note-list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line, #e7e8ea);background:var(--surface-2, #f6f7f9)}.note-list header{display:flex;justify-content:space-between;align-items:center;padding:18px 16px 10px}.note-list header strong{font-size:20px}.note-search{display:flex;align-items:center;gap:7px;margin:6px 14px;background:var(--surface, white);border:1px solid var(--line, #dce0e6);border-radius:5px;padding-left:8px}.note-search input{min-width:0;flex:1;border:0;background:transparent;height:34px;outline:0;color:inherit}.notebook nav{display:flex;align-items:center;gap:8px}.note-list nav{padding:8px 14px}.note-list nav span{margin-left:auto;font-size:12px;color:var(--muted, #737a83)}.notebook nav .selected{color:var(--primary-ink, #2461ce);border-radius:0;border-bottom:2px solid var(--primary-ink, #2461ce)}.note-rows{overflow:auto;flex:1;min-height:0}.notebook .note-row{display:flex;align-items:flex-start;flex-direction:column;gap:6px;text-align:left;width:100%;padding:16px 18px;border-radius:0;border-bottom:1px solid var(--line, #e7e8ea)}.note-row.active{background:var(--primary-soft, #fff3b7)}.note-row strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.note-row time{font-size:11px;color:var(--muted, #7a8089)}.note-row p{font-size:13px;color:var(--muted, #737984);margin:0;max-width:100%;line-height:1.6;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}.note-list footer{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;font-size:12px}.note-empty{padding:30px;text-align:center;color:var(--muted, #9299a1)}.note-main{min-width:0;min-height:0;display:flex;flex-direction:column}.note-editor-head{display:flex;gap:8px;align-items:center;padding:18px 20px 12px;border-bottom:1px solid var(--surface-2, #edf0f3)}.note-editor-head input{min-width:0;flex:1;border:0;background:transparent;font-size:21px;font-weight:600;outline:0;height:40px;color:inherit}.note-save-state{font-size:11px;white-space:nowrap;color:var(--muted, #89909a)}.notebook .note-primary{color:var(--primary-contrast, #fff);background:var(--primary, #356ad6)}.note-editor-tools{display:flex;gap:6px;align-items:center;padding:8px 20px;border-bottom:1px solid var(--surface-2, #edf0f3);font-size:13px}.note-editor-tools>span{margin-left:auto;color:var(--muted, #8b9097);font-size:12px}.note-editor-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);overflow:hidden}.note-editor-body.note-mode-split{grid-template-columns:1fr 1fr}.note-editor-body textarea{width:100%;height:100%;min-height:220px;border:0;resize:none;padding:22px 24px;line-height:1.85;font:14px/1.85 ui-monospace,SFMono-Regular,monospace;color:var(--text, #3a414b);outline:0;background:var(--surface, #fff)}.note-rendered{overflow:auto;padding:8px 24px;overflow-wrap:anywhere;line-height:1.85;min-width:0}.note-rendered :deep(pre){overflow:auto;background:var(--surface-2, #f3f5f7);padding:12px;border-radius:5px}.note-rendered :deep(table){border-collapse:collapse;max-width:100%;display:block;overflow:auto}.note-rendered :deep(td),.note-rendered :deep(th){border:1px solid var(--line, #dce1e7);padding:6px 10px}.note-mode-split .note-rendered{border-left:1px solid var(--line, #e7e8ea)}.note-meta{padding:10px 20px;border-top:1px solid var(--surface-2, #edf0f3);color:var(--muted, #9298a0);font-size:11px;display:flex;justify-content:space-between;gap:10px}.note-welcome{margin:auto;display:flex;flex-direction:column;gap:20px;align-items:center;color:var(--muted, #a1a7b0)}.note-welcome strong{font-weight:500;color:var(--muted, #737b87)}.notebook .note-new{color:var(--primary-contrast, #fff);background:var(--primary, #356ad6);padding:8px 20px}.note-error{background:var(--danger-soft, #fff0ed);color:var(--danger, #ad3925);padding:10px 16px;display:flex;gap:8px;align-items:center;font-size:13px}.note-error button{margin-left:auto;flex-shrink:0}.notebook .note-back{display:none}@media(max-width:700px){.notebook{display:block;height:calc(100dvh - 180px);min-height:360px}.note-list{height:100%;border:0}.note-main{display:none;height:100%}.note-mobile-detail .note-list{display:none}.note-mobile-detail .note-main{display:flex}.notebook .note-back{display:inline-flex}.note-editor-head{padding:10px;gap:4px}.note-editor-head input{font-size:17px}.note-save-state{display:none}.note-editor-tools{padding:6px 12px}.note-meta{padding:8px 12px}.note-editor-body textarea{padding:18px 16px}.note-rendered{padding:6px 16px}.note-mode-split{grid-template-columns:1fr!important;grid-template-rows:1fr 1fr}.note-mode-split .note-rendered{border-left:0;border-top:1px solid var(--line, #e7e8ea)}}
+.notebook {
+  --note-paper: var(--surface, var(--app-surface, #fff));
+  --note-soft: var(--surface-2, var(--app-surface-muted, #f6f7f9));
+  --note-text: var(--text, var(--app-text, #202733));
+  --note-muted: var(--muted, var(--app-text-secondary, #697482));
+  --note-line: var(--line, var(--app-line, #e6e9ee));
+  --note-accent: var(--primary, var(--app-primary, #2563aa));
+  --note-tint: color-mix(in srgb, var(--note-accent) 12%, var(--note-paper));
+  --note-inset: clamp(22px, 4.5%, 52px);
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(260px, 29%, 340px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 340px;
+  min-width: 0;
+  border: 1px solid var(--note-line);
+  border-radius: var(--panel-radius, var(--app-radius, 13px));
+  background: var(--note-paper);
+  color: var(--note-text);
+  overflow: hidden;
+  font-size: 14px;
+}
+.notebook *, .notebook { box-sizing: border-box; }
+button, input { margin: 0; color: inherit; font: inherit; background: transparent; border: none; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; opacity: .48; }
+button:focus-visible { outline: 2px solid var(--note-accent); outline-offset: -2px; }
+button svg { flex: none; }
+.icon { width: 34px; height: 34px; flex: none; border-radius: 9px; color: var(--note-muted); }
+.icon:hover:not(:disabled), .icon.selected, .menu-pop button:hover, .menu-pop .selected { background: var(--note-tint); color: var(--note-accent); }
+.text-button, .notice button { color: var(--note-accent); font-weight: 550; }
+.danger, .icon.danger, .notice.error { color: var(--danger, var(--app-danger, #c83844)); }
+.spacer { flex: 1; }
+.muted { color: var(--note-muted); }
+.note-list, .note-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.note-list { background: color-mix(in srgb, var(--note-soft) 80%, var(--note-paper)); border-right: 1px solid var(--note-line); }
+.list-head, .note-head, .note-tools, .note-pager { display: flex; align-items: center; flex: none; gap: 5px; }
+.list-head { padding: 14px 12px 10px; }
+.note-search { min-width: 0; flex: 1; display: flex; align-items: center; gap: 7px; padding-inline: 10px 6px; height: 35px; background: var(--note-paper); border: 1px solid var(--note-line); color: var(--note-muted); border-radius: 10px; }
+.note-search:focus-within { border-color: var(--note-accent); }
+.note-search input { width: 0; flex: 1; padding: 0; outline: none; color: var(--note-text); font-size: 14px; }
+input::placeholder { color: var(--note-muted); }
+.icon.new-note, .create-button { color: var(--note-paper); background: var(--note-accent); }
+.icon.new-note:hover:not(:disabled), .create-button:hover { color: var(--note-paper); background: color-mix(in srgb, var(--note-accent) 88%, var(--note-text)); }
+.note-filters { display: flex; align-items: center; justify-content: space-between; gap: 2px; padding: 0 12px 10px; border-bottom: 1px solid var(--note-line); }
+.note-filters button { flex: 1; min-height: 30px; white-space: nowrap; border-radius: 8px; color: var(--note-muted); font-size: 13px; }
+.note-filters button[aria-pressed="true"] { background: var(--note-tint); color: var(--note-accent); font-weight: 600; }
+.note-filters button:hover { color: var(--note-accent); }
+.note-rows { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 12px; }
+.note-rows h3 { display: flex; align-items: center; gap: 5px; margin: 0; padding: 14px 11px 6px; color: var(--note-muted); font-weight: 550; font-size: 12px; }
+.note-rows :deep(.business-card-actions) { padding: 6px 8px; }
+.note-entry { display: flex; align-items: center; border-radius: 10px; padding-inline: 11px; }
+.note-entry:hover { background: var(--note-paper); }
+.note-entry.active { background: var(--note-tint); }
+.note-row { width: 0; flex: 1; flex-direction: column; align-items: stretch; padding: 12px 0; text-align: left; line-height: 1.45; }
+.note-entry + .note-entry:not(.active) .note-row { box-shadow: inset 0 1px var(--note-line); }
+.note-entry.active + .note-entry .note-row { box-shadow: none; }
+.note-row strong, .row-sub > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.note-row strong { font-size: 15px; font-weight: 600; }
+.row-sub { display: flex; align-items: center; gap: 9px; color: var(--note-muted); font-size: 13px; }
+.row-sub time, .row-sub small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.row-sub small { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.note-pager { padding: 5px 10px 5px 18px; border-top: 1px solid var(--note-line); color: var(--note-muted); font-size: 12px; }
+.note-pager span:first-child { margin-right: auto; }
+.note-pager .icon { height: 30px; width: 28px; }
+.note-main { position: relative; }
+.note-head { padding: 10px 16px; }
+.save-state { gap: 6px; color: var(--note-muted); font-size: 13px; min-height: 34px; padding-inline: 5px; }
+.save-state:disabled { opacity: 1; }
+.save-state:not(:disabled), .icon.attach { color: var(--note-accent); }
+.note-more { position: relative; display: flex; }
+.menu-pop { position: absolute; z-index: 8; right: 0; top: calc(100% + 4px); width: 195px; max-height: min(300px, 55dvh); overflow: auto; padding: 5px; background: var(--note-paper); border: 1px solid var(--note-line); border-radius: 12px; box-shadow: 0 8px 24px #0c1a3224; }
+.menu-pop button { display: flex; justify-content: flex-start; width: 100%; padding: 9px 10px; gap: 10px; border-radius: 8px; font-size: 14px; }
+.menu-pop .check { margin-left: auto; }
+.menu-pop hr { border: 0; border-top: 1px solid var(--note-line); margin: 4px 6px; }
+.notice { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 12px; line-height: 1.6; font-size: 13px; background: var(--note-soft); overflow-wrap: anywhere; }
+.notice span { flex: 1; min-width: 0; max-height: 100px; overflow: auto; }
+.notice button { flex: none; }
+.floating-error { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 94%; border-radius: 10px; box-shadow: 0 3px 18px #16202c1c; z-index: 9; border: 1px solid var(--note-line); }
+.note-title { padding: 3px var(--note-inset) 13px; }
+.note-title input { width: 100%; overflow: hidden; padding: 0; font-size: clamp(22px, 1.7vw, 28px); line-height: 1.4; font-weight: 650; outline: 0; text-overflow: ellipsis; }
+.note-title input::placeholder { color: var(--note-muted); opacity: .75; font-weight: 500; }
+.meta { display: flex; align-items: center; gap: 12px; margin-top: 6px; font-size: 12px; color: var(--note-muted); }
+.note-content { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.note-content.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); --note-inset: 18px; }
+.note-tools { padding: 8px 14px; border-top: 1px solid var(--note-line); }
+.note-tools .icon { color: var(--note-text); }
+.note-tools .attach { color: var(--note-accent); margin-right: 5px; }
+.empty-list, .note-welcome, .drop-hint { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; color: var(--note-muted); height: 100%; }
+.empty-list { font-size: 13px; }
+.note-welcome strong { color: var(--note-text); font-size: 17px; font-weight: 550; }
+.create-button { padding: 10px 18px; border-radius: 10px; }
+.drop-hint { position: absolute; inset: 0 10px 10px; height: auto; pointer-events: none; z-index: 5; background: color-mix(in srgb, var(--note-paper) 90%, transparent); border: 2px dashed var(--note-accent); color: var(--note-accent); border-radius: 12px; }
+.note-rendered { height: 100%; overflow: auto; overscroll-behavior: contain; padding: 4px var(--note-inset) 32px; line-height: 1.8; overflow-wrap: anywhere; font-size: 16px; }
+.split .note-rendered { border-left: 1px solid var(--note-line); }
+.note-rendered :deep(:first-child) { margin-top: 0; }
+.note-rendered :deep(a) { color: var(--note-accent); }
+.note-rendered :deep(ul), .note-rendered :deep(ol) { padding-inline-start: 24px; }
+.note-rendered :deep(.memo-task) { list-style: none; }
+.note-rendered :deep(.memo-task.done) { text-decoration: line-through; color: var(--note-muted); }
+.note-rendered :deep(.memo-task input) { width: 17px; height: 17px; margin: 0 7px 0 -24px; vertical-align: -.16em; }
+.note-rendered :deep(img) { max-width: 100%; max-height: 420px; object-fit: contain; border-radius: 10px; }
+.note-rendered :deep(pre), .note-rendered :deep(code) { background: var(--note-soft); padding: 3px 5px; border-radius: 5px; }
+.note-rendered :deep(pre) { overflow-x: auto; padding: 12px; }
+.note-rendered :deep(blockquote) { border-left: 3px solid var(--note-line); margin-left: 0; padding-left: 14px; }
+.note-rendered :deep(table) { border-collapse: collapse; }
+.note-rendered :deep(td), .note-rendered :deep(th) { border: 1px solid var(--note-line); padding: 6px 10px; }
+.notebook.compact { grid-template-columns: minmax(0, 1fr); --note-inset: 17px; }
+.compact.show-detail .note-list, .compact:not(.show-detail) .note-main { display: none; }
+.compact .note-head, .compact .note-tools { padding: 6px 7px; gap: 1px; }
+.compact .note-tools .icon { flex: 1; max-width: 45px; }
+.compact .note-tools .spacer { flex: .6; }
+.handheld { flex: 1; min-height: 350px; }
+.handheld .icon { width: 40px; height: 42px; }
+.handheld .note-search { height: 41px; }
+.handheld .note-search input, .handheld .note-row strong { font-size: 16px; }
+.handheld .note-filters button { font-size: 14px; min-height: 38px; }
+.handheld .note-row { padding-block: 14px; }
+.handheld .menu-pop button { min-height: 42px; }
+@media (prefers-reduced-motion: no-preference) {
+  .rotating { animation: rotating 1.4s linear infinite; }
+  @keyframes rotating { to { transform: rotate(360deg); } }
+}
 </style>

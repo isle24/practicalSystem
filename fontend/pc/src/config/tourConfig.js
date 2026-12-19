@@ -83,12 +83,12 @@ export const tourConfig = {
     {
       target: 'button[title="新建笔记"]',
       title: '记录实践教学备忘',
-      description: '点击「新建笔记」，记录会议要点、实践安排或个人待办，支持 Markdown。',
+      description: '点击「新建笔记」开始书写。可勾选待办，粘贴图片或拖入文件，修改会自动保存。',
     },
     {
       target: '.note-search',
       title: '找回已有笔记',
-      description: '在搜索框输入关键词定位旧笔记，误删的笔记可到「回收站」查看。',
+      description: '按标题、正文或附件名搜索，按未完成待办或附件筛选。重要笔记可置顶，误删后可从回收站恢复。',
     },
   ],
   releaseNotes: [

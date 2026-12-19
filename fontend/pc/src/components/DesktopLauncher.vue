@@ -123,7 +123,7 @@ const groupDefinitions = [
   {
     key: 'teaching',
     title: '教学业务',
-    ids: new Set(['internship', 'practice']),
+    ids: new Set(['internship', 'practice', 'practiceScreen']),
   },
   {
     key: 'data',

@@ -6,7 +6,8 @@
   >
     <template v-if="current">
       <button type="button" class="strip-record" :title="current.title"
-        :aria-label="`定位：${current.title}，${statusText}${hasProgress ? '，' + current.progress + '%' : ''}`" @click="emit('locate', current)">
+        :aria-label="`${current.previewable ? '预览' : '定位'}：${current.title}，${statusText}${hasProgress ? '，' + current.progress + '%' : ''}`"
+        @click="current.previewable ? emit('preview', current) : emit('locate', current)">
         <span class="strip-viewport">
           <Transition :name="direction > 0 ? 'task-roll-next' : 'task-roll-prev'">
             <span :key="JSON.stringify([current.source, current.key])" class="strip-record-line">
@@ -36,9 +37,12 @@
           <component :is="paused ? Play : Pause" :size="13" />
         </button>
       </div>
-      <button v-if="current.action" type="button" class="strip-action" @click="emit('action', current)">
+      <button v-if="current.previewable" type="button" class="strip-action" @click="emit('preview', current)">
+        <Eye :size="15" aria-hidden="true" /><span>预览</span>
+      </button>
+      <button v-if="current.action" type="button" class="strip-action" :disabled="current.busy" @click="emit('action', current)">
         <component :is="current.action.icon || ArrowRight" :size="15" aria-hidden="true" />
-        <span>{{ current.action.label }}</span>
+        <span>{{ current.busy ? '下载中…' : current.action.label }}</span>
       </button>
     </template>
     <button ref="entry" type="button" class="strip-entry" :title="entryLabel" :aria-label="entryLabel" @click="emit('open-entry')">
@@ -52,7 +56,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
-import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Clock3, Inbox, LoaderCircle, Pause, Play, TimerOff, X } from '@lucide/vue';
+import { ArrowRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Clock3, Eye, Inbox, LoaderCircle, Pause, Play, TimerOff, X } from '@lucide/vue';
 
 type StripItem = {
   source: string;
@@ -63,6 +67,8 @@ type StripItem = {
   statusLabel?: string;
   time?: string;
   progress?: number | null;
+  previewable?: boolean;
+  busy?: boolean;
   action?: { key: string; label: string; icon?: Component };
 };
 
@@ -76,7 +82,7 @@ const props = withDefaults(defineProps<{
   rotationInterval?: number;
 }>(), { label: '后台任务', entryLabel: '任务中心', suspended: false, rotationInterval: 5000 });
 
-const emit = defineEmits<{ locate: [item: StripItem]; action: [item: StripItem]; 'open-entry': []; dismiss: [] }>();
+const emit = defineEmits<{ locate: [item: StripItem]; preview: [item: StripItem]; action: [item: StripItem]; 'open-entry': []; dismiss: [] }>();
 const states = {
   pending: { label: '等待处理', icon: Clock3 },
   processing: { label: '处理中', icon: LoaderCircle },
@@ -195,6 +201,7 @@ watch(current, (item, previous) => {
   cursor: pointer;
 }
 .desktop-task-strip button:hover { background: var(--surface-2); }
+.desktop-task-strip button:disabled { opacity: .6; cursor: wait; }
 .desktop-task-strip button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .desktop-task-strip svg { flex: none; }
 .desktop-task-strip .strip-record { flex: 1; min-width: 0; padding: 0 4px; }

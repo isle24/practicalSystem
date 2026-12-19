@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { Globe2 } from '@lucide/vue';
 
-export const DEFAULT_DESKTOP_MODULE_IDS = ['internship', 'practice', 'config'];
+export const DEFAULT_DESKTOP_MODULE_IDS = ['internship', 'practice', 'practiceScreen', 'config'];
 
 export function useDesktopLauncher(options) {
   const state = reactive({

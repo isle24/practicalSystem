@@ -24,13 +24,18 @@
     </div>
 
     <section ref="targetRegion" class="support-table" :aria-label="focused.id ? `任务 #${focused.id}` : undefined" :tabindex="focused.id ? -1 : undefined">
-      <el-table v-bind="taskOrder" ref="taskTable" width-storage-key="export-task-center:tasks" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
+      <el-table v-bind="taskOrder" ref="taskTable" width-storage-key="export-task-center:tasks" :filter-dictionaries="filterDictionaries" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
         <el-table-column v-if="focused.id" prop="id" label="任务号" width="80" align="center" />
         <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <el-table-column prop="file_name" label="文件名" min-width="220">
-          <template #default="{ row }">{{ exportTaskName(row) }}</template>
+          <template #default="{ row }">
+            <button v-if="canPreviewExportTask(row)" class="preview-name" type="button" title="预览文件" @click.stop="preview(row)">{{ exportTaskName(row) }}</button>
+            <span v-else>{{ exportTaskName(row) }}</span>
+          </template>
         </el-table-column>
-        <el-table-column prop="type" label="类型" width="140" />
+        <el-table-column prop="type" label="类型" width="174">
+          <template #default="{ row }">{{ row.type_name || '其他导出' }}</template>
+        </el-table-column>
         <el-table-column column-key="status" label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
@@ -52,6 +57,7 @@
         </el-table-column>
         <el-table-column row-actions label="操作">
           <template #default="{ row }">
+            <el-button v-if="canPreviewExportTask(row)" link type="primary" @click="preview(row)">预览</el-button>
             <el-button v-if="['failed', 'timeout'].includes(row.status)" link type="primary" @click="locateTask({ id: row.id, action: 'reason' })">查看原因</el-button>
             <el-button v-else link type="primary" :loading="downloading.has(row.id)" :disabled="row.status !== 'completed' || !(row.download_url || row.file_url)" @click="openFile(row)">{{ row.reminder_acknowledged_at ? '再次下载' : '下载' }}</el-button>
             <small v-if="row.retry_action === 'business_page'">请从业务页面重新导出</small>
@@ -84,7 +90,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { ArrowLeft, RefreshCw, Search } from '@lucide/vue';
 import { fetchExportTask, fetchExportTasks, retryExportTask } from '../api/system';
 import { request } from '../api/client';
-import { acknowledgeExportTask, downloadExportTask, exportTaskName } from '../../../shared/exportDownload';
+import { acknowledgeExportTask, canPreviewExportTask, downloadExportTask, exportTaskName, previewExportTask } from '../../../shared/exportDownload';
 import { tableSequence } from '../utils/table';
 
 const taskOrder = useListOrder(page => loadTasks(page));
@@ -94,6 +100,11 @@ const loading = ref(false);
 const saving = ref(false);
 const message = ref('');
 const tasks = ref([]);
+const typeLabels = ref({});
+const filterDictionaries = computed(() => ({
+  type: Object.entries(typeLabels.value).map(([value, label]) => ({ value, label })),
+  status: ['pending', 'processing', 'completed', 'failed', 'timeout'].map(value => ({ value, label: statusText(value) })),
+}));
 const taskTable = ref(null);
 const targetRegion = ref(null);
 const focused = reactive({ id: 0, task: null, reason: '', loading: false });
@@ -225,6 +236,7 @@ async function fetchTaskList() {
     const data = await fetchExportTasks(listQuery, { signal: lifetime.signal });
     if (revision !== listRevision) return;
     tasks.value = data.items || [];
+    typeLabels.value = data.type_labels || {};
     Object.assign(pagination, data.pagination || {});
   } catch (error) {
     if (revision === listRevision && !focused.id) message.value = error.message;
@@ -247,6 +259,10 @@ async function retryTask(row) {
   } finally {
     saving.value = false;
   }
+}
+
+function preview(row) {
+  previewExportTask(row, Number(row.user_id) === props.accountId);
 }
 
 async function openFile(row) {
@@ -295,6 +311,8 @@ function statusTagType(status) {
 
 <style scoped>
 .export-task-panel { display: flex; flex-direction: column; }
+.preview-name { border: 0; background: none; padding: 0; color: var(--primary); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.preview-name:hover, .preview-name:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .export-task-panel > .support-table { flex: 1; }
 .support-toolbar.list-toolbar {
   display: flex;
