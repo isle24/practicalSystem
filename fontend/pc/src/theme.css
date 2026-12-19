@@ -212,7 +212,7 @@
 :root[data-theme="dark"] .operation-dialog strong,
 :root[data-theme="dark"] .taskbar-clock,
 :root[data-theme="dark"] .taskbar-operator-button { color: var(--text); }
-:root[data-theme="dark"] input:not([type="color"]):not(.el-input__inner):not(.el-select__input):not(.el-select-v2__combobox-input),
+:root[data-theme="dark"] input:not([type="color"]):not(.memo-check):not(.el-input__inner):not(.el-select__input):not(.el-select-v2__combobox-input),
 :root[data-theme="dark"] textarea,
 :root[data-theme="dark"] select { background-color: var(--surface); color: var(--text); border-color: var(--line); }
 :root[data-theme="dark"] .window-content,
