@@ -39,7 +39,7 @@
   --menu-glass-foot: #afc5d59e;
   --menu-glass-glint: #ffffffc9;
   --menu-glass-blur: blur(8px) saturate(125%);
-  --skin-canvas: url("./assets/liquid-glass-light.jpg") center / cover no-repeat, #e4ecf8;
+  --skin-canvas: url("./assets/liquid-glass-light.webp") center / cover no-repeat, #e4ecf8;
   --skin-solid: #f4f8ff;
   --skin-edge: #ffffffbc;
   --skin-rim: inset 0 2px 0 #ffffffe8, inset 0 -1px 0 #ffffff48;
@@ -56,7 +56,7 @@
   --menu-glass-edge: #c5dfff92;
   --menu-glass-foot: #8da6c17a;
   --menu-glass-glint: #d8edff68;
-  --skin-canvas: url("./assets/liquid-glass-dark.jpg") center / cover no-repeat, #101722;
+  --skin-canvas: url("./assets/liquid-glass-dark.webp") center / cover no-repeat, #101722;
   --skin-solid: #202b3e;
   --skin-edge: #bad7ff59;
   --skin-rim: inset 0 2px 0 #e0efff47, inset 0 -1px 0 #d2e5ff1c;

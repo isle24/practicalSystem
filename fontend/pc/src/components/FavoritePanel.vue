@@ -8,15 +8,20 @@
     <div class="favorites-grid" v-loading="loading">
       <BusinessCardList resource="favorite.item" :rows="items" @deleted="load(1)">
         <article v-for="row in items" :key="row.id" class="favorite-tile">
-          <button class="favorite-open" :disabled="row.can_open === false || isExternalLinkOpening(row)" :aria-busy="isExternalLinkOpening(row)" @click="open(row)"><AppIcon menu-key="website" :icon-url="row.icon_url" :size="44" :backend-url="backendUrl" /><span><strong>{{ row.title }}</strong><small>{{ isExternalLinkOpening(row) ? '正在打开…' : host(row.url) }}</small></span></button>
+          <button class="favorite-open" :disabled="!!unavailable(row) || isExternalLinkOpening(row)"
+            :title="unavailable(row)" :aria-busy="isExternalLinkOpening(row)" @click="open(row)">
+            <AppIcon menu-key="website" :icon-url="row.icon_url" :size="44" :backend-url="backendUrl" />
+            <span><strong>{{ row.title }}</strong><small>{{ isExternalLinkOpening(row) ? '正在打开…' : unavailable(row) || (row.sso_uses_staff_no ? '工号授权 · ' : '') + host(row.url) }}</small></span>
+          </button>
           <div class="favorite-tile-footer">
             <BusinessRecordCheck :row="row" />
             <span class="favorite-scope" :class="{ shared: row.scope !== 'personal' }">{{ scopeLabels[row.scope] || '个人收藏' }}</span>
             <RowActionMenu :aria-label="`${row.title}的操作`">
-              <button type="button" @click="action(row, 'current')">当前页打开</button>
-              <button type="button" @click="action(row, 'client')">{{ desktop ? '客户端窗口打开' : '新标签页打开' }}</button>
-              <button v-if="desktop" type="button" @click="action(row, 'browser')">外部浏览器打开</button>
-              <button v-if="desktop && row.auth_mode !== 'oidc'" type="button" @click="action(row, 'credentials')">本机认证配置</button>
+              <button v-if="row.auth_mode !== 'oidc'" type="button" :disabled="!!unavailable(row)" @click="action(row, 'current')">当前页打开</button>
+              <button type="button" :disabled="!!unavailable(row)" @click="action(row, 'client')">{{ desktop ? '客户端窗口打开' : '新标签页打开' }}</button>
+              <button v-if="desktop" type="button" :disabled="!!unavailable(row)" @click="action(row, 'browser')">外部浏览器打开</button>
+              <button v-if="canLogin(row)" type="button" @click="emit('open-login', row.id)">设置账号密码</button>
+              <button v-if="desktop && row.auth_mode !== 'oidc' && !row.request_config?.login_form" type="button" @click="action(row, 'credentials')">高级认证配置</button>
               <button type="button" :disabled="row.auto_desktop" @click="action(row, 'desktop')">{{ row.auto_desktop ? '管理员共享到桌面' : isDesktop(row.id) ? '从桌面移除' : '添加到桌面' }}</button>
               <button v-if="row.can_edit" type="button" @click="action(row, 'edit')">编辑</button>
               <button v-if="row.can_edit" type="button" class="danger" @click="action(row, 'delete')">删除</button>
@@ -29,8 +34,10 @@
     <footer class="favorites-pagination"><span>共 {{ pagination.total }} 个收藏</span><ListPagination layout="prev, pager, next" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
     <OperationDialog :visible="dialog" :title="form.id ? '编辑收藏' : '新增收藏'" :busy="saving || uploading" @close="closeEdit">
       <div class="favorites-dialog-body">
-      <div class="favorites-form" :inert="saving"><label><FormFieldLabel :required="true">标题</FormFieldLabel><el-input v-model="form.title" maxlength="180" placeholder="请输入收藏标题" /></label><label><FormFieldLabel :required="false">认证方式</FormFieldLabel><el-radio-group v-model="form.auth_mode"><el-radio-button value="none">普通链接</el-radio-button><el-radio-button value="oidc">应用授权</el-radio-button></el-radio-group></label><label v-if="form.auth_mode === 'oidc'"><FormFieldLabel :required="true">授权应用</FormFieldLabel><el-select v-model="form.sso_client_id" filterable remote :remote-method="searchClients" :loading="clientLoading" placeholder="搜索本校应用" @visible-change="visible => visible && searchClients('')"><el-option v-for="client in clientOptions" :key="client.id" :label="client.client_name" :value="client.id" /></el-select><small>网址使用已注册应用的固定入口。</small></label><label v-else><FormFieldLabel :required="true" help="使用 HTTP 或 HTTPS 地址，不能在网址中携带账号密码">网址</FormFieldLabel><el-input v-model="form.url" maxlength="500" placeholder="https://example.com" /></label><label class="favorites-open-mode"><FormFieldLabel :required="false">默认打开方式</FormFieldLabel><el-radio-group v-model="form.open_mode" class="favorites-open-mode-options"><el-radio-button v-if="form.auth_mode !== 'oidc'" value="current">当前页打开</el-radio-button><el-radio-button value="client">客户端窗口</el-radio-button><el-radio-button value="browser">外部浏览器</el-radio-button></el-radio-group></label><label><FormFieldLabel :required="false">共享范围</FormFieldLabel><el-select v-model="form.scope"><el-option v-for="value in formScopes" :key="value" :label="scopeLabels[value]" :value="value" :disabled="!shareScopes.includes(value)" /></el-select><small v-if="form.scope === 'college' || form.scope === 'accounts'">符合共享范围的有效账号将自动显示桌面快捷方式。</small></label><label v-if="form.scope === 'college'" class="favorites-targets"><FormFieldLabel :required="true" help="至少选择一个可共享的学院">共享学院</FormFieldLabel><FavoriteTargetSelect v-model="form.college_ids" type="college" :disabled="saving" /></label><label v-if="form.scope === 'accounts'" class="favorites-targets"><FormFieldLabel :required="true" help="至少选择一名可共享的人员">共享人员</FormFieldLabel><FavoriteTargetSelect v-model="form.account_ids" type="accounts" :disabled="saving" /></label><label class="favorites-switch"><FormFieldLabel v-if="!formAutoDesktop" :required="false">{{ formAutoDesktop ? '管理员共享到我的桌面' : '添加到我的桌面' }}</FormFieldLabel><span v-else>{{ formAutoDesktop ? '管理员共享到我的桌面' : '添加到我的桌面' }}</span><el-switch v-model="form.on_desktop" :disabled="formAutoDesktop" /></label><label><FormFieldLabel :required="false">排序</FormFieldLabel><el-input-number v-model="form.sort" :min="0" :max="99999" /></label><label><FormFieldLabel :required="false">图标</FormFieldLabel><IconUpload menu-key="website" :icon-url="form.icon_url" label="收藏图标" :uploading="uploading" :backend-url="backendUrl" @select="upload" /></label></div>
-      <div v-if="form.auth_mode !== 'oidc'" class="favorites-parameters" :inert="saving"><label><FormFieldLabel :required="false">请求方式</FormFieldLabel><el-radio-group v-model="form.request_config.method"><el-radio-button value="GET">GET</el-radio-button><el-radio-button value="POST">POST</el-radio-button></el-radio-group></label><LinkParameterEditor v-model="form.request_config.query" title="Query 参数" /><LinkParameterEditor v-if="form.request_config.method === 'POST'" v-model="form.request_config.form" title="POST 参数" /><small>这里只保存非敏感参数。密码、令牌、Cookie 请在收藏的“本机认证配置”中设置。</small></div>
+      <div class="favorites-form" :inert="saving"><label><FormFieldLabel :required="true">标题</FormFieldLabel><el-input v-model="form.title" maxlength="180" placeholder="请输入收藏标题" /></label><label><FormFieldLabel :required="false">认证方式</FormFieldLabel><el-radio-group v-model="form.auth_mode"><el-radio-button value="none">普通链接</el-radio-button><el-radio-button value="oidc">应用授权</el-radio-button></el-radio-group></label><label v-if="form.auth_mode === 'oidc'"><FormFieldLabel :required="true">授权应用</FormFieldLabel><el-select v-model="form.sso_client_id" filterable remote :remote-method="searchClients" :loading="clientLoading" placeholder="搜索本校应用" @visible-change="visible => visible && searchClients('')"><el-option v-for="client in clientOptions" :key="client.id" :label="client.client_name" :value="client.id" /></el-select><small>网址使用已注册应用的固定入口。</small></label><label v-else><FormFieldLabel :required="true" help="使用 HTTP 或 HTTPS 地址，不能在网址中携带账号密码">网址</FormFieldLabel><el-input v-model="form.url" maxlength="500" placeholder="https://example.com" /></label><label class="favorites-open-mode"><FormFieldLabel :required="false">默认打开方式</FormFieldLabel><el-radio-group v-model="form.open_mode" :disabled="form.auth_mode !== 'oidc' && !!form.request_config.login_form" class="favorites-open-mode-options"><el-radio-button v-if="form.auth_mode !== 'oidc'" value="current">当前页打开</el-radio-button><el-radio-button value="client">客户端窗口</el-radio-button><el-radio-button value="browser">外部浏览器</el-radio-button></el-radio-group></label><label><FormFieldLabel :required="false">共享范围</FormFieldLabel><el-select v-model="form.scope"><el-option v-for="value in formScopes" :key="value" :label="scopeLabels[value]" :value="value" :disabled="!shareScopes.includes(value)" /></el-select><small v-if="form.scope === 'college' || form.scope === 'accounts'">符合共享范围的有效账号将自动显示桌面快捷方式。</small></label><label v-if="form.scope === 'college'" class="favorites-targets"><FormFieldLabel :required="true" help="至少选择一个可共享的学院">共享学院</FormFieldLabel><FavoriteTargetSelect v-model="form.college_ids" type="college" :disabled="saving" /></label><label v-if="form.scope === 'accounts'" class="favorites-targets"><FormFieldLabel :required="true" help="至少选择一名可共享的人员">共享人员</FormFieldLabel><FavoriteTargetSelect v-model="form.account_ids" type="accounts" :disabled="saving" /></label><label class="favorites-switch"><FormFieldLabel v-if="!formAutoDesktop" :required="false">{{ formAutoDesktop ? '管理员共享到我的桌面' : '添加到我的桌面' }}</FormFieldLabel><span v-else>{{ formAutoDesktop ? '管理员共享到我的桌面' : '添加到我的桌面' }}</span><el-switch v-model="form.on_desktop" :disabled="formAutoDesktop" /></label><label><FormFieldLabel :required="false">排序</FormFieldLabel><el-input-number v-model="form.sort" :min="0" :max="99999" /></label><label><FormFieldLabel :required="false">图标</FormFieldLabel><IconUpload menu-key="website" :icon-url="form.icon_url" label="收藏图标" :uploading="uploading" :backend-url="backendUrl" @select="upload" /></label></div>
+      <FavoriteLoginRule v-if="canConfigureLogin && form.auth_mode !== 'oidc'" v-model="form.request_config.login_form"
+        :inert="saving" :url="form.url" @enabled="enableLoginRule" />
+      <div v-if="form.auth_mode !== 'oidc'" class="favorites-parameters" :inert="saving"><label><FormFieldLabel :required="false">请求方式</FormFieldLabel><el-radio-group v-model="form.request_config.method" :disabled="!!form.request_config.login_form"><el-radio-button value="GET">GET</el-radio-button><el-radio-button value="POST">POST</el-radio-button></el-radio-group></label><LinkParameterEditor v-model="form.request_config.query" title="Query 参数" /><LinkParameterEditor v-if="form.request_config.method === 'POST'" v-model="form.request_config.form" title="POST 参数" /><small>这里只保存公开参数。账号密码请在收藏或桌面快捷方式的「设置账号密码」中单独配置。</small></div>
       </div>
       <template #footer><el-button :disabled="saving || uploading" @click="closeEdit">取消</el-button><el-button type="primary" :loading="saving" :disabled="uploading" @click="save">保存</el-button></template>
     </OperationDialog>
@@ -55,13 +62,33 @@ import IconUpload from './IconUpload.vue';
 import OperationDialog from './OperationDialog.vue';
 import LinkParameterEditor from './LinkParameterEditor.vue';
 import FavoriteCredentials from './FavoriteCredentials.vue';
+import FavoriteLoginRule from './FavoriteLoginRule.vue';
 import EmbeddedExternalPage from './EmbeddedExternalPage.vue';
 import FavoriteTargetSelect from './FavoriteTargetSelect.vue';
 const embeddedItem = ref(null);
 const credentialItem = ref(null);
 const { enabled: directListDelete } = useBusinessRecords('favorite.item');
-const props = defineProps({ sessionKey: { type: String, required: true }, isDesktop: { type: Function, required: true }, setDesktop: { type: Function, required: true } });
-const emit = defineEmits(['changed']);
+const props = defineProps({
+  editTarget: Object,
+  sessionKey: { type: String, required: true },
+  preferredOpenMode: Function,
+  isDesktop: { type: Function, required: true },
+  setDesktop: { type: Function, required: true },
+});
+const emit = defineEmits(['changed', 'edit-started', 'open-login']);
+const canConfigureLogin = ref(false);
+function unavailable(row) {
+  if (row.can_open === false) return '当前账号不在共享范围内';
+  return row.auth_mode === 'oidc' && row.sso_available === false ? row.sso_unavailable_reason || '授权应用不可用' : '';
+}
+function canLogin(row) {
+  return row.can_open !== false && row.auth_mode !== 'oidc' && /^https:\/\//i.test(row.url)
+    && row.request_config?.method !== 'POST' && !row.request_config?.form?.length;
+}
+function enableLoginRule() {
+  form.value.open_mode = 'client';
+  form.value.request_config.method = 'GET';
+}
 const items = ref([]), keyword = ref(''), scope = ref(''), error = ref('');
 const scopeLabels = { personal: '个人收藏', school: '学校共享', college: '学院共享', accounts: '指定人员' };
 const shareScopes = ref(['personal']);
@@ -121,6 +148,7 @@ async function load(page = 1, context = sourceContext()) {
     const data = await contextRequest(context, `/favorite/list?${new URLSearchParams({ keyword: keyword.value, scope: scope.value, page, page_size: 20 })}`);
     if (!currentContext(context) || ticket !== sequence) return;
     items.value = data.items; pagination.value = data.pagination;
+    canConfigureLogin.value = data.can_configure_login === true;
     shareScopes.value = data.share_scopes || (data.can_share ? ['personal', 'school'] : ['personal']);
   } catch (reason) { if (currentContext(context) && ticket === sequence) error.value = reason.message; }
   finally { if (currentContext(context) && ticket === sequence) loading.value = false; }
@@ -169,7 +197,8 @@ async function open(row, mode) {
   const context = sourceContext();
   if (!currentContext(context)) return;
   if (row.can_open === false) return;
-  try { await openExternalLink(row, mode, item => { if (currentContext(context)) embeddedItem.value = item; }); }
+  const openMode = mode || props.preferredOpenMode?.('favorite-link-' + row.id);
+  try { await openExternalLink(row, openMode, item => { if (currentContext(context)) embeddedItem.value = item; }); }
   catch (reason) { if (currentContext(context)) ElMessage.error(reason.message); }
 }
 async function save() {
@@ -185,6 +214,11 @@ async function save() {
       if (!currentContext(context)) return;
     }
     const payload = { ...draft, open_mode: draft.auth_mode === 'oidc' && draft.open_mode === 'current' ? 'client' : draft.open_mode, request_config: draft.auth_mode === 'oidc' ? { method: 'GET', query: [], form: [] } : { ...draft.request_config, form: draft.request_config.method === 'POST' ? draft.request_config.form : [] } };
+    if (payload.request_config.login_form) {
+      if (!/^https:\/\//i.test(payload.url)) throw new Error('表单登录只支持 HTTPS 网址');
+      const rule = payload.request_config.login_form;
+      if (!rule.path || !rule.user_field || !rule.password_field || !rule.submit_field) throw new Error('请填写登录路径、账号输入框、密码输入框与登录按钮');
+    }
     if (payload.scope === 'college' && !payload.college_ids.length) throw new Error('请选择共享学院');
     if (payload.scope === 'accounts' && !payload.account_ids.length) throw new Error('请选择共享人员');
     if (payload.auth_mode === 'oidc' && !payload.sso_client_id) throw new Error('请选择授权应用');
@@ -256,13 +290,18 @@ async function action(row, command) {
 }
 watch(() => props.sessionKey, () => {
   invalidateContext();
+  canConfigureLogin.value = false;
   items.value = []; clientOptions.value = []; dialog.value = false; embeddedItem.value = null; credentialItem.value = null;
   loading.value = false; saving.value = false; uploading.value = false; clientLoading.value = false;
   load(1);
 }, { flush: 'sync' });
 onBeforeUnmount(() => { disposed = true; invalidateContext(); });
 onMounted(() => load(1));
-defineExpose({ editById });
+watch(() => props.editTarget, target => {
+  if (!target) return;
+  emit('edit-started');
+  editById(target.id);
+}, { immediate: true });
 </script>
 
 <style scoped>

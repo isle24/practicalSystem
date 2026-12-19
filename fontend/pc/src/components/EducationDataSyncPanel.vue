@@ -1,7 +1,7 @@
 <script setup>
 import { useListOrder } from '../utils/tableOrder';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ElDialog, ElMessageBox, ElTabPane, ElTabs } from 'element-plus';
+import { ElDialog, ElForm, ElMessageBox, ElTabPane, ElTabs } from 'element-plus';
 import { Download, RefreshCw, Save, Settings } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import RowActionMenu from '../../../shared/components/RowActionMenu.vue';

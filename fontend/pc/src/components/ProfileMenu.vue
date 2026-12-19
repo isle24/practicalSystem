@@ -8,6 +8,7 @@
         <header><strong>{{ name }}</strong><small>{{ role }}</small></header>
         <button type="button" @click="act('settings')"><Settings :size="16" />个人设置</button>
         <button v-if="canLock" type="button" :disabled="accountActionsDisabled" @click="act('lock')"><LockKeyhole :size="16" />锁定客户端</button>
+        <small v-if="switching && !roles.length && !accounts.length" role="status">正在读取可切换的身份…</small>
         <template v-if="accounts.length">
           <button type="button" :disabled="accountActionsDisabled" :aria-expanded="expanded === 'accounts'" @click="toggleGroup('accounts')"><UsersRound :size="16" />切换账号<ChevronDown :size="14" /></button>
           <div v-if="expanded === 'accounts'" class="profile-menu-identities" role="group" aria-label="可切换账号"><button v-for="account in accounts" :key="account.id" type="button" :disabled="accountActionsDisabled" :aria-label="`${accountName(account)}，${accountMeta(account)}，切换账号`" @click="act('switch', account.id)"><strong>{{ accountName(account) }}</strong><small>{{ accountMeta(account) }}</small></button></div>

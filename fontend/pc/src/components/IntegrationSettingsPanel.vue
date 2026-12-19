@@ -1,5 +1,5 @@
 <script setup>
-import { ElCollapse, ElCollapseItem } from 'element-plus';
+import { ElCollapse, ElCollapseItem, ElForm, ElFormItem } from 'element-plus';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { RefreshCw, Save } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';

@@ -42,20 +42,25 @@
       <WechatLogin v-if="loginMethod === 'wechat' && loginPanelActive" ref="wechatLogin" compact :request="request" :public-origin="publicSchoolOrigin" @logged-in="onFreshAuthentication" />
       <IamLogin v-else-if="loginMethod === 'iam' && iamOptions.available && loginPanelActive" ref="iamLogin" :key="publicSchoolOrigin" :request="request" :public-origin="publicSchoolOrigin" :display-name="iamOptions.display_name" @logged-in="onFreshAuthentication" />
       <template v-else-if="loginMethod === 'password'">
+      <form class="login-credentials" @submit.prevent="submitLogin">
       <label>
         <FormFieldLabel :required="true">账号</FormFieldLabel>
-        <input ref="loginNameInput" v-model="loginForm.login_name" :disabled="loginState.loading || loginCaptcha.state.loading" autocomplete="username" placeholder="请输入账号">
+        <input ref="loginNameInput" v-model="loginForm.login_name" :disabled="loginState.loading || loginCaptcha.state.loading" autocomplete="username" autocapitalize="none" :spellcheck="false" placeholder="请输入账号" required>
       </label>
-      <label>
-        <FormFieldLabel :required="true">密码</FormFieldLabel>
-        <input v-model="loginForm.password" :disabled="loginState.loading || loginCaptcha.state.loading" autocomplete="current-password" placeholder="请输入密码" type="password">
-      </label>
+      <div class="login-password-field">
+        <label for="pc-login-password"><FormFieldLabel :required="true">密码</FormFieldLabel></label>
+        <input id="pc-login-password" v-model="loginForm.password" :disabled="loginState.loading || loginCaptcha.state.loading" autocomplete="current-password" placeholder="请输入密码" :type="passwordVisible ? 'text' : 'password'" required>
+        <button type="button" :aria-label="passwordVisible ? '隐藏密码' : '显示密码'" :disabled="loginState.loading" @mousedown.prevent @click="passwordVisible = !passwordVisible">
+          <EyeOff v-if="passwordVisible" :size="18" /><Eye v-else :size="18" />
+        </button>
+      </div>
       <LoginCaptchaInput v-if="loginCaptcha.state.required" v-model="loginCaptcha.state.code" :captcha="loginCaptcha.state.captcha" :busy="loginState.loading || loginCaptcha.state.loading" @refresh="loginCaptcha.refresh" />
       <small v-if="loginCaptcha.state.error" role="alert">{{ loginCaptcha.state.error }}</small>
-      <button type="button" class="login-submit-button" :disabled="loginState.loading || loginCaptcha.state.loading" @click="submitLogin">
+      <button type="submit" class="login-submit-button" :disabled="loginState.loading || loginCaptcha.state.loading">
         <LogIn :size="17" />
         登录
       </button>
+      </form>
       <div v-if="registerState.enabled" class="login-register">
         <button type="button" class="login-secondary-button" @click="toggleRegisterForm">
           {{ registerState.open ? '收起注册' : '注册测试账号' }}
@@ -3055,7 +3060,10 @@
                 <PluginPanel v-else-if="win.module.id === 'pluginCenter'" :can-manage="isSchoolConfigRole()" />
                 <FavoritePanel
                   v-else-if="win.module.id === 'favorite'"
-                  :ref="panel => setFavoritePanelRef(win.id, panel)"
+                  :edit-target="!workspaceFrozen && win.favoriteEdit?.source === workspaceContextKey ? win.favoriteEdit : null"
+                  @edit-started="win.favoriteEdit = null"
+                  @open-login="openFavoriteLogin"
+                  :preferred-open-mode="desktopOpenPreferences.getMode"
                   :key="workspaceContextKey"
                   :session-key="workspaceContextKey"
                   :is-desktop="isFavoriteDesktop"
@@ -3067,7 +3075,7 @@
                 <ListFilterSettings v-else-if="win.module.id === 'config' && win.panel === 'listFilters' && canManageConfig" :key="workspaceContextKey" :catalog="filterCatalog" />
                 <SchoolSettingsPanel v-else-if="win.module.id === 'config' && win.panel === 'schoolAppearance' && canManageConfig" :super-admin="permissionState.context.role_type === 'super_admin' && !permissionState.context.sso_impersonated" @updated="applyLoginPageData" />
                 <CliPolicyPanel v-else-if="win.module.id === 'config' && win.panel === 'cliAuthorization' && canManageConfig" :key="cliSessionKey" :session-key="cliSessionKey" :public-origin="publicSchoolOrigin" />
-                <SsoClientPanel v-else-if="win.module.id === 'config' && win.panel === 'ssoClients' && canManageConfig" />
+                <SsoClientPanel v-else-if="win.module.id === 'config' && win.panel === 'ssoClients' && canManageConfig" :super-admin="permissionState.context.role_type === 'super_admin' && !permissionState.context.sso_impersonated && !permissionState.context.school_demo" />
                 <IamSettingsPanel v-else-if="(win.module.id === 'iamConfig' || (win.module.id === 'config' && win.panel === 'iamConfig')) && hasPermission('iam:manage') && ['super_admin', 'school_admin'].includes(currentRoleType)" :session-key="workspaceContextKey" />
                 <WorkflowSettingsPanel v-else-if="(win.module.id === 'workflow' || (win.module.id === 'config' && win.panel === 'workflowSettings')) && canManageWorkflows" :session-key="workspaceContextKey" />
                 <MessageChannelSettings v-else-if="win.module.id === 'config' && win.panel === 'messageChannels' && canManageConfig" />
@@ -3127,6 +3135,7 @@
                       v-model="messageState.filters.keyword"
                       clearable
                       placeholder="搜索标题、内容、发送人"
+                      @clear="loadMessages(1)"
                       @keyup.enter="loadMessages(1)"
                     />
                     <el-button type="primary" :icon="Search" :loading="messageState.loading" @click="loadMessages(1)">
@@ -3220,9 +3229,7 @@
                               {{ messageLevelText(item.level) }}
                             </el-tag>
                             <em>{{ item.is_read ? `已读 ${item.read_at || ''}` : '未读' }}</em>
-                            <RowActionMenu v-if="item.link_url" :aria-label="`${item.title}的操作`">
-                              <button type="button" @click.stop="openMessageLink(item)">打开关联页面</button>
-                            </RowActionMenu>
+                            <el-button v-if="item.link_url" type="primary" link @click.stop="openMessageLink(item)">查看关联</el-button>
                           </footer>
                         </article>
                       </div>
@@ -3695,6 +3702,7 @@
                       :key="adminState.menu.treeKey"
                       ref="menuTreeRef"
                       class="permission-tree menu-edit-tree"
+                      @vue:mounted="adminState.menu.keyword && filterMenuTree()"
                       :data="adminState.menus"
                       :props="treeProps"
                       node-key="id"
@@ -4387,6 +4395,9 @@
       @open-center="openDownloadCenter"
     />
 
+    <FavoriteAutoLogin v-if="favoriteLoginId && isLoggedIn && !desktopIsLocked && !workspaceFrozen"
+      :key="workspaceContextKey + ':' + favoriteLoginId" :id="favoriteLoginId"
+      @saved="useFavoriteClientWindow" @close="favoriteLoginId = 0" />
     <div
       v-if="desktopContextMenu.visible"
       class="desktop-context-menu"
@@ -4399,6 +4410,9 @@
       <template v-if="desktopContextMenu.module">
         <strong class="desktop-context-title">{{ desktopContextMenu.module.name }}</strong>
         <button type="button" @click="openDesktopContextModule"><LogIn :size="16" /><span>打开</span></button>
+        <button v-if="canSetFavoriteLogin(desktopContextMenu.module)" type="button" @click="openFavoriteLogin(desktopContextMenu.module.favoriteId)">
+          <LockKeyholeOpen :size="16" /><span>设置账号密码</span>
+        </button>
         <small class="desktop-context-caption">打开方式 · 仅当前设备</small>
         <button v-for="option in desktopOpenModeOptions(desktopContextMenu.module)" :key="option.value" type="button" role="menuitemradio" :aria-checked="desktopOpenPreferences.getMode(desktopContextMenu.module.id) === option.value" @click="setDesktopOpenMode(option.value)"><CheckCircle2 :size="16" :class="{ 'desktop-mode-unselected': desktopOpenPreferences.getMode(desktopContextMenu.module.id) !== option.value }" /><span>{{ option.label }}</span></button>
         <button v-if="canEditDesktopModule(desktopContextMenu.module)" type="button" @click="editDesktopContextModule"><Edit3 :size="16" /><span>编辑</span></button>
@@ -4468,6 +4482,7 @@
     </OperationDialog>
 
     <DesktopLauncher
+      v-if="desktopLauncherState.visible"
       v-model:keyword="desktopLauncherState.keyword"
       @reorder="setDesktopModuleOrder"
       :visible="desktopLauncherState.visible"
@@ -4642,7 +4657,7 @@
     <ProfessionImportDialog v-if="professionImportVisible" :visible="true" @close="professionImportVisible = false" @completed="handleProfessionImportCompleted" />
     <WechatBindingGate :show="wechatShow" :state="wechatBinding.state" :status="wechatStatus" :account-name="operatorName" :role-name="roleText" :in-wechat="wechatBinding.inWechat" :binding-url="wechatBindingUrl" :dismissible="!wechatBlocked" @start="wechatBinding.start" @bind="wechatBinding.bind" @recheck="wechatBinding.recheck" @copy="wechatBinding.copyLink" @close="wechatBinding.close" @logout="submitLogout" />
     <OperationDialog :visible="Boolean(currentExternalItem)" title="外部网页" @close="currentExternalItem = null"><EmbeddedExternalPage v-if="currentExternalItem" :item="currentExternalItem" @close="currentExternalItem = null" /></OperationDialog>
-    <DesktopUpdateStatus />
+    <DesktopUpdateStatus v-if="DesktopUpdateStatus" />
     <ReleaseNotice v-if="isLoggedIn && !wechatBlocked" :key="noteSessionKey" :request="request" :session-key="noteSessionKey" :suppressed="desktopLauncherState.visible || Boolean(moduleTour)" @open="openModule(modules.find(item => item.id === 'releaseNotes'))" />
     <Teleport to="body">
       <div v-if="passwordRecoveryVisible && !desktopIsLocked" class="password-recovery-mask" role="dialog" aria-modal="true" aria-label="找回密码" @keydown.esc.prevent="passwordRecoveryVisible = false" @click.self="passwordRecoveryVisible = false">
@@ -4672,9 +4687,7 @@ import { useWechatBinding } from '../../shared/useWechatBinding';
 import { departmentListKey, filterAcademicClasses, filterAcademicProfessions, listProfessions, listDepartments } from '../../shared/academicCascade.js';
 import WechatBindingGate from '../../shared/components/WechatBindingGate.vue';
 import { closeFilePreview, previewFile } from '../../shared/filePreview';
-import DirectiveReader from '../../shared/components/DirectiveReader.vue';
 import ClientDownloadButton from './components/ClientDownloadButton.vue';
-import RemoteAccountSelect from './components/RemoteAccountSelect.vue';
 import { normalizeTimelineCycles, trustedImportHistory } from '../../shared/workflowPresentation';
 import { profileValue, receptionYears } from '../../shared/baseProfile';
 import SchoolDemoSwitcher from '../../shared/components/SchoolDemoSwitcher.vue';
@@ -4687,18 +4700,11 @@ import { useLocalTheme } from './composables/useLocalTheme';
 import { useDesktopBarPreferences } from './composables/useDesktopBarPreferences';
 import { useDesktopOpenPreferences } from './composables/useDesktopOpenPreferences';
 import { sanitizeRichHtml } from '../../shared/richHtml';
-import DesktopBarSettings from './components/DesktopBarSettings.vue';
-import DesktopLockScreen from './components/DesktopLockScreen.vue';
 import { useDesktopLock } from './composables/useDesktopLock';
-import ProfileSettingsLayout from './components/profile/ProfileSettingsLayout.vue';
 import ProfileMenu from './components/ProfileMenu.vue';
-import ModuleAccessDialog from './components/ModuleAccessDialog.vue';
 import FilterToolbar from './components/FilterToolbar.vue';
-import DesktopTitlebar from './components/DesktopTitlebar.vue';
-import WechatLogin from '../../shared/components/WechatLogin.vue';
 import IamLogin from '../../shared/components/IamLogin.vue';
-import EmbeddedExternalPage from './components/EmbeddedExternalPage.vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue';
 import { provideTableFilters } from './utils/tableFilters';
 import { TABLE_WIDTH_SCOPE } from './utils/tableWidths';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -4716,6 +4722,8 @@ import {
   ClipboardList,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileClock,
   FileText,
   FlaskConical,
@@ -4756,24 +4764,18 @@ import {
 } from '@lucide/vue';
 import DesktopWindow from './components/DesktopWindow.vue';
 import { moduleTourKey, tourConfig } from './config/tourConfig';
-import FavoritePanel from './components/FavoritePanel.vue';
-import DesktopUpdateStatus from '../../shared/components/DesktopUpdateStatus.vue';
 import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import { useLoginCaptcha } from '../../shared/composables/useLoginCaptcha';
+import { groupMessagesByDay, messageTimeText, resolveMessageLink } from '../../shared/messageCenter';
 import { useRealtimeMessages } from '../../shared/useRealtimeMessages';
 import ReleaseNotice from '../../shared/components/ReleaseNotice.vue';
 import { openExternalLink } from './utils/externalLinks';
 import { ssoResume, finishSsoResume } from './utils/ssoClient';
-import DesktopLauncher from './components/DesktopLauncher.vue';
 import AdaptiveDesktopGrid from './components/AdaptiveDesktopGrid.vue';
 import AppIcon from '../../shared/components/AppIcon.vue';
 import DockTooltip from './components/DockTooltip.vue';
-import RemoteAcademicSelect from './components/RemoteAcademicSelect.vue';
 import DesktopDownloadTaskStrip from './components/DesktopDownloadTaskStrip.vue';
-import IconUpload from './components/IconUpload.vue';
-import ModuleCollection from './components/ModuleCollection.vue';
-import ModuleSidebar from './components/ModuleSidebar.vue';
 import DepartmentOrderColumn from './components/DepartmentOrderColumn.vue';
 import OperationDialog from './components/OperationDialog.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
@@ -4942,6 +4944,8 @@ import {
   unbindAdminWechat,
 } from './api/system';
 import { asyncPanel } from '../../shared/asyncPanel';
+const { DesktopLockScreen, DesktopTitlebar, DesktopUpdateStatus } = inject('desktopControls', {});
+const DirectiveReader = asyncPanel(() => import('../../shared/components/DirectiveReader.vue'));
 
 const templateOrder = useListOrder(page => loadMessageTemplates(page));
 const logOrder = useListOrder(page => loadLogs(page));
@@ -4949,6 +4953,19 @@ const userLogOrder = useListOrder(page => loadUserDetailPage(page));
 const fileOrder = useListOrder(page => loadFiles(page));
 const statOrder = useListOrder(page => loadStats(page));
 
+const RemoteAccountSelect = asyncPanel(() => import('./components/RemoteAccountSelect.vue'));
+const DesktopLauncher = asyncPanel(() => import('./components/DesktopLauncher.vue'));
+const DesktopBarSettings = asyncPanel(() => import('./components/DesktopBarSettings.vue'));
+const ProfileSettingsLayout = asyncPanel(() => import('./components/profile/ProfileSettingsLayout.vue'));
+const ModuleAccessDialog = asyncPanel(() => import('./components/ModuleAccessDialog.vue'));
+const WechatLogin = asyncPanel(() => import('../../shared/components/WechatLogin.vue'));
+const EmbeddedExternalPage = asyncPanel(() => import('./components/EmbeddedExternalPage.vue'));
+const FavoriteAutoLogin = asyncPanel(() => import('./components/FavoriteAutoLogin.vue'));
+const FavoritePanel = asyncPanel(() => import('./components/FavoritePanel.vue'));
+const RemoteAcademicSelect = asyncPanel(() => import('./components/RemoteAcademicSelect.vue'));
+const IconUpload = asyncPanel(() => import('./components/IconUpload.vue'));
+const ModuleCollection = asyncPanel(() => import('./components/ModuleCollection.vue'));
+const ModuleSidebar = asyncPanel(() => import('./components/ModuleSidebar.vue'));
 const PreviewCacheSettings = asyncPanel(() => import('./components/PreviewCacheSettings.vue'));
 const CliPolicyPanel = asyncPanel(() => import('./components/cli/CliPolicyPanel.vue'));
 const CliAccessEntry = asyncPanel(() => import('./components/cli/CliAccessEntry.vue'));
@@ -5019,6 +5036,7 @@ let unlockVersion = 0;
 const keyword = ref('');
 const clock = ref('');
 const loginNameInput = ref(null);
+const passwordVisible = ref(false);
 const wallpaperSectionRef = ref(null);
 const profileSection = ref('general');
 const menuTreeRef = ref(null);
@@ -6172,8 +6190,8 @@ const { status: realtimeStatus } = useRealtimeMessages({
   backendOrigin: backendUrl('/'),
   invalidate: async (topic) => {
     if (topic !== 'messages' || wechatBlocked.value) return;
-    await loadMessageSummary();
-    if (openWindows.some(win => win.module.id === 'message' && !win.minimized)) await loadMessages(messageState.pagination.page || 1);
+    if (!messageState.loading && openWindows.some(win => win.module.id === 'message' && !win.minimized)) await loadMessages();
+    else await loadMessageSummary();
   },
 });
 function setNotebookRef(id, el) { if (el) notebookRefs.set(id, el); else notebookRefs.delete(id); }
@@ -6433,6 +6451,11 @@ const iamEntryRequested = window.location.hash === '#login=iam';
 const pendingSsoResume = ref(Boolean(ssoResume()));
 const nativeLoginMethod = window.__PRACTICAL_DESKTOP__?.loginMethod;
 const loginMethod = ref(iamEntryRequested ? 'iam' : pendingSsoResume.value ? 'password' : nativeLoginMethod || 'wechat');
+watch(loginMethod, () => {
+  passwordVisible.value = false;
+  loginForm.password = '';
+  registerForm.password = '';
+});
 const loginSwitchLabel = computed(() => loginMethod.value === 'password' ? '企业微信扫码登录' : '账号密码登录');
 const loginEntryBusy = computed(() => loginState.loading || registerState.loading || loginCaptcha.state.loading);
 const iamOptions = reactive({ enabled: false, available: false, display_name: '统一身份认证' });
@@ -6449,7 +6472,8 @@ provide(TABLE_WIDTH_SCOPE, tableWidthScope);
 const desktopBarPreferences = useDesktopBarPreferences(themeScope);
 const desktopOpenScope = computed(() => permissionState.context.account_id ? `${publicSchoolOrigin}:${permissionState.context.school_database_id}:${permissionState.context.account_id}` : '');
 const desktopOpenPreferences = useDesktopOpenPreferences(desktopOpenScope);
-const favoritePanelRefs = new Map();
+const favoriteLoginId = ref(0);
+watch([workspaceContextKey, desktopIsLocked, workspaceFrozen], () => { favoriteLoginId.value = 0; }, { flush: 'sync' });
 const dockShouldAutoHide = computed(() => desktopBarPreferences.state.autoHideDock && hasMaximizedWindow.value);
 const messagePreview = reactive({ loading: false, count: null, items: [], error: '' });
 const currentExternalItem = ref(null);
@@ -6677,7 +6701,7 @@ const courseScoreSheetMetaItems = computed(() => {
     { key: 'location', label: '地点', value: meta.location },
   ];
 });
-const messageGroups = computed(() => groupMessagesByDay(messageState.items));
+const messageGroups = computed(() => groupMessagesByDay([...messageState.items].reverse()));
 const messageUnreadCount = computed(() => Number(messageState.summary.unread || 0));
 const osMessageLabel = computed(() => messageUnreadCount.value ? `消息中心，${messageUnreadCount.value} 条未读` : '消息中心');
 const enabledMessageTemplates = computed(() => messageState.templates.filter(item => item.status === 'enabled'));
@@ -7805,6 +7829,7 @@ function toggleMessageTaskWindow() {
 }
 
 let messageSummaryVersion = 0;
+let messageListController;
 async function loadMessageSummary() {
   if (!isLoggedIn.value || wechatBlocked.value) {
     resetMessageState();
@@ -7826,14 +7851,17 @@ async function loadMessageSummary() {
 }
 
 async function refreshMessageInbox() {
-  await Promise.all([loadMessages(1), loadMessageSummary()]);
+  await loadMessages(1);
 }
 
 async function loadMessages(page = messageState.pagination.page || 1) {
-  if (!isLoggedIn.value || wechatBlocked.value || messageState.loading) {
-    return;
-  }
-
+  if (!isLoggedIn.value || wechatBlocked.value || (messageState.loading && !messageListController)) return;
+  messageListController?.abort();
+  const controller = new AbortController();
+  messageListController = controller;
+  const source = workspaceContextKey.value;
+  const current = () => controller === messageListController && source === workspaceContextKey.value;
+  const summaryVersion = ++messageSummaryVersion;
   messageState.loading = true;
   messageState.message = '';
   try {
@@ -7843,18 +7871,25 @@ async function loadMessages(page = messageState.pagination.page || 1) {
       type: messageState.filters.type,
       status: messageState.filters.status,
       keyword: messageState.filters.keyword,
-    });
+    }, { signal: controller.signal });
+    if (!current()) return;
     messageState.items = data.items || [];
     messageState.pagination = {
       page: Number(data.pagination?.page || page),
       page_size: Number(data.pagination?.page_size || messageState.pagination.page_size),
       total: Number(data.pagination?.total || 0),
     };
-    await loadMessageSummary();
+    if (summaryVersion === messageSummaryVersion) {
+      if (data.summary) messageState.summary = data.summary;
+      else await loadMessageSummary();
+    }
   } catch (error) {
-    messageState.message = error.message;
+    if (current()) messageState.message = error.message;
   } finally {
-    messageState.loading = false;
+    if (controller === messageListController) {
+      messageListController = null;
+      messageState.loading = false;
+    }
   }
 }
 
@@ -7868,7 +7903,11 @@ function resetMessageFilters() {
 }
 
 function resetMessageState() {
+  messageListController?.abort();
+  messageListController = null;
+  messageState.loading = false;
   messageSummaryVersion++;
+  messageState.filters = { type: 'all', status: 'all', keyword: '' };
   messageState.message = '';
   messageState.items = [];
   messageState.summary = {
@@ -7883,6 +7922,7 @@ function resetMessageState() {
 }
 
 function setMessageType(type) {
+  if (messageState.filters.type === type) return;
   messageState.filters.type = type;
   loadMessages(1);
 }
@@ -7894,7 +7934,9 @@ async function handleMessageClick(item) {
 }
 
 async function openMessageLink(item) {
+  const source = workspaceContextKey.value;
   await handleMessageClick(item);
+  if (source !== workspaceContextKey.value || !isLoggedIn.value || wechatBlocked.value) return;
   const link = String(item.link_url || '').trim();
   if (!link) {
     return;
@@ -7904,7 +7946,9 @@ async function openMessageLink(item) {
     handleHashNavigation();
     return;
   }
-  window.open(link, '_blank', 'noopener,noreferrer');
+  const url = resolveMessageLink(link);
+  if (!url) return ElMessage.warning('关联地址无效，请通过业务菜单查找。');
+  window.open(url.href, '_blank', 'noopener,noreferrer');
 }
 
 async function markSingleMessageRead(item) {
@@ -7912,8 +7956,11 @@ async function markSingleMessageRead(item) {
     return;
   }
 
+  const source = workspaceContextKey.value;
   try {
     const data = await markMessagesRead({ ids: [item.target_id] });
+    if (source !== workspaceContextKey.value) return;
+    messageSummaryVersion++;
     item.is_read = true;
     item.read_at = new Date().toLocaleString();
     if (data.summary) {
@@ -7925,19 +7972,19 @@ async function markSingleMessageRead(item) {
       loadMessages(messageState.pagination.page);
     }
   } catch (error) {
-    messageState.message = error.message;
+    if (source === workspaceContextKey.value) messageState.message = error.message;
   }
 }
 
 async function markAllMessagesRead() {
-  if (messageUnreadCount.value <= 0) {
-    return;
-  }
-
+  if (messageUnreadCount.value <= 0 || messageState.loading) return;
+  const source = workspaceContextKey.value;
   messageState.loading = true;
   messageState.message = '';
   try {
     const data = await markMessagesRead({ all: true });
+    if (source !== workspaceContextKey.value) return;
+    messageSummaryVersion++;
     messageState.items = messageState.items.map(item => ({
       ...item,
       is_read: true,
@@ -7953,9 +8000,9 @@ async function markAllMessagesRead() {
       };
     }
   } catch (error) {
-    messageState.message = error.message;
+    if (source === workspaceContextKey.value) messageState.message = error.message;
   } finally {
-    messageState.loading = false;
+    if (source === workspaceContextKey.value) messageState.loading = false;
   }
 }
 
@@ -8389,71 +8436,6 @@ function parseJsonObject(value, label) {
   }
 }
 
-function groupMessagesByDay(items) {
-  const groups = new Map();
-  const sortedItems = [...(items || [])].sort((a, b) => {
-    const timeA = new Date(String(a.created_at || '').replace(' ', 'T')).getTime() || 0;
-    const timeB = new Date(String(b.created_at || '').replace(' ', 'T')).getTime() || 0;
-    if (timeA !== timeB) {
-      return timeA - timeB;
-    }
-    return Number(a.target_id || 0) - Number(b.target_id || 0);
-  });
-  sortedItems.forEach((item) => {
-    const key = messageDateKey(item.date_key || item.created_at);
-    if (!groups.has(key)) {
-      groups.set(key, {
-        key,
-        label: messageDayLabel(key),
-        items: [],
-      });
-    }
-    groups.get(key).items.push(item);
-  });
-  return Array.from(groups.values());
-}
-
-function messageDateKey(value) {
-  const text = String(value || '');
-  if (/^\d{4}-\d{2}-\d{2}/.test(text)) {
-    return text.slice(0, 10);
-  }
-  return formatDateKey(new Date());
-}
-
-function messageDayLabel(key) {
-  const today = formatDateKey(new Date());
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = formatDateKey(yesterdayDate);
-  if (key === today) {
-    return '今天';
-  }
-  if (key === yesterday) {
-    return '昨天';
-  }
-  return key;
-}
-
-function messageTimeText(value) {
-  if (value && typeof value === 'object') {
-    return value.time_label || messageTimeText(value.created_at);
-  }
-  const text = String(value || '');
-  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(text)) {
-    return text.slice(11, 16);
-  }
-  return text || '-';
-}
-
-function formatDateKey(date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
-}
-
 function dateRangeText(startDate, endDate) {
   const start = startDate || '-';
   const end = endDate || '-';
@@ -8668,15 +8650,27 @@ function desktopOpenModeOptions(module) {
   return options;
 }
 
+function canSetFavoriteLogin(module) {
+  return module?.type === 'favoriteLink' && module.auth_mode !== 'oidc' && /^https:\/\//i.test(module.url) &&
+    !module.requiresPost && !workspaceFrozen.value && !desktopIsLocked.value;
+}
+
+function openFavoriteLogin(id) {
+  closeDesktopContextMenu();
+  if (workspaceFrozen.value || desktopIsLocked.value || !isLoggedIn.value || wechatBlocked.value) return;
+  favoriteLoginId.value = Number(id);
+}
+
+function useFavoriteClientWindow(id) {
+  if (!desktopOpenPreferences.setMode('favorite-link-' + id, 'client')) {
+    ElMessage.warning('请在此收藏的打开方式中选择客户端窗口');
+  }
+}
+
 function canEditDesktopModule(module) {
   if (!isLoggedIn.value || workspaceFrozen.value) return false;
   if (module?.type === 'favoriteLink') return module.canEdit === true;
   return Number(module?.menuId || 0) > 0 && canManageConfig.value;
-}
-
-function setFavoritePanelRef(id, panel) {
-  if (panel) favoritePanelRefs.set(id, panel);
-  else favoritePanelRefs.delete(id);
 }
 
 async function editDesktopModule(module) {
@@ -8687,9 +8681,7 @@ async function editDesktopModule(module) {
     const favorite = modules.find(item => item.id === 'favorite');
     openModuleWindow(favorite, { reuse: true, direct: true });
     const win = openWindows.find(item => item.module.id === 'favorite');
-    await nextTick();
-    if (source !== workspaceContextKey.value || workspaceFrozen.value) return;
-    await favoritePanelRefs.get(win?.id)?.editById(module.favoriteId);
+    if (win) win.favoriteEdit = { source, id: module.favoriteId };
     return;
   }
   const config = modules.find(item => item.id === 'config');
@@ -9424,7 +9416,7 @@ function openDesktopContextMenu(event) {
   const shortcut = target?.closest('[data-shortcut-id]');
   const module = shortcut?.closest('.desktop-canvas') ? visibleDesktopModules.value.find(item => String(item.id) === shortcut.dataset.shortcutId) : null;
   const width = module ? 216 : 172;
-  const height = module ? 100 + desktopOpenModeOptions(module).length * 34 + (canEditDesktopModule(module) ? 34 : 0) : 136;
+  const height = module ? 100 + desktopOpenModeOptions(module).length * 34 + (canEditDesktopModule(module) ? 34 : 0) + (canSetFavoriteLogin(module) ? 36 : 0) : 136;
   desktopContextMenu.module = module || null;
   desktopContextMenu.x = Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8));
   desktopContextMenu.y = Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8));
@@ -9731,6 +9723,7 @@ async function submitRegister() {
 }
 
 async function submitLogin() {
+  passwordVisible.value = false;
   if (loginState.loading || loginCaptcha.state.loading) {
     return;
   }
@@ -9817,7 +9810,7 @@ function loadDesktopData() {
   loadDesktopShortcuts();
   loadMessageSummary();
   loadProfile();
-  loadSwitchableAccounts();
+  if (hasPermission('config:user')) loadSwitchableAccounts();
 }
 
 
@@ -18541,7 +18534,7 @@ watch(() => [workspaceContextKey.value, wechatBlocked.value], ([, blocked]) => {
   if (accountId && !blocked) {
     if (startupState.loading) return;
     loadMessageSummary();
-    loadSwitchableAccounts();
+    if (hasPermission('config:user')) loadSwitchableAccounts();
     loadDesktopShortcuts();
   } else {
     resetMessageState();
@@ -18601,6 +18594,7 @@ function closeDesktopTransient() {
 function handleCurrentExternal(event) { currentExternalItem.value = event.detail; }
 
 function openPasswordRecovery() {
+  passwordVisible.value = false;
   loginForm.password = '';
   registerForm.password = '';
   passwordRecoveryVisible.value = true;
@@ -18696,6 +18690,7 @@ watch([localTheme.look.personalRevision, localTheme.look.personalAllowed, localT
 
 let desktopRefreshTimer;
 function refreshVisibleDesktop() {
+  if (document.hidden) passwordVisible.value = false;
   if (workspaceFrozen.value || document.hidden || startupState.loading || !isLoggedIn.value || wechatBlocked.value) return;
   if (!desktopLauncherState.loading && Date.now() - desktopLoadedAt >= 55000) loadDesktopShortcuts();
   loadFavorites();

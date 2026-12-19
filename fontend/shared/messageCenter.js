@@ -1,0 +1,39 @@
+import { formatDateKey } from './date';
+
+export function resolveMessageLink(value) {
+  const link = String(value || '').trim();
+  if (!link || /[\u0000-\u001f\u007f]/.test(link)) return null;
+  try {
+    const url = new URL(link, window.location.href);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function groupMessagesByDay(items) {
+  const groups = new Map();
+  const date = new Date();
+  const today = formatDateKey(date);
+  date.setDate(date.getDate() - 1);
+  const yesterday = formatDateKey(date);
+  for (const item of items) {
+    const text = String(item.date_key || item.created_at || '');
+    const key = /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : today;
+    if (!groups.has(key)) {
+      const label = key === today ? '今天' : key === yesterday ? '昨天' : key;
+      groups.set(key, { key, label, items: [] });
+    }
+    groups.get(key).items.push(item);
+  }
+  return Array.from(groups.values());
+}
+
+export function messageTimeText(value) {
+  if (value && typeof value === 'object') {
+    return value.time_label || messageTimeText(value.created_at);
+  }
+  const text = String(value || '');
+  return /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(text) ? text.slice(11, 16) : (text || '-');
+}

@@ -50,7 +50,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ChevronDown, ListFilter, Plus, Search, X } from '@lucide/vue';
-import { ElSelectV2 } from 'element-plus';
 import { keywordRule, parseFilters, useTableFilters } from '../utils/tableFilters';
 import FieldFilterPopover from './FieldFilterPopover.vue';
 

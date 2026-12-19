@@ -6,24 +6,17 @@ import {
   ElCheckboxGroup,
   ElConfigProvider,
   ElEmpty,
-  ElForm,
-  ElFormItem,
   ElInput,
-  ElInputNumber,
   ElLoading,
   ElMessage,
   ElOption,
   ElPagination,
-  ElProgress,
   ElRadioButton,
   ElRadioGroup,
-  ElSegmented,
   ElSelect,
-  ElSelectV2,
   ElSwitch,
   ElTableColumn,
   ElTag,
-  ElTree,
 } from 'element-plus';
 import 'element-plus/es/components/alert/style/css.mjs';
 import 'element-plus/es/components/button/style/css.mjs';
@@ -100,6 +93,11 @@ if (import.meta.env.MODE === 'desktop' && window.__PRACTICAL_DESKTOP__?.platform
 app.component('PageHeading', PageHeading);
 app.component('ListPagination', ListPagination);
 app.component('ElTable', LocalWidthTable);
+app.component('ElTree', defineAsyncComponent(() => import('element-plus/es/components/tree/index.mjs')));
+app.component('ElSelectV2', defineAsyncComponent(() => import('element-plus/es/components/select-v2/index.mjs')));
+app.component('ElInputNumber', defineAsyncComponent(() => import('element-plus/es/components/input-number/index.mjs')));
+app.component('ElSegmented', defineAsyncComponent(() => import('element-plus/es/components/segmented/index.mjs')));
+app.component('ElProgress', defineAsyncComponent(() => import('element-plus/es/components/progress/index.mjs')));
 app.component('ElDatePicker', defineAsyncComponent(() => import('element-plus/es/components/date-picker/index.mjs')));
 
 [
@@ -109,24 +107,26 @@ app.component('ElDatePicker', defineAsyncComponent(() => import('element-plus/es
   ElCheckboxGroup,
   ElConfigProvider,
   ElEmpty,
-  ElForm,
-  ElFormItem,
   ElInput,
-  ElInputNumber,
   ElOption,
   ElPagination,
-  ElProgress,
   ElRadioButton,
   ElRadioGroup,
-  ElSegmented,
   ElSelect,
-  ElSelectV2,
   ElSwitch,
   ElTableColumn,
   ElTag,
-  ElTree,
 ].forEach(component => app.component(component.name, component));
 
 app.use(ElLoading);
 
-app.mount('#app');
+if (window.__PRACTICAL_DESKTOP__) {
+  import('./desktopControls').then(controls => {
+    app.provide('desktopControls', controls);
+    app.mount('#app');
+  }, () => {
+    document.getElementById('app').textContent = '客户端组件加载失败，请重新打开学校窗口。';
+  });
+} else {
+  app.mount('#app');
+}

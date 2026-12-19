@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { ElForm, ElFormItem, ElMessageBox } from 'element-plus';
 import { List, Plus, RefreshCw, X } from '@lucide/vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { workflowEntityLabels as labels } from '../../../shared/workflowPresentation';

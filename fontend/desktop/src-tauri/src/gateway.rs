@@ -858,7 +858,7 @@ async fn handle(State(state): State<Arc<GatewayState>>, request: Request) -> Res
             } else if vault {
                 crate::credential_vault::configure(connection, &input).await
             } else if credentials {
-                crate::favorite_auth::configure(connection, &input).await
+                crate::favorite_auth::configure(&state.app, &state.owner, connection, &input).await
             } else {
                 crate::preview_cache::configure(&state.app, &input).await
             };

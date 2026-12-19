@@ -5224,6 +5224,35 @@ img.app-glyph:not(.menu-artwork) {
   .login-panel { padding-inline: 14px; }
 }
 
+.login-credentials {
+  display: grid;
+  gap: inherit;
+  min-width: 0;
+}
+
+.login-password-field {
+  position: relative;
+  display: grid;
+  gap: 7px;
+}
+
+.login-password-field #pc-login-password { width: 100%; padding-right: 44px; }
+.login-password-field button {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.login-password-field button:hover { color: var(--primary); }
+
 .login-panel label {
   display: grid;
   gap: 7px;

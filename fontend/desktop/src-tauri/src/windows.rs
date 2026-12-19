@@ -89,6 +89,7 @@ pub fn build(
                         checkWeComRunning:url=>bridge('external',{{url,mode:'wechat-running'}})
                     }} : {{}}),
                     openSso:(favorite_id,mode='client')=>bridge('sso',{{favorite_id,mode}}),
+                    supportsFavoriteLogin:true,
                     favoriteCredentials:(id,action,profile)=>bridge('favorite-credentials',{{id,action,profile}}),
                     credentialVault:(action,payload={{}})=>bridge('credential-vault',{{action,...payload}}),
                     agent:(action,payload={{}})=>bridge('agent',{{...payload,action}}),

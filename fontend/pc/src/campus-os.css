@@ -35,12 +35,12 @@
   --el-text-color-placeholder: var(--ui-text-muted);
   --el-component-size: var(--ui-control-h-md);
   --el-component-size-small: var(--ui-control-h-sm);
-  --os-wallpaper: url("../../shared/assets/liquid-glass-light.jpg");
+  --os-wallpaper: url("../../shared/assets/liquid-glass-light.webp");
   --os-wallpaper-tint: rgb(234 242 253 / .26);
 }
 
 :root[data-ui-style="campus_os"][data-theme="dark"] {
-  --os-wallpaper: url("../../shared/assets/liquid-glass-dark.jpg");
+  --os-wallpaper: url("../../shared/assets/liquid-glass-dark.webp");
   --os-wallpaper-tint: rgb(9 16 32 / .14);
 }
 

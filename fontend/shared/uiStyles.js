@@ -124,7 +124,7 @@ export function useUiStyle(scope, refreshSchool, policyReady = ref(true)) {
     if (event.key === schoolIconsKey || event.key === null) schoolMenuIcons.value = cachedSchoolIcons();
     if (scope.value && (event.key === localThemeKey(scope.value) || event.key === null)) restoreLocal(scope.value);
   }
-  const refreshVisible = () => { if (scope.value && !document.hidden) refreshSchool(); };
+  const refreshVisible = () => { if (scope.value && !document.hidden && navigator.onLine !== false) refreshSchool(); };
   const refreshTimer = window.setInterval(refreshVisible, 60000);
   document.addEventListener('visibilitychange', refreshVisible);
   window.addEventListener('online', refreshVisible);

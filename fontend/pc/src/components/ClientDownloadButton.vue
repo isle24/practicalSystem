@@ -1,12 +1,13 @@
 <script setup>
 import { ref } from 'vue';
 import { Download } from '@lucide/vue';
-import ClientPackages from '../../../shared/components/ClientPackages.vue';
+import { asyncPanel } from '../../../shared/asyncPanel';
 import OperationDialog from './OperationDialog.vue';
 import { backendUrl, request } from '../api/client';
 
 defineOptions({ inheritAttrs: false });
 defineProps({ compact: Boolean, textOnly: Boolean });
+const ClientPackages = asyncPanel(() => import('../../../shared/components/ClientPackages.vue'));
 const native = Boolean(window.__PRACTICAL_DESKTOP__);
 const visible = ref(false), loading = ref(false), items = ref([]), error = ref('');
 async function open() {

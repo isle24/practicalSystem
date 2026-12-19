@@ -173,9 +173,9 @@ export function fetchMessageSummary() {
   return request('/message/summary');
 }
 
-export function fetchMessages(params = {}) {
-  const query = new URLSearchParams(params).toString();
-  return request(`/message/list${query ? `?${query}` : ''}`);
+export function fetchMessages(params = {}, options = {}) {
+  const query = new URLSearchParams({ ...params, with_summary: 1 });
+  return request(`/message/list?${query}`, options);
 }
 
 export function fetchMessageTargets(params = {}) {

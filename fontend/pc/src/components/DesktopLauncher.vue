@@ -168,7 +168,7 @@ watch(() => [props.visible, props.keyword, props.modules.length, pageSize.value]
       searchRef.value?.focus();
     });
   }
-});
+}, { immediate: true });
 
 function paginateGroups(groups, capacity) {
   if (!groups.length) {

@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
           assetFileNames: asset => asset.names?.some(name => name.endsWith('.mjs')) ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]',
           manualChunks: {
             vue: ['vue'],
-            element: ['table', 'select', 'select-v2', 'message-box'].map(name => 'element-plus/es/components/' + name + '/index.mjs'),
+            element: ['table', 'select', 'message-box'].map(name => 'element-plus/es/components/' + name + '/index.mjs'),
             icons: ['@lucide/vue'],
           },
         },

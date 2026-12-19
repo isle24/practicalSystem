@@ -165,7 +165,7 @@ import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { listProfessions, listDepartments } from '../../../shared/academicCascade';
 import { Plus } from '@lucide/vue';
-import { ElDescriptions, ElDescriptionsItem, ElMessage, ElMessageBox, ElSelectV2, ElTimeline, ElTimelineItem } from 'element-plus';
+import { ElDescriptions, ElDescriptionsItem, ElForm, ElFormItem, ElMessage, ElMessageBox, ElSelectV2, ElTimeline, ElTimelineItem } from 'element-plus';
 import {
   fetchInternshipMentors,
   fetchInternshipStudentChangeDetail,

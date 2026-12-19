@@ -17,6 +17,7 @@ mod diagnostics;
 mod downloads;
 mod external;
 mod favorite_auth;
+mod favorite_login;
 mod gateway;
 mod input_activity;
 #[cfg(target_os = "macos")]

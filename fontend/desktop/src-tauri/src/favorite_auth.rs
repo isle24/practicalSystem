@@ -105,8 +105,19 @@ async fn favorite(connection: &Connection, id: u64) -> Result<Value, String> {
 }
 
 /// 仅返回是否保存，不把原凭据返回网页。
-pub async fn configure(connection: &Connection, input: &Value) -> Result<Value, String> {
+pub async fn configure(
+    app: &AppHandle,
+    owner: &str,
+    connection: &Connection,
+    input: &Value,
+) -> Result<Value, String> {
     let favorite = favorite(connection, input["id"].as_u64().unwrap_or(0)).await?;
+    if input["action"]
+        .as_str()
+        .is_some_and(|action| action.starts_with("login-"))
+    {
+        return crate::favorite_login::configure(app, owner, connection, &favorite, input).await;
+    }
     match input["action"].as_str().unwrap_or("") {
         "status" => {
             Ok(json!({"stored":credential_vault::profile(connection,&favorite).await?.is_some()}))
@@ -136,7 +147,20 @@ pub async fn open(
         return Err("请使用授权入口打开此收藏".into());
     }
     let mut url = Url::parse(favorite["url"].as_str().unwrap_or("")).map_err(|_| "收藏地址无效")?;
-    let profile = if url.scheme() == "https" {
+    if favorite["can_open"] == false {
+        return Err("当前账号无权打开此收藏".into());
+    }
+    let config = &favorite["request_config"];
+    let query: Vec<Pair> = serde_json::from_value(config["query"].clone()).unwrap_or_default();
+    for pair in query {
+        url.query_pairs_mut().append_pair(&pair.key, &pair.value);
+    }
+    if mode == "client"
+        && crate::favorite_login::open(app, connection, &favorite, &url, owner, cancel)?
+    {
+        return Ok(());
+    }
+    let profile = if url.scheme() == "https" && config["login_form"].is_null() {
         credential_vault::profile(connection, &favorite)
             .await?
             .unwrap_or_default()
@@ -144,11 +168,6 @@ pub async fn open(
         Profile::default()
     };
     validate(&profile)?;
-    let config = &favorite["request_config"];
-    let query: Vec<Pair> = serde_json::from_value(config["query"].clone()).unwrap_or_default();
-    for pair in query {
-        url.query_pairs_mut().append_pair(&pair.key, &pair.value);
-    }
     let mut form: Vec<Pair> = serde_json::from_value(config["form"].clone()).unwrap_or_default();
     for pair in &profile.form {
         form.retain(|item| item.key != pair.key);
