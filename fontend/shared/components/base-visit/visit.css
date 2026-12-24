@@ -18,6 +18,13 @@
 .visit-ui .visit-block { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
 .visit-ui .visit-block h3 { font-size:15px; line-height:1.4; margin:0; color:inherit; }
 .visit-ui .visit-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:14px 18px; }
+.visit-ui .visit-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 18px; margin:0; }
+.visit-ui .visit-facts > div { min-width:0; display:grid; grid-template-columns:minmax(0,min(34%,10em)) minmax(0,1fr); gap:10px; align-content:start; }
+.visit-ui .visit-facts dt { font-size:13px; color:var(--visit-muted); }
+.visit-ui .visit-facts dd { margin:0; white-space:pre-wrap; }
+.visit-ui .visit-contacts { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.visit-ui .visit-contacts .visit-field { align-self:stretch; }
+.visit-ui .visit-contacts .visit-field > .form-field-label { flex:1; }
 .visit-ui .visit-field { display:flex; flex-direction:column; gap:6px; min-width:0; align-self:start; }
 .visit-ui .visit-field > .form-field-label { flex:1; align-content:start; }
 .visit-ui .visit-field > span:not(.form-field-label) { white-space:pre-wrap; }
@@ -52,5 +59,11 @@
 .visit-ui.visit-footer.mobile .visit-actions > button { flex:1 1 0; padding:6px 1px; }
 @media(max-width:670px) {
   .visit-ui .visit-grid { grid-template-columns:minmax(0,1fr); }
+  .visit-ui .visit-facts { grid-template-columns:minmax(0,1fr); }
+  .visit-ui .visit-contacts { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 10px; }
+  .visit-ui .visit-contacts .visit-field:last-child { grid-column:1/-1; }
   .visit-ui .visit-field > .form-field-label { flex:none; }
+}
+@media(max-width:359px) {
+  .visit-ui .visit-contacts .visit-field:not(:last-child) .form-field-label-heading { display:grid; gap:2px; }
 }

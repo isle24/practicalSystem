@@ -43,6 +43,8 @@
         layout="prev, pager, next"
         :current-page="pagination.page || 1"
         :page-size="pagination.page_size || 20"
+        :disabled="loading"
+        @update:page-size="size => emit('update:pagination', { ...pagination, page: 1, page_size: size })"
         :total="pagination.total || 0"
         @current-change="page => emit('page-change', page)"
       />
@@ -97,7 +99,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['page-change', 'refresh', 'timeline']);
+const emit = defineEmits(['update:pagination', 'page-change', 'refresh', 'timeline']);
 
 function cardTitle(row) {
   return row.title || row.arrangement_title || row.course_name || row.student_name || row.name || (row.id ? `记录 ${row.id}` : '记录');

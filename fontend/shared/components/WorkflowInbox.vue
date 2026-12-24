@@ -1,4 +1,5 @@
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import WorkflowHistory from './WorkflowHistory.vue';
 import ExpenseExcelTools from './ExpenseExcelTools.vue';
@@ -135,7 +136,7 @@ defineExpose({ load });
           </button>
         </div>
       </template>
-      <footer v-if="total"><span>共 {{ total }} 条</span><template v-if="total > pageSize"><button :disabled="busy || page <= 1" @click="page--; load()">上一页</button><span>{{ page }} / {{ Math.max(1, Math.ceil(total / pageSize)) }}</span><button :disabled="busy || page * pageSize >= total" @click="page++; load()">下一页</button></template></footer>
+      <footer v-if="total"><span>共 {{ total }} 条</span><PageSizeSelect v-model="pageSize" :disabled="busy" @update:model-value="page = 1; load()" /><template v-if="total > pageSize"><button :disabled="busy || page <= 1" @click="page--; load()">上一页</button><span>{{ page }} / {{ Math.max(1, Math.ceil(total / pageSize)) }}</span><button :disabled="busy || page * pageSize >= total" @click="page++; load()">下一页</button></template></footer>
     </template>
   </section>
 </template>

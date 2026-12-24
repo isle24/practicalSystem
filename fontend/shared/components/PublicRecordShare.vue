@@ -1,7 +1,7 @@
 <template>
   <details class="record-share">
     <summary>分享走访记录<span v-if="expires"> · 有效至 {{ expires }}</span></summary>
-    <p>任何持链接者都能查看最新的基地名称、走访时间、新闻链接和三项正文。人员字段、附件不公开，请先检查正文及新闻链接中的个人信息。</p>
+    <p>任何持链接者都能查看最新的基地名称、走访时间、新闻链接和已填写的正文。人员字段、照片、录音及其他附件不公开，请先检查正文及新闻链接中的个人信息。</p>
     <div class="share-controls">
       <label>有效期（1 至 365 天）<input v-model.number="days" type="number" min="1" max="365" step="1" required aria-label="分享有效天数"></label>
       <button type="button" :disabled="busy || !Number.isInteger(days) || days < 1 || days > 365" @click="manage('create')">{{ expires ? '生成新链接并停用旧链接' : '生成只读链接' }}</button>

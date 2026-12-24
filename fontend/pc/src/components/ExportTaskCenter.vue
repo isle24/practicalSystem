@@ -71,7 +71,7 @@
           size="small"
           layout="prev, pager, next"
           :current-page="pagination.page"
-          :page-size="pagination.page_size"
+          v-model:page-size="pagination.page_size"
           :total="pagination.total"
           @current-change="loadTasks"
         />

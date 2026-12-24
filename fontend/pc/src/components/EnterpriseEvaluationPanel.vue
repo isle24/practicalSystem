@@ -12,7 +12,7 @@
       :filters="listFilters"
       :filter-values="filters"
       :loading="loading"
-      :pagination="list.pagination"
+      v-model:pagination="list.pagination"
       :rows="list.items" delete-resource="internship.enterpriseEvaluation"
       storage-key="internship-enterprise-evaluations"
       @filter-change="updateFilter"
@@ -241,7 +241,7 @@ async function loadRule() {
 }
 
 function queryParams(page) {
-  const params = { page, page_size: 20 };
+  const params = { page, page_size: list.pagination.page_size };
   Object.entries(filters).forEach(([key, value]) => {
     if (value !== '' && value !== null && value !== undefined) params[key] = value;
   });

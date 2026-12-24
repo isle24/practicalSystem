@@ -1,7 +1,8 @@
 <template>
   <section class="internship-dialog-component base-form-component">
     <div>
-      <el-alert v-if="!readonly && detail.application?.blocked" :title="detail.application.blocked" type="warning" :closable="false" show-icon />
+      <p v-if="detail.can_direct_edit">保存后直接更新基地扩展资料。负责人和所属学院不可在此更换。</p>
+      <el-alert v-else-if="!readonly && detail.application?.blocked" :title="detail.application.blocked" type="warning" :closable="false" show-icon />
       <p v-else-if="!readonly && detail.application">{{ detail.application.status === 'wait' ? '正在申报，审批结束或撤销后可编辑。' : (detail.application.exempt ? '管理员免审，保存后立即生效。' : '审批流程为提交人 → ' + detail.application.steps + '。') }}变更负责人请进入「基地申报」。</p>
       <TextTabs v-model="activeTab" :items="tabs" class="base-detail-tabs" />
     </div>
@@ -33,7 +34,7 @@
               <article><span>合作单位</span><strong>{{ companyText }}</strong></article>
               <article><span>基地类别</span><strong>{{ valueText(local.category) }}</strong></article>
               <article><span>基地面积</span><strong>{{ valueText(local.area, ' 平方米') }}</strong></article>
-              <article><span>可接收人数</span><strong>{{ valueText(local.capacity, ' 人') }}</strong></article>
+              <article><span>单次可容纳人数</span><strong>{{ valueText(local.capacity, ' 人') }}</strong></article>
               <article><span>年均接收人数</span><strong>{{ valueText(local.annual_student_count, ' 人') }}</strong></article>
               <article><span>当前接收人数</span><strong>{{ valueText(local.current_student_count, ' 人') }}</strong></article>
               <article><span>负责人性别</span><strong>{{ valueText(local.manager.gender) }}</strong></article>
@@ -54,15 +55,20 @@
 
         <div v-else class="operation-form base-main-form">
           <label>
-            <FormFieldLabel :required="!local.id" help="最多 180 字">基地名称</FormFieldLabel>
+            <FormFieldLabel :required="!local.id || !!detail.application || !!detail.can_direct_edit" help="最多 180 字">基地名称</FormFieldLabel>
             <input v-model.trim="local.name" maxlength="180" placeholder="请输入基地名称">
           </label>
           <label v-if="local.base_type === 'long_term'"><FormFieldLabel :required="false">基地编号</FormFieldLabel><input v-model="local.code"></label>
           <label><FormFieldLabel :required="false">是否立项</FormFieldLabel><el-switch v-model="local.is_project_approved" active-text="已立项" inactive-text="未立项" aria-label="是否立项" /></label>
+          <label v-if="local.is_project_approved && !detail.item?.is_project_approved && (detail.can_direct_edit || detail.application)">
+            <FormFieldLabel :required="!!detail.application?.required_fields?.includes('project_time')" help="最多 40 字，按实际立项时间填写">立项时间</FormFieldLabel>
+            <input v-model.trim="local.project_time" maxlength="40">
+          </label>
           <label><FormFieldLabel :required="false">启用状态</FormFieldLabel><el-switch v-model="local.status" :disabled="detail.profile?.base_state === '非正常'" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="关闭" aria-label="基地启用状态" /></label>
           <label>
             <FormFieldLabel :required="false">所属学院</FormFieldLabel>
-            <el-select v-model="local.dep_id" :disabled="!!detail.application" clearable filterable placeholder="请选择所属学院">
+            <input v-if="detail.can_direct_edit" :value="departmentText" readonly>
+            <el-select v-else v-model="local.dep_id" :disabled="!!detail.application" clearable filterable placeholder="请选择所属学院">
               <el-option v-for="item in options.departments || []" :key="item.dep_id" :label="item.dep_name" :value="item.dep_id" />
             </el-select>
           </label>
@@ -71,8 +77,8 @@
             <el-select-v2 v-model="local.profession_ids" :options="professionOptions" :props="{ label: 'profession_name', value: 'profession_id' }" multiple collapse-tags collapse-tags-tooltip filterable placeholder="请选择服务专业" />
           </label>
           <div class="base-address-label span-2"><FormFieldLabel :required="local.base_type === 'temporary'">基地所在地址</FormFieldLabel><BaseAddressField :model-value="local" /></div>
-          <div class="base-address-label span-2"><FormFieldLabel :required="local.base_type === 'temporary'">服务课程</FormFieldLabel><BaseCourseField v-model="local.course_ids" :selected="detail.courses || []" :departments="options.departments || []" :dep-id="local.dep_id" :legacy-text="detail.courses?.length ? '' : local.service_courses" /></div>
-          <label><FormFieldLabel :required="local.base_type === 'temporary'">基地负责人</FormFieldLabel><input v-if="detail.application" :value="detail.item.manager_name" readonly><BaseManagerSelect v-else v-model="local.manager_account_id" :selected="local.manager" @change="selectManager" /></label>
+          <div class="base-address-label span-2"><FormFieldLabel :required="local.base_type === 'temporary'">服务课程</FormFieldLabel><BaseCourseField v-model="local.course_ids" :managed-base-id="detail.can_direct_edit ? Number(local.id) : null" :selected="detail.courses || []" :departments="options.departments || []" :dep-id="local.dep_id" :legacy-text="detail.courses?.length ? '' : local.service_courses" /></div>
+          <label><FormFieldLabel :required="local.base_type === 'temporary'">基地负责人</FormFieldLabel><input v-if="detail.application || detail.can_direct_edit" :value="detail.item.manager_name" readonly><BaseManagerSelect v-else v-model="local.manager_account_id" :selected="local.manager" @change="selectManager" /></label>
           <label><FormFieldLabel :required="false">负责人电话</FormFieldLabel><input v-model="local.manager.phone"></label>
           <template v-if="local.base_type === 'long_term'">
             <label>
@@ -81,7 +87,7 @@
             </label>
             <label><FormFieldLabel :required="false">基地类别</FormFieldLabel><input v-model="local.category"></label>
             <label><FormFieldLabel :required="false">基地面积（平方米）</FormFieldLabel><input v-model="local.area" type="number" min="0"></label>
-            <label><FormFieldLabel :required="false">可接收人数</FormFieldLabel><input v-model="local.capacity" type="number" min="0"></label>
+            <label><FormFieldLabel :required="false">单次可容纳人数</FormFieldLabel><input v-model="local.capacity" type="number" min="0" max="4294967295" step="1"></label>
             <label><FormFieldLabel :required="false">年均接收人数</FormFieldLabel><input v-model="local.annual_student_count" type="number" min="0"></label>
             <label><FormFieldLabel :required="false">当前接收人数</FormFieldLabel><input v-model="local.current_student_count" type="number" min="0"></label>
             <label>
@@ -104,7 +110,7 @@
           v-model="local.teachers"
           title="校内指导教师"
           :readonly="readonly"
-          directory
+          :directory="!detail.can_direct_edit"
           :can-sync="canSyncTeachers"
         />
         <BasePersonRows v-model="local.mentors" title="企业指导教师" :readonly="readonly" />
@@ -116,7 +122,7 @@
             <div><strong>既有实习基地</strong><small>维护已有合作基础和合作内容</small></div>
             <el-button v-if="!readonly" :icon="Plus" size="small" @click="addExistingSite">新增</el-button>
           </header>
-          <el-table width-storage-key="internship-base-form:local-existing-sites" v-if="readonly && local.existing_sites.length" :data="local.existing_sites" stripe size="small">
+          <el-table local-pagination width-storage-key="internship-base-form:local-existing-sites" v-if="readonly && local.existing_sites.length" :data="local.existing_sites" stripe size="small">
             <el-table-column type="index" label="序号" width="66" align="center" />
             <el-table-column prop="site_name" label="基地名称" min-width="200" />
             <el-table-column prop="cooperation" label="合作内容" min-width="320" show-overflow-tooltip />
@@ -185,7 +191,7 @@
             <div class="base-declaration-data-grid">
               <section>
                 <header><strong>经费预算</strong><small>合计 {{ declarationBudgetTotal(declaration) }}</small></header>
-                <el-table width-storage-key="internship-base-form:declaration-budgets" v-if="declaration.budgets.length" :data="declaration.budgets" stripe size="small">
+                <el-table local-pagination width-storage-key="internship-base-form:declaration-budgets" v-if="declaration.budgets.length" :data="declaration.budgets" stripe size="small">
                   <el-table-column type="index" label="序号" width="66" align="center" />
                   <el-table-column prop="item_name" label="项目" min-width="180" />
                   <el-table-column label="金额" width="130"><template #default="{ row }">{{ moneyValueText(row.amount) }}</template></el-table-column>
@@ -194,7 +200,7 @@
               </section>
               <section>
                 <header><strong>历年接纳人数</strong><small>年度申报快照</small></header>
-                <el-table width-storage-key="internship-base-form:declaration-reception-stats" v-if="declaration.reception_stats.length" :data="declaration.reception_stats" stripe size="small">
+                <el-table local-pagination width-storage-key="internship-base-form:declaration-reception-stats" v-if="declaration.reception_stats.length" :data="declaration.reception_stats" stripe size="small">
                   <el-table-column type="index" label="序号" width="66" align="center" />
                   <el-table-column prop="stat_year" label="年份" min-width="100" />
                   <el-table-column prop="student_count" label="接纳人数" min-width="110" />
@@ -219,7 +225,7 @@
             <div><strong>预算明细</strong><small>合计 {{ budgetTotalText }}</small></div>
             <el-button v-if="!readonly" :icon="Plus" size="small" @click="addBudget">新增</el-button>
           </header>
-          <el-table width-storage-key="internship-base-form:local-budgets" v-if="readonly && local.budgets.length" :data="local.budgets" stripe size="small">
+          <el-table local-pagination width-storage-key="internship-base-form:local-budgets" v-if="readonly && local.budgets.length" :data="local.budgets" stripe size="small">
             <el-table-column type="index" label="序号" width="66" align="center" />
             <el-table-column prop="item_name" label="项目" min-width="160" />
             <el-table-column prop="content" label="内容" min-width="260" show-overflow-tooltip />
@@ -243,7 +249,7 @@
     <footer class="internship-component-footer">
       <el-button @click="emit('cancel')">关闭</el-button>
       <el-button v-if="!readonly" type="primary" :icon="Save" :loading="loading" :disabled="loading || detail.application?.status === 'wait' || !!detail.application?.blocked" @click="submit">
-        {{ detail.application ? (detail.application.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}
+        {{ detail.can_direct_edit ? '保存修改' : detail.application ? (detail.application.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}
       </el-button>
     </footer>
   </section>
@@ -280,6 +286,7 @@ const local = reactive(emptyForm());
 const activeTab = ref('profile');
 const professionOptions = computed(() => {
   const depId = Number(local.dep_id || 0);
+  if (props.detail.can_direct_edit) return props.detail.available_professions || [];
   return (props.options.professions || []).filter(item => !depId || Number(item.dep_id) === depId);
 });
 const tabs = computed(() => {
@@ -349,6 +356,7 @@ function emptyForm(detail = {}) {
     base_type: item.base_type || 'long_term',
     status: item.status || 'enabled',
     is_project_approved: item.is_project_approved === true || item.is_project_approved === 1,
+    project_time: ['否', '未立项'].includes(detail.profile?.project_time) ? '' : detail.profile?.project_time || '',
     name: item.name || '',
     code: item.code || '',
     company_id: item.company_id || null,

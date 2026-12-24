@@ -280,7 +280,9 @@ async fn protected_post_response(
         .header("x-csrf-token", csrf)
         .header("x-request-token", uuid::Uuid::new_v4().to_string())
         .timeout(std::time::Duration::from_secs(
-            if stream || path == "api/client-agent/transcribe" {
+            if stream || path == "api/client-agent/model" {
+                165
+            } else if path == "api/client-agent/transcribe" {
                 55
             } else {
                 45

@@ -1,4 +1,4 @@
-use super::{http_failure, Failure, Progress};
+use super::{http_failure, Failure, Progress, ReplyFormat};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -12,10 +12,93 @@ struct ToolCall {
 }
 
 #[derive(Default)]
-struct Completion {
+pub(super) struct Parts {
     text: String,
     reasoning: String,
-    summary: String,
+    pub summary: String,
+}
+
+impl Parts {
+    pub fn append(&mut self, delta: &Value) {
+        if let Some(value) = ["reasoning_content", "reasoning", "thinking"]
+            .iter()
+            .filter_map(|field| delta[*field].as_str())
+            .find(|value| !value.is_empty())
+        {
+            self.reasoning.push_str(value);
+        }
+        if let Some(value) = delta["reasoning_summary"].as_str() {
+            self.summary.push_str(value);
+        }
+        let before = self.text.len();
+        if let Some(value) = delta["content"].as_str() {
+            self.text.push_str(value);
+        }
+        for part in delta["content"].as_array().into_iter().flatten() {
+            let Some(text) = part["text"].as_str().or_else(|| part["thinking"].as_str()) else {
+                continue;
+            };
+            match part["type"].as_str() {
+                Some("text" | "output_text") => self.text.push_str(text),
+                Some("thinking" | "reasoning" | "reasoning_content") => {
+                    self.reasoning.push_str(text)
+                }
+                Some("reasoning_summary") => self.summary.push_str(text),
+                _ => (),
+            }
+        }
+        if before == self.text.len() {
+            if let Some(value) = delta["refusal"].as_str() {
+                self.text.push_str(value);
+            }
+        }
+    }
+
+    pub fn split(&self, format: ReplyFormat, finish: Option<&str>) -> (&str, String) {
+        let text = self.text.trim_start();
+        let mut reasoning = self.reasoning.clone();
+        let implicit = format.qwen && format.thinking && reasoning.is_empty();
+        if text.starts_with("<think>") || implicit {
+            let raw = text.strip_prefix("<think>").unwrap_or(text);
+            if let Some((thought, answer)) = raw.split_once("</think>") {
+                reasoning.push_str(thought.trim());
+                return (answer.trim_start_matches(['\r', '\n']), reasoning);
+            }
+            if !implicit || text.starts_with("<think>") || finish == Some("length") {
+                let mut thought = raw;
+                if finish.is_none() {
+                    for i in (1.."</think>".len()).rev() {
+                        if let Some(prefix) = raw.strip_suffix(&"</think>"[..i]) {
+                            thought = prefix;
+                            break;
+                        }
+                    }
+                }
+                reasoning.push_str(thought);
+                return ("", reasoning);
+            }
+            if finish.is_none() {
+                return ("", reasoning);
+            }
+        }
+        if finish.is_none()
+            && ("<think>".starts_with(text) || (format.qwen && "<tool_call>".starts_with(text)))
+        {
+            return ("", reasoning);
+        }
+        let content = if format.qwen {
+            self.text.trim_start_matches(['\r', '\n'])
+        } else {
+            &self.text
+        };
+        (content, reasoning)
+    }
+}
+
+#[derive(Default)]
+struct Completion {
+    parts: Parts,
+    format: ReplyFormat,
     calls: BTreeMap<usize, ToolCall>,
     usage: Value,
     finish_reason: Option<String>,
@@ -47,6 +130,12 @@ impl Completion {
         progress: &mut impl FnMut(Progress<'_>),
     ) -> Result<bool, Failure> {
         if data == b"[DONE]" {
+            if self.finish_reason.is_none()
+                && self.calls.is_empty()
+                && !self.parts.text.contains("<tool_call>")
+            {
+                self.finish_reason = Some("stop".into());
+            }
             return Ok(true);
         }
         let frame: Value =
@@ -54,9 +143,9 @@ impl Completion {
         if frame["error"].is_object() {
             let failure = http_failure(400, &frame, false);
             return Err(
-                if (!self.text.is_empty()
-                    || !self.reasoning.is_empty()
-                    || !self.summary.is_empty()
+                if (!self.parts.text.is_empty()
+                    || !self.parts.reasoning.is_empty()
+                    || !self.parts.summary.is_empty()
                     || !self.calls.is_empty())
                     && failure.unsupported_stream()
                 {
@@ -79,39 +168,60 @@ impl Completion {
             return Ok(false);
         }
         let delta = &choice["delta"];
-        if let Some(fragment) = delta["reasoning_content"]
-            .as_str()
-            .filter(|text| !text.is_empty())
-        {
-            self.reasoning.push_str(fragment);
-            progress(Progress::Thinking(
-                &public_text(&self.reasoning, key, false),
-                false,
-                false,
-            ));
+        let before = (
+            self.parts.text.len(),
+            self.parts.reasoning.len(),
+            self.parts.summary.len(),
+        );
+        self.parts.append(delta);
+        if self.parts.text.len() != before.0 || self.parts.reasoning.len() != before.1 {
+            let (text, reasoning) = self.parts.split(self.format, None);
+            if !reasoning.is_empty() && (text.is_empty() || self.parts.reasoning.len() != before.1)
+            {
+                progress(Progress::Thinking(
+                    &public_text(&reasoning, key, false),
+                    false,
+                    false,
+                ));
+            }
+            let pending_call = self.format.qwen
+                && (text.trim_start().starts_with("<tool_call>")
+                    || "<tool_call>".starts_with(text.trim_start()));
+            if !text.is_empty() && !pending_call {
+                progress(Progress::Text(&public_text(text, key, false), false));
+            }
         }
-        if let Some(fragment) = delta["reasoning_summary"]
-            .as_str()
-            .filter(|text| !text.is_empty())
-        {
-            self.summary.push_str(fragment);
+        if self.parts.summary.len() != before.2 {
             progress(Progress::Thinking(
-                &public_text(&self.summary, key, false),
+                &public_text(&self.parts.summary, key, false),
                 true,
                 false,
             ));
         }
-        if let Some(fragment) = delta["content"].as_str().filter(|text| !text.is_empty()) {
-            self.text.push_str(fragment);
-            progress(Progress::Text(&public_text(&self.text, key, false), false));
-        }
-        for call in delta["tool_calls"].as_array().into_iter().flatten() {
-            let index = call["index"]
-                .as_u64()
-                .filter(|index| *index < 32)
-                .ok_or_else(|| Failure::new("response_protocol"))? as usize;
+        let legacy;
+        let calls = if delta["function_call"].is_object() {
+            legacy = [json!({"index":0,"function":delta["function_call"]})];
+            &legacy[..]
+        } else {
+            delta["tool_calls"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+        };
+        for (position, call) in calls.iter().enumerate() {
+            let index = match call.get("index") {
+                None => position,
+                Some(value) => value
+                    .as_u64()
+                    .filter(|index| *index < 32)
+                    .ok_or_else(|| Failure::new("response_protocol"))?
+                    as usize,
+            };
+            if index >= 32 || (!call["type"].is_null() && call["type"] != "function") {
+                return Err(Failure::new("response_protocol"));
+            }
             let entry = self.calls.entry(index).or_default();
-            if let Some(id) = call["id"].as_str() {
+            if let Some(id) = call["id"].as_str().filter(|id| *id != entry.id) {
                 entry.id.push_str(id);
             }
             if let Some(name) = call["function"]["name"].as_str() {
@@ -119,6 +229,10 @@ impl Completion {
             }
             if let Some(arguments) = call["function"]["arguments"].as_str() {
                 entry.arguments.push_str(arguments);
+            } else if call["function"]["arguments"].is_object() {
+                entry
+                    .arguments
+                    .push_str(&call["function"]["arguments"].to_string());
             }
         }
         if let Some(reason) = choice["finish_reason"].as_str() {
@@ -131,9 +245,15 @@ impl Completion {
         if let Some(buffered) = self.buffered {
             return Ok(buffered);
         }
-        let reason = self
+        let mut reason = self
             .finish_reason
             .ok_or_else(|| Failure::new("stream_interrupted"))?;
+        if !self.calls.is_empty() && matches!(reason.as_str(), "stop" | "function_call") {
+            reason = "tool_calls".into();
+        }
+        if !self.calls.is_empty() && reason == "length" {
+            return Err(Failure::new("stream_interrupted"));
+        }
         if !matches!(
             reason.as_str(),
             "stop" | "length" | "tool_calls" | "function_call"
@@ -145,8 +265,8 @@ impl Completion {
             "id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}
         })).collect();
         Ok(
-            json!({"choices":[{"message":{"role":"assistant","content":self.text,
-            "reasoning_content":self.reasoning,"reasoning_summary":self.summary,"tool_calls":calls},
+            json!({"choices":[{"message":{"role":"assistant","content":self.parts.text,
+            "reasoning_content":self.parts.reasoning,"reasoning_summary":self.parts.summary,"tool_calls":calls},
             "finish_reason":reason}],"usage":self.usage}),
         )
     }
@@ -155,9 +275,13 @@ impl Completion {
 pub(super) async fn read(
     mut response: reqwest::Response,
     key: &str,
+    format: ReplyFormat,
     progress: &mut impl FnMut(Progress<'_>),
 ) -> Result<Value, Failure> {
-    let mut completion = Completion::default();
+    let mut completion = Completion {
+        format,
+        ..Default::default()
+    };
     let mut bytes = Vec::new();
     let mut data = Vec::new();
     let mut read_bytes = 0;
@@ -192,8 +316,16 @@ pub(super) async fn read(
         }
         bytes.drain(..consumed);
     }
-    if !bytes.is_empty() || !data.is_empty() {
+    if let Some(field) = bytes.strip_prefix(b"data:") {
+        if !data.is_empty() {
+            data.push(b'\n');
+        }
+        data.extend_from_slice(field.trim_ascii());
+    } else if !bytes.trim_ascii().is_empty() && !bytes.starts_with(b":") {
         return Err(Failure::new("stream_interrupted"));
+    }
+    if !data.is_empty() {
+        completion.frame(&data, key, progress)?;
     }
     completion.finish()
 }

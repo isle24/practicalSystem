@@ -793,6 +793,29 @@ fn schedule(item: &Value, previous: Option<&Value>, task: bool) -> Result<Value,
     Ok(value)
 }
 
+pub fn update_title(value: &mut Value) {
+    value["updated_at"] = json!(now());
+    if value["title"] != "新会话" {
+        return;
+    }
+    if let Some(text) = value["history"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["role"] == "user")
+        .filter_map(|item| item["text"].as_str().or_else(|| item["content"].as_str()))
+        .find(|text| !text.trim().is_empty())
+    {
+        value["title"] = json!(text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(30)
+            .collect::<String>());
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn complete(
     data: &mut Value,
@@ -821,24 +844,6 @@ pub fn complete(
     value["messages"] = messages;
     if value["work_mode"] == "goal" && value["goal"]["status"] == "completed" {
         value["goal_file_writes"] = json!([]);
-    }
-    if value["title"] == "新会话" {
-        if let Some(text) = history
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|item| item["role"] == "user")
-            .filter_map(|item| item["text"].as_str().or_else(|| item["content"].as_str()))
-            .find(|text| !text.trim().is_empty())
-        {
-            value["title"] = json!(text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(30)
-                .collect::<String>());
-        }
     }
     let mut history = history.as_array().unwrap().clone();
     if history.len() > 60 {

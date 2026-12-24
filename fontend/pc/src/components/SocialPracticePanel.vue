@@ -46,9 +46,9 @@
       </div>
       <div class="social-overview-grid social-stat-summary"><article v-for="item in statisticCards" :key="item.key"><span class="social-overview-icon" :class="item.tone"><component :is="item.icon" :size="17" /></span><div><small>{{ item.label }}</small><strong>{{ state.statistics.summary?.[item.key] || 0 }}</strong></div></article></div>
       <div class="social-stat-grid">
-        <section class="social-stat-card"><header><strong>按年级</strong><small>计划数量</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-grade" :data="state.statistics.by_grade || []" size="small" max-height="250"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="grade_name" label="年级" /><el-table-column prop="plan_count" label="计划数" width="100" /></el-table></section>
-        <section class="social-stat-card"><header><strong>实践模式</strong><small>项目数量</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-mode" :data="state.statistics.by_mode || []" size="small" max-height="250"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="practice_mode" label="模式"><template #default="{ row }">{{ modeText(row.practice_mode) }}</template></el-table-column><el-table-column prop="project_count" label="项目数" width="100" /><el-table-column prop="plan_count" label="计划数" width="100" /></el-table></section>
-        <section class="social-stat-card social-stat-card-wide"><header><strong>学院参与情况</strong><small>学生参与与项目分配</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-college" :data="state.statistics.by_college || []" size="small" max-height="max(238px, 55vh)"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="dep_name" label="学院" min-width="180" /><el-table-column prop="student_count" label="学生数" width="100" /><el-table-column prop="assigned_count" label="已分配/已参与" width="130" /></el-table></section>
+        <section class="social-stat-card"><header><strong>按年级</strong><small>计划数量</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-grade" local-pagination :data="state.statistics.by_grade || []" size="small" max-height="250"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="grade_name" label="年级" /><el-table-column prop="plan_count" label="计划数" width="100" /></el-table></section>
+        <section class="social-stat-card"><header><strong>实践模式</strong><small>项目数量</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-mode" local-pagination :data="state.statistics.by_mode || []" size="small" max-height="250"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="practice_mode" label="模式"><template #default="{ row }">{{ modeText(row.practice_mode) }}</template></el-table-column><el-table-column prop="project_count" label="项目数" width="100" /><el-table-column prop="plan_count" label="计划数" width="100" /></el-table></section>
+        <section class="social-stat-card social-stat-card-wide"><header><strong>学院参与情况</strong><small>学生参与与项目分配</small></header><el-table width-storage-key="social-practice-panel:state-statistics-by-college" local-pagination :data="state.statistics.by_college || []" size="small" max-height="max(238px, 55vh)"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="dep_name" label="学院" min-width="180" /><el-table-column prop="student_count" label="学生数" width="100" /><el-table-column prop="assigned_count" label="已分配/已参与" width="130" /></el-table></section>
       </div>
     </template>
 
@@ -113,7 +113,7 @@
               size="small"
               layout="prev, pager, next"
               :current-page="state.pagination.page"
-              :page-size="state.pagination.page_size"
+              v-model:page-size="state.pagination.page_size"
               :total="state.pagination.total"
               @current-change="loadList"
             />
@@ -129,7 +129,7 @@
           :filters="listFilters"
           :filter-values="state.filters"
           :loading="state.loading"
-          :pagination="state.pagination"
+          v-model:pagination="state.pagination"
           :rows="state.rows"
           :storage-key="`practical:pc:columns:${accountId}:socialPractice:${panelResource === 'declaration' ? 'distributed' : panel}${panelResource === 'participant' ? '-guides' : ''}`"
           @filter-change="setFilter"
@@ -382,17 +382,17 @@
         </section>
         <section v-if="state.detail.teachers?.length" class="social-detail-block">
           <strong>指导教师</strong>
-          <el-table width-storage-key="social-practice-panel:state-detail-teachers" :data="state.detail.teachers" size="small"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="teacher_name" label="教师" /><el-table-column prop="teacher_role" label="角色"><template #default="{ row }">{{ row.teacher_role === 'leader' ? '负责人' : '指导教师' }}</template></el-table-column><el-table-column prop="capacity" label="容量" /></el-table>
+          <el-table width-storage-key="social-practice-panel:state-detail-teachers" local-pagination :data="state.detail.teachers" size="small"><el-table-column type="index" label="序号" width="66" /><el-table-column prop="teacher_name" label="教师" /><el-table-column prop="teacher_role" label="角色"><template #default="{ row }">{{ row.teacher_role === 'leader' ? '负责人' : '指导教师' }}</template></el-table-column><el-table-column prop="capacity" label="容量" /></el-table>
         </section>
         <section v-if="state.detail.participants?.length" class="social-detail-block">
           <strong>参与学生</strong>
-          <el-table width-storage-key="social-practice-panel:visibleDetailParticipants" v-bind="visibleDetailParticipantsOrder" :data="visibleDetailParticipants" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailParticipantPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="teacher_name" label="指导教师" /></el-table>
-          <ListPagination v-model:current-page="detailParticipantPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleDetailParticipantsRows.length" />
+          <el-table width-storage-key="social-practice-panel:visibleDetailParticipants" v-bind="visibleDetailParticipantsOrder" :data="visibleDetailParticipants" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailParticipantPage - 1) * detailParticipantPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="teacher_name" label="指导教师" /></el-table>
+          <ListPagination v-model:current-page="detailParticipantPage" layout="total, prev, pager, next" v-model:page-size="detailParticipantPageSize" :total="visibleDetailParticipantsRows.length" />
         </section>
         <section v-if="state.detail.members?.length" class="social-detail-block">
           <strong>团队成员</strong>
-          <el-table width-storage-key="social-practice-panel:visibleDetailMembers" v-bind="visibleDetailMembersOrder" :data="visibleDetailMembers" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailMemberPage - 1) * detailPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="confirm_status" label="确认状态"><template #default="{ row }">{{ confirmStatusText(row.confirm_status) }}</template></el-table-column></el-table>
-          <ListPagination v-model:current-page="detailMemberPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleDetailMembersRows.length" />
+          <el-table width-storage-key="social-practice-panel:visibleDetailMembers" v-bind="visibleDetailMembersOrder" :data="visibleDetailMembers" size="small"><el-table-column type="index" label="序号" width="66" :index="index => (detailMemberPage - 1) * detailMemberPageSize + index + 1" /><el-table-column prop="student_name" label="学生" /><el-table-column prop="student_num" label="学号" /><el-table-column prop="confirm_status" label="确认状态"><template #default="{ row }">{{ confirmStatusText(row.confirm_status) }}</template></el-table-column></el-table>
+          <ListPagination v-model:current-page="detailMemberPage" layout="total, prev, pager, next" v-model:page-size="detailMemberPageSize" :total="visibleDetailMembersRows.length" />
           <div v-if="pendingMembership" class="social-panel-actions">
             <span>{{ pendingMembership.student_name }} 待确认</span>
             <el-button type="primary" :disabled="state.saving" @click="confirmMember('accepted')">确认加入团队</el-button>
@@ -485,12 +485,12 @@
       <div class="social-student-assignment">
         <header><el-button :icon="Plus" @click="addParticipant">添加学生</el-button><small>每名学生必须绑定当前项目中的一名指导教师。</small></header>
         <el-table width-storage-key="social-practice-panel:visibleAssignmentParticipants" v-bind="visibleAssignmentParticipantsOrder" :data="visibleAssignmentParticipants" size="small" height="420">
-          <el-table-column type="index" label="序号" width="66" :index="index => (assignmentPage - 1) * detailPageSize + index + 1" />
+          <el-table-column type="index" label="序号" width="66" :index="index => (assignmentPage - 1) * assignmentPageSize + index + 1" />
           <el-table-column column-key="student_id" label="学生" min-width="220"><template #header><FormFieldLabel required help="须属于当前计划范围，不能重复">学生</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.student_id" filterable remote placeholder="搜索姓名或学号" :remote-method="students.search" :loading="studentOptions.loading" :options="studentSelectOptions"><template #footer><el-button v-if="studentOptions.hasMore" link type="primary" :loading="studentOptions.loading" @click="students.more">加载更多</el-button></template></el-select-v2></template></el-table-column>
           <el-table-column column-key="teacher_id" label="指导教师" min-width="200"><template #header><FormFieldLabel required help="每名学生须绑定一名项目教师">指导教师</FormFieldLabel></template><template #default="{ row }"><el-select-v2 v-model="row.teacher_id" filterable placeholder="请选择指导教师" :options="assignmentTeacherOptions(row)" /></template></el-table-column>
           <el-table-column label="操作" width="80"><template #default="{ row }"><el-button link type="danger" @click="removeParticipant(row)">移除</el-button></template></el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="assignmentPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleAssignmentParticipantsRows.length" />
+        <ListPagination v-model:current-page="assignmentPage" layout="total, prev, pager, next" v-model:page-size="assignmentPageSize" :total="visibleAssignmentParticipantsRows.length" />
       </div>
       <template #footer><el-button @click="closeDialog">取消</el-button><el-button type="primary" :loading="state.saving" @click="submitStudentAssignment">保存分配</el-button></template>
     </OperationDialog>
@@ -534,14 +534,14 @@
           <span>重复 {{ state.planImport.summary.duplicate_rows || 0 }} 条</span>
         </div>
         <el-table width-storage-key="social-practice-panel:visiblePlanImportItems" v-if="state.planImport.items.length" v-bind="visiblePlanImportItemsOrder" :data="visiblePlanImportItems" size="small" height="390">
-          <el-table-column type="index" label="序号" width="66" :index="index => (planImportPage - 1) * detailPageSize + index + 1" />
+          <el-table-column type="index" label="序号" width="66" :index="index => (planImportPage - 1) * planImportPageSize + index + 1" />
           <el-table-column prop="title" label="计划名称" min-width="180" />
           <el-table-column prop="grade_name" label="年级" width="110" />
           <el-table-column prop="department_name" label="学院" min-width="150" />
           <el-table-column prop="profession_name" label="专业" min-width="150" />
           <el-table-column column-key="errors" label="校验结果" min-width="220"><template #default="{ row }"><el-tag :type="row.errors?.length ? 'danger' : (row.duplicate ? 'warning' : 'success')">{{ row.errors?.join('；') || (row.duplicate ? '将更新可编辑草稿' : '可导入') }}</el-tag></template></el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="planImportPage" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visiblePlanImportItemsRows.length" />
+        <ListPagination v-model:current-page="planImportPage" layout="total, prev, pager, next" v-model:page-size="planImportPageSize" :total="visiblePlanImportItemsRows.length" />
       </div>
       <template #footer>
         <el-button :disabled="state.saving" @click="closeDialog">取消</el-button>
@@ -703,23 +703,22 @@ let optionsRequest = 0;
 let optionsPromise = null;
 const submitRequests = new Map();
 let reviewEditVersion = 0;
-const detailPageSize = 20;
-const assignmentPage = ref(1);
-const detailParticipantPage = ref(1);
-const detailMemberPage = ref(1);
-const planImportPage = ref(1);
+const assignmentPage = ref(1), assignmentPageSize = ref(20);
+const detailParticipantPage = ref(1), detailParticipantPageSize = ref(20);
+const detailMemberPage = ref(1), detailMemberPageSize = ref(20);
+const planImportPage = ref(1), planImportPageSize = ref(20);
 const visibleAssignmentParticipantsOrder = useListOrder(page => { assignmentPage.value = page; });
 const visibleAssignmentParticipantsRows = computed(() => orderedRows(state.assignment.participants, visibleAssignmentParticipantsOrder.listSort));
-const visibleAssignmentParticipants = computed(() => visibleAssignmentParticipantsRows.value.slice((assignmentPage.value - 1) * detailPageSize, assignmentPage.value * detailPageSize));
+const visibleAssignmentParticipants = computed(() => visibleAssignmentParticipantsRows.value.slice((assignmentPage.value - 1) * assignmentPageSize.value, assignmentPage.value * assignmentPageSize.value));
 const visibleDetailParticipantsOrder = useListOrder(page => { detailParticipantPage.value = page; });
 const visibleDetailParticipantsRows = computed(() => orderedRows((state.detail.participants || []), visibleDetailParticipantsOrder.listSort));
-const visibleDetailParticipants = computed(() => visibleDetailParticipantsRows.value.slice((detailParticipantPage.value - 1) * detailPageSize, detailParticipantPage.value * detailPageSize));
+const visibleDetailParticipants = computed(() => visibleDetailParticipantsRows.value.slice((detailParticipantPage.value - 1) * detailParticipantPageSize.value, detailParticipantPage.value * detailParticipantPageSize.value));
 const visibleDetailMembersOrder = useListOrder(page => { detailMemberPage.value = page; });
 const visibleDetailMembersRows = computed(() => orderedRows((state.detail.members || []), visibleDetailMembersOrder.listSort));
-const visibleDetailMembers = computed(() => visibleDetailMembersRows.value.slice((detailMemberPage.value - 1) * detailPageSize, detailMemberPage.value * detailPageSize));
+const visibleDetailMembers = computed(() => visibleDetailMembersRows.value.slice((detailMemberPage.value - 1) * detailMemberPageSize.value, detailMemberPage.value * detailMemberPageSize.value));
 const visiblePlanImportItemsOrder = useListOrder(page => { planImportPage.value = page; });
 const visiblePlanImportItemsRows = computed(() => orderedRows(state.planImport.items, visiblePlanImportItemsOrder.listSort));
-const visiblePlanImportItems = computed(() => visiblePlanImportItemsRows.value.slice((planImportPage.value - 1) * detailPageSize, planImportPage.value * detailPageSize));
+const visiblePlanImportItems = computed(() => visiblePlanImportItemsRows.value.slice((planImportPage.value - 1) * planImportPageSize.value, planImportPage.value * planImportPageSize.value));
 const studentSelectOptions = computed(() => studentOptions.items.map(item => ({ label: `${item.name} / ${item.student_num}`, value: Number(item.student_id) })));
 const assignmentTeacherSelectOptions = computed(() => state.assignment.teachers.map(item => ({ label: item.teacher_name || teacherName(item.teacher_id), value: item.teacher_id })));
 
@@ -1633,12 +1632,12 @@ function assignmentTeacherOptions(row) {
 /** 添加学生分配行。 */
 function addParticipant() {
   state.assignment.participants.push({ student_id: null, teacher_id: state.assignment.teachers[0]?.teacher_id || null });
-  assignmentPage.value = Math.ceil(state.assignment.participants.length / detailPageSize);
+  assignmentPage.value = Math.ceil(state.assignment.participants.length / assignmentPageSize.value);
 }
 
 function removeParticipant(row) {
   state.assignment.participants.splice(state.assignment.participants.indexOf(row), 1);
-  assignmentPage.value = Math.min(assignmentPage.value, Math.max(1, Math.ceil(state.assignment.participants.length / detailPageSize)));
+  assignmentPage.value = Math.min(assignmentPage.value, Math.max(1, Math.ceil(state.assignment.participants.length / assignmentPageSize.value)));
 }
 
 /** 保存项目学生分配。 */

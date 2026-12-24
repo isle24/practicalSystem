@@ -137,7 +137,7 @@ export function useTeachingPlanCenter(props) {
   }
   async function loadBatches(page = 1) {
     state.loading = true;
-    if (await read('batches', () => get('batches', { ...state.batchOrder, page, page_size: 10 }), data => {
+    if (await read('batches', () => get('batches', { ...state.batchOrder, page, page_size: state.batchPagination.page_size }), data => {
       state.batches = data.items || []; state.batchPagination = { ...state.batchPagination, ...data.pagination, page };
     })) state.loading = false;
   }
@@ -156,7 +156,7 @@ export function useTeachingPlanCenter(props) {
     const id = state.batch?.batch?.id || state.batch?.id;
     if (!id) return;
     state.detailLoading = true;
-    if (await read('batch-page', () => get(type === 'issues' ? 'issues' : 'import-changes', { id, batch_id: id, page, page_size: 20 }), data => { if (state.batch) state.batch[type] = data; })) state.detailLoading = false;
+    if (await read('batch-page', () => get(type === 'issues' ? 'issues' : 'import-changes', { id, batch_id: id, page, page_size: state.batch[type]?.pagination?.page_size || 20 }), data => { if (state.batch) state.batch[type] = data; })) state.detailLoading = false;
   }
   async function upload() {
     if (state.busy || !props.canImport) return;

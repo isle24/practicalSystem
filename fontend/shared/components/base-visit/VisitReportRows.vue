@@ -1,7 +1,8 @@
 <script setup>
+import PageSizeSelect from '../PageSizeSelect.vue';
 import { computed } from 'vue';
 const props = defineProps({ data: Object, mobile: Boolean, preview: Boolean, loading: Boolean });
-const emit = defineEmits(['open', 'page']);
+const emit = defineEmits(['open', 'page', 'size-change']);
 const paging = computed(() => props.data.pagination);
 const pages = computed(() => Math.max(1, Math.ceil(paging.value.total / paging.value.page_size)));
 </script>
@@ -45,6 +46,7 @@ const pages = computed(() => Math.max(1, Math.ceil(paging.value.total / paging.v
     </div>
     <footer v-if="paging.total">
       <small>共 {{ paging.total }} 条</small>
+      <PageSizeSelect :model-value="paging.page_size" :disabled="loading" @update:model-value="emit('size-change', $event)" />
       <button class="visit-btn" type="button" :disabled="loading || paging.page < 2" @click="emit('page', paging.page - 1)">上一页</button>
       <span>{{ paging.page }} / {{ pages }}</span>
       <button class="visit-btn" type="button" :disabled="loading || paging.page >= pages" @click="emit('page', paging.page + 1)">下一页</button>

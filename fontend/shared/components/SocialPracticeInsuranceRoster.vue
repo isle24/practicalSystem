@@ -1,4 +1,5 @@
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
 import SearchableChoice from './SearchableChoice.vue';
 
@@ -8,14 +9,14 @@ const props = defineProps({ projects: { type: Array, default: () => [] }, projec
 const emit = defineEmits(['queued']);
 const projects = computed(() => props.projects.filter(item => item.can_view_insurance_roster));
 const projectId = ref(props.project?.id || (projects.value.length === 1 ? projects.value[0].id : ''));
-const search = ref(''), page = ref(1), pageSize = 20, total = ref(0), items = ref([]);
+const search = ref(''), page = ref(1), pageSize = ref(20), total = ref(0), items = ref([]);
 const loading = ref(false), exporting = ref(false), error = ref(''), retry = ref(0);
 const projectOptions = computed(() => projects.value.filter(row => row.title.includes(search.value.trim())).map(row => ({ value: row.id, label: row.title })));
 const projectName = computed(() => props.project?.title || projects.value.find(row => row.id === projectId.value)?.title || '');
 let active = true;
 onBeforeUnmount(() => { active = false; });
 watch(projectId, () => { page.value = 1; });
-watch([projectId, page, retry, order], async ([id, number], _, cleanup) => {
+watch([projectId, page, retry, order, pageSize], async ([id, number], _, cleanup) => {
   let current = true;
   cleanup(() => { current = false; });
   items.value = [];
@@ -24,12 +25,12 @@ watch([projectId, page, retry, order], async ([id, number], _, cleanup) => {
   loading.value = Boolean(id);
   if (!id) return;
   try {
-    const query = new URLSearchParams({ ...order.value, project_id: id, page: number, page_size: pageSize });
+    const query = new URLSearchParams({ ...order.value, project_id: id, page: number, page_size: pageSize.value });
     const data = await props.request('/social-practice/insurance-roster?' + query);
     if (!current) return;
     items.value = data.items;
     total.value = Number(data.pagination.total);
-    if (number > 1 && !data.items.length) page.value = Math.max(1, Math.ceil(total.value / pageSize));
+    if (number > 1 && !data.items.length) page.value = Math.max(1, Math.ceil(total.value / pageSize.value));
   } catch (e) { if (current) error.value = e.message; }
   finally { if (current) loading.value = false; }
 }, { immediate: true });
@@ -74,7 +75,8 @@ async function exportRoster() {
         </table>
       </div>
       <p v-else-if="!loading && !error">该项目暂无已确认购买的学生。</p>
-      <nav v-if="total > pageSize" aria-label="保险名单分页">
+      <nav v-if="total" aria-label="保险名单分页">
+        <PageSizeSelect v-model="pageSize" :disabled="loading || exporting" @update:model-value="page = 1" />
         <button type="button" :disabled="page <= 1 || loading || exporting" @click="page--">上一页</button>
         <span>第 {{ page }} / {{ Math.ceil(total / pageSize) }} 页</span>
         <button type="button" :disabled="page * pageSize >= total || loading || exporting" @click="page++">下一页</button>

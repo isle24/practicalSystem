@@ -81,10 +81,12 @@ fn validate_config(value: &Value) -> Result<(), String> {
     if value.get("transcription_model").is_some() {
         text(value, "transcription_model", 160)?;
     }
-    if value
-        .get("reasoning_profile")
-        .is_some_and(|profile| !matches!(profile.as_str(), Some("" | "openai" | "deepseek")))
-    {
+    if value.get("reasoning_profile").is_some_and(|profile| {
+        !matches!(
+            profile.as_str(),
+            Some("" | "openai" | "deepseek" | "qwen3.8")
+        )
+    }) {
         return Err("思考参数协议无效".into());
     }
     let key = value["api_key"].as_str().ok_or("模型密钥格式无效")?;

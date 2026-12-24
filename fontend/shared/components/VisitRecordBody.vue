@@ -5,6 +5,7 @@
       <input v-model.trim="record.news_url" type="url" maxlength="500" placeholder="https://">
     </label>
     <div v-else-if="news" class="visit-news"><strong>新闻链接</strong><a :href="news" rel="noopener noreferrer" target="_blank">{{ news }}</a></div>
+    <slot name="before-content" />
     <section v-for="(field, i) in fields" :key="field.key" class="visit-section">
       <div class="visit-label">
         <FormFieldLabel v-if="editable" :required="false" :submit-required="required.includes(field.key)">{{ field.title }}</FormFieldLabel>
@@ -45,16 +46,16 @@ import WordPaper from './word/WordPaper.vue';
 import WordTools from './word/WordTools.vue';
 
 const props = defineProps({ record: { type: Object, required: true }, editable: Boolean });
-const required = computed(() => props.record.survey?.issue_categories?.length ? ['content', 'problems'] : ['content']);
-const fields = [
+const required = ['content'];
+const fields = computed(() => [
   { key: 'content', title: '走访内容', max: 20000 },
   { key: 'problems', title: '问题描述', max: 10000 },
   { key: 'follow_up', title: '后续措施', max: 10000 },
-];
-const layout = {
+].filter(field => field.key === 'content' || (!props.editable && props.record[field.key])));
+const layout = computed(() => ({
   name: '走访记录', version: 1, kind: 'visit', margins: { top: 25, bottom: 25, left: 28, right: 28 },
-  blocks: fields.map(field => ({ ...field, level: 2, font: '宋体', size: 12, line: 1.65, indent: 2 })),
-};
+  blocks: fields.value.map(field => ({ ...field, level: 2, font: '宋体', size: 12, line: 1.65, indent: 2 })),
+}));
 const news = computed(() => /^https?:\/\//i.test(props.record.news_url) ? props.record.news_url : '');
 const inputs = shallowReactive([]), input = shallowRef(null);
 const fullscreen = ref(null), paper = ref(null), opened = ref(false), active = ref(0);

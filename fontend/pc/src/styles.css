@@ -3003,6 +3003,11 @@ img.app-glyph:not(.menu-artwork) {
   min-height: 0;
 }
 
+.overview-card-single > header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .internship-card-list {
   min-height: 0;
   border: 1px solid var(--line);
@@ -3255,6 +3260,7 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .data-list-pagination {
+  flex-wrap: wrap;
   min-height: 40px;
   display: flex;
   align-items: center;
@@ -3718,6 +3724,25 @@ img.app-glyph:not(.menu-artwork) {
   grid-template-columns: 1fr;
 }
 
+.base-usage-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.base-usage-facts span {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .operation-form p {
   margin: 0;
   color: var(--text);
@@ -3964,6 +3989,9 @@ img.app-glyph:not(.menu-artwork) {
   border-radius: 8px;
   background: var(--surface);
 }
+
+.base-edit-name { cursor: pointer; user-select: none; }
+.base-edit-name:hover, .base-edit-name:focus-visible { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 
 .base-main-form,
 .implementation-sheet-form {
@@ -7049,5 +7077,7 @@ img.app-glyph:not(.menu-artwork) {
 
 .list-filter-table { min-width: 0; min-height: 0; max-width: 100%; }
 .list-filter-table.is-fill { height: 100%; display: grid; grid-template-rows: auto minmax(0,1fr); }
+.list-filter-table.has-local-pages.is-fill { grid-template-rows: auto minmax(0,1fr) auto; }
+.list-filter-table.has-local-pages > .list-pagination { margin-top: 8px; }
 .list-filter-table.is-embedded > .list-filter-bar { display: none; }
 .list-filter-table.is-embedded:has(.lf-chip, .lf-pin.active, .lf-keyword input:not(:placeholder-shown)) > .list-filter-bar { display: flex; }

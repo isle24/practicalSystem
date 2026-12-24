@@ -125,7 +125,7 @@
           size="small"
           layout="prev, pager, next"
           :current-page="pagination.page"
-          :page-size="pagination.page_size"
+          v-model:page-size="pagination.page_size"
           :total="pagination.total"
           @current-change="loadTemplates"
         />
@@ -203,7 +203,7 @@
           size="small"
           layout="prev, pager, next"
           :current-page="messagePagination.page"
-          :page-size="messagePagination.page_size"
+          v-model:page-size="messagePagination.page_size"
           :total="messagePagination.total"
           @current-change="loadMessageTemplates"
         />

@@ -1,5 +1,7 @@
+mod agent_computer;
 mod agent_confirmation;
 mod agent_files;
+mod agent_image;
 mod agent_models;
 mod agent_process;
 mod agent_profile_sync;

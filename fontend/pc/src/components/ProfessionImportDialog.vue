@@ -16,7 +16,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'completed']);
 const fileInput = ref(null);
 const previewPage = ref(1);
-const previewPageSize = 20;
+const previewPageSize = ref(20);
 const state = reactive({
   loading: false,
   previewLoading: false,
@@ -30,7 +30,7 @@ const state = reactive({
 const canConfirm = computed(() => Boolean(state.fileId && Number(state.summary?.valid_rows) > 0 && !state.loading && !state.previewLoading));
 const visibleItemsOrder = useListOrder(page => { previewPage.value = page; });
 const visibleItemsRows = computed(() => orderedRows(state.items, visibleItemsOrder.listSort));
-const visibleItems = computed(() => visibleItemsRows.value.slice((previewPage.value - 1) * previewPageSize, previewPage.value * previewPageSize));
+const visibleItems = computed(() => visibleItemsRows.value.slice((previewPage.value - 1) * previewPageSize.value, previewPage.value * previewPageSize.value));
 
 function reset() {
   previewPage.value = 1;
@@ -123,7 +123,7 @@ watch(() => props.visible, (visible) => {
             </template>
           </el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="previewPage" layout="total, prev, pager, next" :page-size="previewPageSize" :total="visibleItemsRows.length" />
+        <ListPagination v-model:current-page="previewPage" layout="total, prev, pager, next" v-model:page-size="previewPageSize" :total="visibleItemsRows.length" />
       </template>
     </div>
     <template #footer>

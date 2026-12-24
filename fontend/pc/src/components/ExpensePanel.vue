@@ -290,7 +290,7 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
       <el-table-column row-actions column-key="actions" label="操作"><template #default="{ row }"><button v-if="canEdit(row)" @click="openEdit(row)">编辑</button><button v-if="canEdit(row)" class="primary" @click="editAndSubmit(row)">提交</button><button @click="openExpense(row.id)">查看详情</button><button v-if="canExport" @click="exportItem(row, 'docx')">Word</button><button v-if="canExport" @click="exportItem(row, 'pdf')">PDF</button></template></el-table-column>
     </el-table>
     <p v-else-if="!busy && !message" class="expense-empty"><strong>暂无基地建设费用申请</strong><span v-if="canCreate">可从「新建申请」填写基地和费用明细</span></p>
-    <ListPagination v-if="pagination.total" layout="total, prev, pager, next" :disabled="busy" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" />
+    <ListPagination v-if="pagination.total" layout="total, prev, pager, next" :disabled="busy" :current-page="pagination.page" v-model:page-size="pagination.page_size" :total="pagination.total" @current-change="load" />
     </template>
     <WorkflowInbox v-else ref="inbox" expense-filters :account-id="accountId" :request="request" :backend-url="backendUrl" @open-expense="openWorkflowExpense" />
     </ExpenseWorkspace>
@@ -320,7 +320,7 @@ onBeforeUnmount(() => { alive = false; detailRevision++; clearTimeout(baseTimer)
         <p v-if="selectedWorkflow" class="expense-muted">{{ selectedWorkflow.kind === 'cc' ? '抄送' : '审批待办' }} · 第 {{ selectedWorkflow.round }} 轮提交内容</p>
         <template v-if="selectedWorkflow?.entity_type!=='practice_expense_plan'">
         <dl class="expense-detail-fields"><dt>审批编号</dt><dd>{{ selected.code || selected.id }}</dd><dt>申请人</dt><dd>{{ selected.submitter_name || `账号 ${selected.submitter_id || '—'}` }}</dd><dt>申请单位</dt><dd>{{ selected.name || '—' }}</dd><dt>基地名称</dt><dd>{{ selected.title || '—' }}</dd><dt>学年学期</dt><dd>{{ selected.semester || '—' }}</dd><dt>基地类型 / 类别</dt><dd>{{ selected.base_type || '—' }} / {{ selected.base_category || '—' }}</dd><dt>提交时间</dt><dd>{{ selected.submitted_at || selected.created_at || '—' }}</dd><dt>状态</dt><dd>{{ statusText(selected.workflow_status) }}</dd></dl>
-        <el-table v-if="selected.items?.length" :data="selected.items" class="expense-table" width-storage-key="expense-item-detail">
+        <el-table v-if="selected.items?.length" local-pagination :data="selected.items" class="expense-table" width-storage-key="expense-item-detail">
           <el-table-column prop="project" column-key="project" label="建设项目" min-width="300" />
           <el-table-column prop="amount" column-key="amount" label="项目金额" min-width="160" />
         </el-table>

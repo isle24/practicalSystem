@@ -149,6 +149,7 @@ watch([grid, () => props.calendar.date, () => props.calendar.pending], ([element
 }, { flush: 'post' });
 
 watch(activeId, () => {
+  if (props.mobile && !props.calendar.id) return;
   stream.value?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
 }, { flush: 'post' });
 

@@ -20,7 +20,7 @@ export function useBaseVisitCalendar(fetchVisits, reloadList, sessionKey) {
   const modeKey = () => `practical:base-visit:mode:${sessionKey()}`;
   const initial = () => {
     let mode = 'calendar';
-    try { if (localStorage.getItem(modeKey()) === 'list') mode = 'list'; } catch {}
+    try { if (reloadList && localStorage.getItem(modeKey()) === 'list') mode = 'list'; } catch {}
     return {
       mode, date: localDate(), id: null, pending: false, filters: {},
       loading: false, error: '', items: [],
@@ -29,7 +29,7 @@ export function useBaseVisitCalendar(fetchVisits, reloadList, sessionKey) {
   const calendar = reactive(initial());
   let pageToReload = 0;
 
-  watch(() => calendar.mode, mode => {
+  if (reloadList) watch(() => calendar.mode, mode => {
     try { localStorage.setItem(modeKey(), mode); } catch {}
   });
 
@@ -48,7 +48,7 @@ export function useBaseVisitCalendar(fetchVisits, reloadList, sessionKey) {
     else calendar.mode = mode;
   }
 
-  function queryCalendar(filters, page) {
+  function queryCalendar(filters = {}, page = 1) {
     calendar.filters = { ...filters };
     if (filters.status) calendar.pending = filters.status === 'pending_time';
     pageToReload = calendar.mode === 'calendar' ? page : 0;

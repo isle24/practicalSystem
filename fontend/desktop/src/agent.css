@@ -352,7 +352,10 @@ h3 {
   border-inline-start: 1px solid var(--border);
   font-size: 12px;
 }
-.message .agent-activity-thinking { max-height: 220px; overflow: auto; overscroll-behavior: contain; }
+.message .agent-activity-thinking { max-height: min(38vh, 360px); overflow: auto; overscroll-behavior: contain; }
+.agent-activity-thinking .agent-markdown { font-size: inherit; line-height: 1.7; }
+.agent-activity-part + .agent-activity-part { margin-top: 12px; }
+.agent-activity-part .agent-activity-detail { margin: 0; padding: 0; border: 0; gap: 6px; }
 .agent-activity-detail { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .agent-activity-detail button { border: 0; background: transparent; color: inherit; text-decoration: underline; padding: 3px 4px; }
 .agent-markdown {
@@ -395,10 +398,25 @@ h3 {
 .agent-markdown > :first-child { margin-top: 0; }
 .agent-markdown > :last-child { margin-bottom: 0; }
 .chat-bottom {
+  position: relative;
   flex: none;
   align-self: center;
   width: min(100%, var(--chat-width));
   padding: 0 var(--chat-pad) 14px;
+}
+.jump-to-latest {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 2px 10px #0001;
 }
 .composer-hint {
   color: var(--muted);

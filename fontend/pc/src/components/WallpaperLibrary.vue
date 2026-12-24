@@ -7,7 +7,7 @@ import { backendUrl, request } from '../api/client';
 const props = defineProps({ selection: { type: Object, default: () => ({}) }, schoolDefaultUrl: { type: String, default: '' }, revision: { type: Number, required: true } });
 const emit = defineEmits(['applied']);
 const fileInput = ref(null);
-const state = reactive({ scope: 'mine', items: [], total: 0, page: 1, size: 12, loading: false, busy: false, error: '', importing: false, importItems: [], importPage: 1, importTotal: 0 });
+const state = reactive({ scope: 'mine', items: [], total: 0, page: 1, size: 12, loading: false, busy: false, error: '', importing: false, importItems: [], importPage: 1, importSize: 12, importTotal: 0 });
 const activeId = computed(() => Number(props.selection?.wallpaper_id ?? 0));
 const activeMode = computed(() => props.selection?.wallpaper_mode ?? 'school');
 
@@ -68,7 +68,7 @@ async function upload(event) {
 async function loadImportable() {
   state.error = '';
   try {
-    const data = await request(`/wallpaper/importable?page=${state.importPage}&page_size=12`);
+    const data = await request(`/wallpaper/importable?page=${state.importPage}&page_size=${state.importSize}`);
     state.importItems = data.items || [];
     state.importTotal = data.pagination?.total || 0;
   } catch (error) { state.error = error.message; }
@@ -95,7 +95,7 @@ async function importImage(fileId) {
 }
 
 watch(() => state.scope, () => { state.page = 1; load(); });
-watch(() => state.page, load);
+watch(() => [state.page, state.size], load);
 onMounted(load);
 </script>
 
@@ -127,13 +127,13 @@ onMounted(load);
       </article>
     </div>
     <p v-if="!state.loading && !state.items.length" class="wallpaper-library-empty">{{ state.scope === 'mine' ? '暂无上传壁纸' : '壁纸库暂无共享图片' }}</p>
-    <ListPagination v-model:current-page="state.page" :page-size="state.size" :total="state.total" layout="prev, pager, next" background />
+    <ListPagination v-model:current-page="state.page" v-model:page-size="state.size" :max-page-size="50" :total="state.total" layout="prev, pager, next" background />
     <el-dialog v-model="state.importing" title="选择历史图片" width="min(720px, 92vw)">
       <div class="wallpaper-library-grid">
         <button v-for="image in state.importItems" :key="image.file_id" type="button" class="wallpaper-library-import-item" :disabled="state.busy" @click="importImage(image.file_id)"><img :src="backendUrl(image.url)" :alt="image.name"><span>{{ image.name }}</span></button>
       </div>
       <p v-if="!state.importItems.length" class="wallpaper-library-empty">暂无可选图片</p>
-      <ListPagination v-model:current-page="state.importPage" :page-size="12" :total="state.importTotal" layout="prev, pager, next" background @current-change="loadImportable" />
+      <ListPagination v-model:current-page="state.importPage" v-model:page-size="state.importSize" :max-page-size="50" :total="state.importTotal" layout="prev, pager, next" background @current-change="loadImportable" />
     </el-dialog>
   </section>
 </template>

@@ -44,11 +44,12 @@
       <p v-if="loading" role="status">正在加载…</p>
       <p v-else-if="!error && !rows.length">{{ view === 'available' ? '当前没有符合你报名条件且有余量的项目。' : '暂无报名记录。' }}</p>
     </div>
-    <footer v-if="total > 10"><button type="button" :disabled="page <= 1 || loading" @click="load(page - 1)">上一页</button><span>{{ page }} / {{ Math.ceil(total / 10) }}</span><button type="button" :disabled="page * 10 >= total || loading" @click="load(page + 1)">下一页</button></footer>
+    <footer v-if="total"><PageSizeSelect v-model="pageSize" :disabled="loading" @update:model-value="load(1)" /><button type="button" :disabled="page <= 1 || loading" @click="load(page - 1)">上一页</button><span>{{ page }} / {{ Math.ceil(total / pageSize) }}</span><button type="button" :disabled="page * pageSize >= total || loading" @click="load(page + 1)">下一页</button></footer>
   </section>
 </template>
 
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import RowActionMenu from './RowActionMenu.vue';
@@ -60,7 +61,7 @@ const props = defineProps({ view: String, role: String, canEnroll: Boolean, proj
 const emit = defineEmits(['records', 'clear-project']);
 const title = computed(() => props.view === 'available' ? '可报名的集中项目'
   : props.project ? props.project.title + ' · 报名记录' : props.role === 'student' ? '我的集中项目报名记录' : '集中项目报名记录');
-const rows = ref([]), page = ref(1), total = ref(0), loading = ref(false), saving = ref(false);
+const rows = ref([]), page = ref(1), pageSize = ref(10), total = ref(0), loading = ref(false), saving = ref(false);
 const error = ref(''), notice = ref(''), reviewId = ref(null), decision = ref(''), opinion = ref('');
 const statusText = { wait: '待指导教师审核', accept: '已通过', reject: '已退回' };
 let version = 0;
@@ -74,7 +75,7 @@ async function load(target) {
   loading.value = true;
   const path = props.view === 'available' ? 'enrollment-projects' : 'enrollments';
   try {
-    const params = new URLSearchParams({ page_size: 10, page: target });
+    const params = new URLSearchParams({ page_size: pageSize.value, page: target });
     if (props.view === 'history' && props.project?.id) params.set('project_id', props.project.id);
     const data = await props.request('/social-practice/' + path + '?' + params);
     if (current !== version) return;

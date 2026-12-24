@@ -6,7 +6,7 @@
     </PageHeading>
     <el-alert v-if="state.message" :title="state.message" type="error" :closable="false" />
     <DataListPanel :columns="columns" :filters="filters" :filter-values="state.filters" :extra-filter-keys="['actual_date']"
-      :rows="state.rows" delete-resource="baseVisit.record" :pagination="state.pagination" :loading="state.loading"
+      :rows="state.rows" delete-resource="baseVisit.record" v-model:pagination="state.pagination" :loading="state.loading"
       :storage-key="'practical:pc:columns:' + sessionKey + ':baseVisitRecords'"
       @filter-change="setFilter" @search="loadList()" @reset="resetFilters" @page-change="loadList">
       <template #filters>
@@ -28,7 +28,7 @@
 import DataListPanel from './DataListPanel.vue';
 import OperationDialog from './OperationDialog.vue';
 import VisitRecordWindow from '../../../shared/components/base-visit/VisitRecordWindow.vue';
-import { recordLabel, statusOptions } from '../../../shared/baseVisitRecords';
+import { recordLabel, statusOptions, visitContactLabel } from '../../../shared/baseVisitRecords';
 import { useVisitRecords } from '../../../shared/useVisitRecords';
 import { visits } from '../api/baseVisits';
 
@@ -43,7 +43,7 @@ const columns = [
   { prop: 'has_verification', label: '走访核验', minWidth: 95, formatter: row => Number(row.has_verification) ? '已填写' : '未填写' },
   { prop: 'decision', label: '处理意见', minWidth: 100 },
   { prop: 'participants', label: '参加人员', minWidth: 160 },
-  { prop: 'contact_person', label: '接待人员', minWidth: 120 },
+  { prop: 'contact_person', label: '合作单位对接人及职务', minWidth: 190, formatter: visitContactLabel },
   { prop: 'news_url', label: '新闻链接', minWidth: 190, defaultVisible: false },
   { prop: 'author_name', label: '填写人', minWidth: 110 },
   { prop: 'updated_at', label: '更新时间', minWidth: 170 },

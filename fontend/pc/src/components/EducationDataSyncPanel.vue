@@ -441,7 +441,7 @@ async function loadSources(page = 1) {
   state.sourceRows = [];
   state.sourceError = '';
   try {
-    const data = await api('timetable', { filters: state.sourceTerm, xh: state.sourceStudent.trim(), page, page_size: 20 }, token);
+    const data = await api('timetable', { filters: state.sourceTerm, xh: state.sourceStudent.trim(), page, page_size: state.sourcePage.page_size }, token);
     if (!isCurrent(token) || sequence !== sourceSequence) return;
     state.sourceRows = data.items;
     state.sourcePage = pagination(data.pagination, page);
@@ -605,7 +605,7 @@ async function loadJobs(page = state.jobsPage.page, quiet = false) {
   state.loadingJobs = !quiet;
   state.jobsError = '';
   try {
-    const data = await api(`jobs?${new URLSearchParams(jobOrder.listSort)}&page=${page}&page_size=20`, undefined, token);
+    const data = await api(`jobs?${new URLSearchParams(jobOrder.listSort)}&page=${page}&page_size=${state.jobsPage.page_size}`, undefined, token);
     if (!isCurrent(token) || sequence !== jobsSequence) return;
     state.jobs = data.items || [];
     if (page === 1) state.latestJob = state.jobs[0] || null;
@@ -663,7 +663,7 @@ async function loadItems(page = 1, quiet = false) {
   if (!quiet) state.items = [];
   state.detailError = '';
   try {
-    const query = new URLSearchParams({ ...itemOrder.listSort, job_id: String(jobId), page: String(page), page_size: '20', status: state.itemStatus });
+    const query = new URLSearchParams({ ...itemOrder.listSort, job_id: String(jobId), page: String(page), page_size: String(state.itemsPage.page_size), status: state.itemStatus });
     const data = await api(`items?${query}`, undefined, token);
     if (!isCurrent(token) || sequence !== itemsSequence || jobId !== state.selectedJob?.id) return;
     state.items = data.items || [];
@@ -915,7 +915,7 @@ onBeforeUnmount(() => {
               <el-button v-else-if="['failed', 'completed_with_errors', 'cancelled'].includes(row.status)" link type="primary" :disabled="!canRun || hasActiveJob" @click="startJob(row.resource_type, row)">{{ retryLabel(row) }}</el-button>
             </template></el-table-column>
           </el-table>
-          <ListPagination :current-page="state.jobsPage.page" :page-size="20" :total="Number(state.jobsPage.total)" layout="total, prev, pager, next" @current-change="page => loadJobs(page)" />
+          <ListPagination :current-page="state.jobsPage.page" v-model:page-size="state.jobsPage.page_size" :total="Number(state.jobsPage.total)" layout="total, prev, pager, next" @current-change="page => loadJobs(page)" />
         </section>
 
         <section v-if="state.selectedJob" ref="jobDetail" class="sync-section" v-loading="state.loadingDetail">
@@ -959,7 +959,7 @@ onBeforeUnmount(() => {
             <el-table-column column-key="changed_fields" label="变更字段" min-width="180" show-overflow-tooltip><template #default="{ row }">{{ Array.isArray(row.changed_fields) ? row.changed_fields.join('、') || '—' : '—' }}</template></el-table-column>
             <el-table-column prop="target_id" label="本地记录 ID" width="95" />
           </el-table>
-          <ListPagination :current-page="state.itemsPage.page" :page-size="20" :total="Number(state.itemsPage.total)" layout="total, prev, pager, next" @current-change="page => loadItems(page)" />
+          <ListPagination :current-page="state.itemsPage.page" v-model:page-size="state.itemsPage.page_size" :total="Number(state.itemsPage.total)" layout="total, prev, pager, next" @current-change="page => loadItems(page)" />
           <div v-if="!state.selectedJob.term" class="sync-validation">
             <div><strong>服务器联调确认</strong><p>核对接收总量、重复编号和变更计数，并重跑核对幂等。所有同步任务结束后，才可使用当前配置版本下“同步完成”且没有失败项的全量任务确认。</p><p v-if="state.selectedJob.scope === 'filtered'">按条件同步不能用于确认全量联调或关闭诊断；请完成全量同步后核对。</p><p v-if="hasActiveJob">仍有任务运行；请等待所有同步任务结束后再关闭诊断。</p><p v-else-if="state.jobsError || state.activeCount === null">全校任务状态尚未读取成功，请刷新任务记录后再确认。</p><p v-if="state.settings && Number(state.selectedJob.config_revision) !== Number(state.settings.revision)">本任务使用配置版本 {{ state.selectedJob.config_revision }}，当前版本 {{ state.settings.revision }}；需按当前配置重新同步后确认。</p></div>
             <el-button v-if="state.settings?.diagnostics_enabled" :disabled="!canValidate" :loading="state.busy === 'validate'" @click="confirmValidated">确认联调并关闭诊断</el-button>
@@ -993,7 +993,7 @@ onBeforeUnmount(() => {
           <el-table-column prop="last_job_id" label="最近任务 ID" width="112" />
           <el-table-column prop="updated_at" label="最近接收时间" min-width="165" />
         </el-table>
-        <ListPagination :current-page="state.sourcePage.page" :page-size="20" :total="Number(state.sourcePage.total)" layout="total, prev, pager, next" @current-change="loadSources" />
+        <ListPagination :current-page="state.sourcePage.page" v-model:page-size="state.sourcePage.page_size" :total="Number(state.sourcePage.total)" layout="total, prev, pager, next" @current-change="loadSources" />
       </section>
     </el-dialog>
 

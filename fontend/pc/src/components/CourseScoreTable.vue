@@ -26,7 +26,7 @@ const projectStatus = { accept: '已通过', wait: '待审核', modify: '退回�
       <template #default="{ row }">
         <section class="course-score-project-detail">
           <p>每个项目的考勤占一格，历史单次考勤逐项显示。课程考勤小计按项目权重折算。</p>
-          <el-table width-storage-key="course-score-sheet:projects" v-if="row.projects?.length" :data="row.projects" size="small">
+          <el-table local-pagination width-storage-key="course-score-sheet:projects" v-if="row.projects?.length" :data="row.projects" size="small">
             <el-table-column prop="project_title" label="项目" min-width="160" />
             <el-table-column prop="attendance_score" label="考勤" min-width="78" />
             <el-table-column prop="operation_score" label="实操" min-width="78" />

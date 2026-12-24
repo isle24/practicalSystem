@@ -40,8 +40,6 @@ export function mobileOperationGuideContext({ tab, visitPanel = '', internshipPa
   if (tab === 'companyManage') {
     const panel = { issues: 'baseVisitIssues', decisions: 'baseVisitDecisions', records: 'baseVisitRecords' }[visitPanel];
     key = panel ? 'companyManage.' + panel : 'companyManage';
-  } else if (tab === 'baseVisit' && visitPanel === 'records') {
-    key = 'baseVisitRecords';
   } else if (tab === 'internship') {
     const panel = internshipPanel === 'submit'
       ? internshipSections[internshipSection]

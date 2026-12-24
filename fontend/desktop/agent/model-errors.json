@@ -28,6 +28,7 @@
   "stream_unsupported": "模型接口暂不支持流式回复。",
   "response_json": "模型服务未返回有效 JSON，请检查聊天接口及网关响应。",
   "response_protocol": "模型服务响应不符合 Chat Completions 格式。",
+  "invalid_tool_response": "模型返回的工具调用不完整或不在本轮工具范围内，未执行。",
   "response_size": "模型服务响应超过本机大小限制。",
   "cancelled": "模型请求已取消。"
 }

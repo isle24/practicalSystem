@@ -138,6 +138,11 @@
           class="message-list"
           tabindex="0"
           aria-label="会话消息"
+          @scroll.passive="trackPosition"
+          @wheel.passive="pauseOnScrollUp"
+          @keydown.up="followLatest = false"
+          @keydown.page-up="followLatest = false"
+          @keydown.home="followLatest = false"
         >
           <div
             v-if="emptyChat"
@@ -147,7 +152,7 @@
           </div>
           <article
             v-for="(message, index) in renderedHistory"
-            :key="index"
+            :key="(message.activity_run_id || workspace.active_conversation_id) + '-' + index"
             class="message"
             :class="message.role === 'subtasks' ? 'assistant' : message.role"
           >
@@ -155,11 +160,12 @@
             <AgentSubtasks :tasks="message.subtasks" />
             <AgentActivity :entries="message.activity" :origin="scope?.origin" @open-link="openMarkdownLink" @receipt="openActivityReceipt" />
             <template v-if="message.role === 'assistant'">
-              <div v-if="!message.activity_contains_reply" class="agent-markdown" v-html="message.html"
+              <div v-if="message.text" class="agent-markdown" v-html="message.html"
                 @click="openMarkdownLink" @auxclick="openMarkdownLink"></div>
             </template>
             <template v-else>
               <p v-if="message.role !== 'subtasks' || message.text !== message.subtasks?.at(-1)?.result">{{ message.text }}</p>
+              <small v-if="message.computer" class="muted">操作电脑 · 仅限本轮</small>
               <small v-if="message.run_status" class="muted">{{ message.run_status === 'cancelled' ? '本轮已停止' : '本轮未完成' }}</small>
               <ul v-if="message.attachments?.length" class="message-files" aria-label="消息附件"><li v-for="(file, i) in message.attachments" :key="i">{{ file }}</li></ul>
               <ul v-if="message.resources?.length" class="message-files message-resources" aria-label="消息指定的技能和插件">
@@ -172,7 +178,13 @@
               {{ message.run_status === 'steered' ? '已转向' : message.run_status === 'cancelled' ? '已停止' : '生成中断' }}
             </small>
             <button v-if="message.role === 'assistant' && message.text" type="button" class="copy-reply"
-              aria-label="复制回复" title="复制回复" @click="copyReply(message.text)"><Copy :size="14" aria-hidden="true" /></button>
+              :aria-label="copiedIndex === index ? '已复制' : '复制回复'" :title="copiedIndex === index ? '已复制' : '复制回复'" @click="copyReply(message.text, index)">
+              <component :is="copiedIndex === index ? Check : Copy" :size="14" aria-hidden="true" />
+            </button>
+            <template v-if="index === renderedHistory.length - 1 && ['failed', 'cancelled'].includes(message.run_status) && !busy && !prompt && !attachments.length && !selectedResourceIds.length">
+              <button type="button" :disabled="blocked" @click="resumeInterrupted">继续回复</button>
+              <button v-if="failedDraft?.conversation === workspace.active_conversation_id" type="button" :disabled="blocked" @click="restoreInterrupted">重新编辑</button>
+            </template>
             <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && !message.run_status && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
           </article>
           <article v-if="busy || activeText" class="message assistant">
@@ -181,10 +193,10 @@
               <span v-if="busy" class="muted"> · {{ toolStatus || '处理中' }}</span>
             </h3>
             <AgentSubtasks :tasks="liveSubtasks" />
-            <AgentActivity :entries="liveActivity" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
+            <AgentActivity :entries="liveSteps" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
               @open-link="openMarkdownLink" @receipt="openActivityReceipt" @confirm="focusApproval" />
             <div
-              v-if="activeText && !liveActivity.some(entry => entry.kind === 'text')"
+              v-if="activeText"
               class="agent-markdown"
               v-html="activeMarkdown"
               @click="openMarkdownLink"
@@ -220,15 +232,26 @@
           </details>
         </div>
         <div v-if="!commandApproval" class="chat-bottom">
+          <button v-if="!followLatest && !emptyChat" type="button" class="jump-to-latest" title="回到底部" aria-label="回到底部" @click="jumpToLatest">
+            <ArrowDown :size="16" aria-hidden="true" />
+          </button>
           <AgentMessageQueue :items="conversationQueue" :plugins="workspace.plugins" :steering="steering" :busy="busy"
             :disabled="pending || loading" :can-steer="steerOpen" :has-draft="Boolean(prompt || attachments.length || selectedResourceIds.length)"
             @next="sendNextQueued" @steer="steerQueued" @remove="removeQueued" @restore="item => removeQueued(item, true)" />
-          <p v-if="providerChanged || folderName || attachments.length" class="composer-hint">
+          <p v-if="busy && computerActive" class="composer-hint" role="status">正在操作所选窗口。可随时停止，排队消息不会继续操作电脑。</p>
+          <p v-else-if="providerChanged || (!computerWindow && (folderName || attachments.length))" class="composer-hint">
             {{ providerChanged ? '发送时会把可见会话带给所选提供方。' : '附件和读取的工作区内容会发送给所选模型。' }}
           </p>
           <form class="composer" @submit.prevent="send()">
             <AgentAttachments :key="workspace.active_conversation_id" ref="attachmentPicker"
               v-model="attachments" :disabled="!scope || loading || pending" :pick="pickAttachments" @error="message => error = message" />
+            <ul v-if="computerWindow" class="composer-resources" aria-label="本轮操作窗口">
+              <li>
+                <Monitor :size="14" aria-hidden="true" />
+                <span :title="computerWindow.title">仅本轮 · {{ computerWindow.app }} · {{ computerWindow.title }}</span>
+                <button type="button" :disabled="pending" aria-label="移除操作窗口" @click="computerWindow = null"><X :size="13" aria-hidden="true" /></button>
+              </li>
+            </ul>
             <ul v-if="selectedResources.length" class="composer-resources" aria-label="本条消息指定的技能和插件">
               <li v-for="item in selectedResources" :key="item.id">
                 <component :is="item.type === 'skill' ? BookOpen : Puzzle" :size="14" aria-hidden="true" />
@@ -246,7 +269,7 @@
               v-model="prompt"
               rows="2"
               maxlength="12000"
-              :placeholder="busy ? '补充要求，Enter 加入队列' : workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '描述你想处理的任务'"
+              :placeholder="busy ? '补充要求，Enter 加入队列' : computerWindow ? '描述要在所选窗口中完成的操作' : workMode === 'plan' ? '描述要制定的计划' : workMode === 'goal' ? (resumeGoal ? '补充信息，或直接继续当前目标' : '输入目标和完成条件') : '描述你想处理的任务'"
               :disabled="!scope || loading || pending"
               @keydown="handlePromptKeydown"
             ></textarea>
@@ -262,6 +285,7 @@
                 <AgentComposerAdd v-model="selectedResourceIds" :plugins="workspace.plugins" :open="openMenu === 'add'"
                   :disabled="!scope || loading || pending" :attachment-help="attachmentPicker?.help"
                   :attachment-reason="attachmentReason" :plugin-reason="pluginReason"
+                  :computer-reason="computerReason" :computer-selected="Boolean(computerWindow)" @computer="openComputer"
                   @toggle="toggleMenu('add')" @attach="chooseAttachment" @manage="openSection('plugins')" @delegate="draftDelegation" />
                 <label class="composer-mode">
                   <span class="sr-only">工作模式</span>
@@ -782,7 +806,7 @@
       </div>
       </div>
       <Teleport v-if="commandApproval" :to="editorDialog" :disabled="!approvalInEditor">
-        <section class="agent-approval-card" :class="{ expanded: approvalExpanded }" aria-labelledby="agent-confirmation-title">
+        <section class="agent-approval-card" :class="{ expanded: approvalExpanded, 'computer-approval': commandApproval.computer }" aria-labelledby="agent-confirmation-title">
           <header class="agent-approval-heading">
             <h2 id="agent-confirmation-title">{{ commandApproval.title }}</h2>
             <button type="button" :aria-expanded="approvalExpanded" aria-controls="agent-confirmation-details" @click="approvalExpanded = !approvalExpanded">
@@ -791,17 +815,22 @@
           </header>
           <div id="agent-confirmation-details" ref="approvalDetails" class="agent-approval-details" role="region" aria-label="操作详情" tabindex="0">
             <p>{{ commandApproval.scope.origin }} · 学校 {{ commandApproval.scope.school_id }} · 账号 {{ commandApproval.scope.account_id }}</p>
-            <pre>{{ commandApproval.description }}</pre>
+            <pre dir="auto">{{ commandApproval.description }}</pre>
+            <AgentComputerPreview v-if="commandApproval.computer" :key="commandApproval.id" :frame="commandApproval.computer" />
           </div>
           <footer class="agent-approval-actions">
             <span v-if="approvalError" role="alert">{{ approvalError }}</span>
-            <button type="button" :disabled="Boolean(decidingApproval)" @click="decideApproval($event, false)">拒绝</button>
-            <button type="button" class="primary" :disabled="Boolean(decidingApproval)" @click="decideApproval($event, true)">允许本次</button>
+            <button type="button" :disabled="Boolean(decidingApproval)" @click="decideApproval($event, false)">{{ commandApproval.computer ? '拒绝并停止' : '拒绝' }}</button>
+            <button type="button" class="primary" :disabled="Boolean(decidingApproval)" @click="decideApproval($event, true)">
+              {{ commandApproval.computer ? commandApproval.computer.sending ? '发送这张截图' : '执行这一步' : '允许本次' }}
+            </button>
           </footer>
         </section>
       </Teleport>
     </section>
 
+    <AgentComputerPicker ref="computerPicker" :request="request" :disabled="Boolean(computerReason) || blocked || Boolean(commandApproval)"
+      @select="selectComputer" />
     <AgentFilePreview v-if="section === 'chat' && activeConversation && filePreviewOpen"
       :key="activeConversation.id + ':' + (activeConversation.project_root || '')" :files="editedFiles"
       :read="readEditedFile" :docked="previewDocked" @close="toggleFilePreview(false)" @open-link="openMarkdownLink" />
@@ -917,6 +946,7 @@
                 <option value="">自动</option>
                 <option value="openai">OpenAI Chat Completions</option>
                 <option value="deepseek">DeepSeek 思考模式</option>
+                <option value="qwen3.8">Qwen3.8（关闭、低、中、超高）</option>
               </select>
             </label>
             <label>
@@ -1181,8 +1211,8 @@
 <script setup>
 import { invoke } from '@tauri-apps/api/core';
 import {
-  Activity, ArrowUp, Bell, BookOpen, Brain, Cable, Check, ChevronDown, CircleHelp,
-  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, Mic, PanelLeftClose, PanelLeftOpen, PanelRightOpen, Pencil,
+  Activity, ArrowDown, ArrowUp, Bell, BookOpen, Brain, Cable, Check, ChevronDown, CircleHelp,
+  CircleUserRound, Clock3, Copy, Ellipsis, FileSpreadsheet, FileText, Folder, Mic, Monitor, PanelLeftClose, PanelLeftOpen, PanelRightOpen, Pencil,
   Plus, Presentation, Puzzle, RefreshCw, Search, Server, Settings2, Shield, ShieldCheck, ShieldOff,
   Square, SquarePen, SquareTerminal, Trash2, X
 } from '@lucide/vue';
@@ -1190,9 +1220,12 @@ import AgentAttachments from './AgentAttachments.vue';
 import AgentMessageQueue from './AgentMessageQueue.vue';
 import AgentSubtasks from './AgentSubtasks.vue';
 import AgentComposerAdd from './AgentComposerAdd.vue';
+import AgentComputerPicker from './AgentComputerPicker.vue';
+import AgentComputerPreview from './AgentComputerPreview.vue';
 import AgentUsage from './AgentUsage.vue';
 import AgentFilePreview from './AgentFilePreview.vue';
 import AgentActivity from './AgentActivity.vue';
+import { storedReply } from '../agent/reply.mjs';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import {
   computed,
@@ -1220,7 +1253,7 @@ const settingsNavigation = [
 const accessOptions = [
   { id: 'read', label: '仅可查看', icon: ShieldCheck, description: '读取附件、工作区和已授权的学校数据。' },
   { id: 'confirm', label: '确认后修改', icon: Shield, description: '写入文件、修改学校数据或调用 MCP 前逐次确认。' },
-  { id: 'full', label: '完全访问', icon: ShieldOff, description: '直接写入所选工作区、调用已启用的 MCP。学校写操作仍需确认。' }
+  { id: 'full', label: '完全访问', icon: ShieldOff, description: '直接写入所选工作区、调用已启用的 MCP。学校写操作和操作电脑仍需确认。' }
 ];
 const compactWindow = window.matchMedia('(max-width: 720px)');
 const sidebarOpen = ref(!compactWindow.matches);
@@ -1258,8 +1291,13 @@ const workMode = ref('chat'), attachments = ref([]), liveUsage = ref(null), live
 const accessMode = ref('confirm');
 const openMenu = ref('');
 const attachmentPicker = ref(null);
+const computerPicker = ref(null), computerWindow = ref(null), computerActive = ref(false);
 const selectedResourceIds = ref([]);
 let sentDraft = null;
+const failedDraft = ref(null);
+const followLatest = ref(true);
+const copiedIndex = ref(-1);
+let copyTimer;
 const queuedTurns = ref([]), steering = ref([]), steerOpen = ref(false);
 let continueQueueFor = '';
 const conversationQueue = computed(() => queuedTurns.value.filter(item =>
@@ -1280,13 +1318,22 @@ const activeText = ref(''),
   loading = ref(true),
   pending = ref(false),
   stopping = ref(false);
-const renderedHistory = computed(() => history.value.map(message => ({
-  ...message,
-  html: message.role === 'assistant' ? renderAgentMarkdown(message.text, scope.value?.origin) : ''
-})));
+const renderedHistory = computed(() => history.value.map(message => {
+  if (message.role !== 'assistant') return message;
+  const { text, thought } = storedReply(message.text, activeConversation.value?.model);
+  let activity = message.activity_contains_reply ? withoutReply(message.activity, message.text) : message.activity;
+  if (thought) activity = [...(activity || []), { id: 'previous-thought', kind: 'thinking', text: thought }];
+  return { ...message, text, activity, html: renderAgentMarkdown(text, scope.value?.origin) };
+}));
 const activeMarkdown = computed(() => renderAgentMarkdown(activeText.value, scope.value?.origin));
 const liveSubtasks = ref([]);
 const liveActivity = ref([]);
+const liveSteps = computed(() => withoutReply(liveActivity.value, activeText.value));
+function withoutReply(entries = [], reply) {
+  if (!reply || !entries.length) return entries;
+  const lastTool = entries.findLastIndex(entry => entry.kind === 'tool');
+  return entries.filter((entry, index) => index <= lastTool || entry.kind !== 'text');
+}
 const reasoningEffort = ref('');
 const personalReasoning = ref(null);
 const effortLabels = { none: '关闭思考', minimal: '极低思考', low: '低思考', medium: '中等思考', high: '高思考', xhigh: '超高思考', max: '最高思考' };
@@ -1428,9 +1475,12 @@ const selectedAccess = computed(() => {
   const mode = workMode.value === 'plan' ? 'read' : accessMode.value;
   return accessOptions.find(option => option.id === mode);
 });
-const pluginReason = computed(() => workMode.value === 'plan' ? '计划模式无法调用 MCP 插件'
+const computerReason = computed(() => busy.value ? '当前任务结束后可选择窗口'
+  : workMode.value !== 'chat' ? '请切换到对话模式' : accessMode.value === 'read' ? '仅可查看时无法操作电脑'
+  : attachments.value.length || selectedResourceIds.value.length || attachmentPicker.value?.picking ? '请先移除附件、技能和插件' : '');
+const pluginReason = computed(() => computerWindow.value ? '操作电脑时不调用插件' : workMode.value === 'plan' ? '计划模式无法调用 MCP 插件'
   : accessMode.value === 'read' ? '仅可查看时无法调用 MCP 插件' : '');
-const attachmentReason = computed(() => attachmentPicker.value?.picking ? '正在读取附件'
+const attachmentReason = computed(() => computerWindow.value ? '操作电脑时不添加附件' : attachmentPicker.value?.picking ? '正在读取附件'
   : busy.value ? '当前任务结束后可添加附件' : attachments.value.length >= 4 ? '每条消息最多 4 个附件' : '');
 const selectedResources = computed(() => workspace.plugins.filter(item =>
   selectedResourceIds.value.includes(item.id) && item.enabled &&
@@ -1442,7 +1492,11 @@ watch(selectedResources, items => {
     notice.value = '已移除当前不可用的技能或插件。';
   }
 });
-const sendLabel = computed(() => resumeGoal.value ? '继续目标'
+watch([workMode, accessMode, source, model, () => workspace.active_conversation_id], () => {
+  computerWindow.value = null;
+  computerPicker.value?.close();
+});
+const sendLabel = computed(() => computerWindow.value ? '预览窗口并发送' : resumeGoal.value ? '继续目标'
   : { chat: '发送', plan: '生成计划', goal: '开始目标' }[workMode.value]);
 const operations = computed(() => (Array.isArray(activeConversation.value?.operations)
   ? activeConversation.value.operations : []).slice(-50).reverse());
@@ -1498,9 +1552,13 @@ async function copyOperation(item) {
   try { if (await request('copy-operation', { operation_id: item.operation_id })) notice.value = '回执地址已复制。'; }
   catch { notice.value = '未能访问剪贴板，请选择上方回执地址手动复制。'; }
 }
-async function copyReply(text) {
+async function copyReply(text, index) {
   try {
-    if (await request('copy-reply', { text })) notice.value = '回复已复制。';
+    if (await request('copy-reply', { text })) {
+      copiedIndex.value = index;
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { copiedIndex.value = -1; }, 1800);
+    }
   } catch (reason) { error.value = reason.message; }
 }
 const filteredConversations = computed(() =>
@@ -1723,6 +1781,9 @@ function wipe() {
   approvalError.value = '';
   channels.clear();
   promptDrafts.clear();
+  computerWindow.value = null;
+  computerActive.value = false;
+  computerPicker.value?.close();
   scope.value = null;
   localRefreshBlocked.value = false;
   legacyStoragePending.value = false;
@@ -1746,6 +1807,9 @@ function wipe() {
   liveGoal.value = null;
   liveSubtasks.value = [];
   sentDraft = null;
+  failedDraft.value = null;
+  copiedIndex.value = -1;
+  clearTimeout(copyTimer);
   queuedTurns.value = [];
   steering.value = [];
   steerOpen.value = false;
@@ -1810,7 +1874,7 @@ async function refreshApproval() {
     commandApproval.value = next;
     approvalInEditor.value = Boolean(next && editorDialog.value?.open);
     if (!changed) return;
-    approvalExpanded.value = false;
+    approvalExpanded.value = Boolean(next?.computer);
     decidingApproval.value = '';
     approvalError.value = '';
     if (next) {
@@ -1818,7 +1882,10 @@ async function refreshApproval() {
       confirmDialog.value?.close();
       if (next.run_id && !approvalInEditor.value) openSection('chat');
       await nextTick();
-      if (commandApproval.value?.id === next.id) approvalDetails.value?.focus({ preventScroll: true });
+      if (commandApproval.value?.id === next.id && approvalDetails.value) {
+        approvalDetails.value.scrollTop = 0;
+        approvalDetails.value.focus({ preventScroll: true });
+      }
     }
   } catch (reason) {
     if (revision === approvalRevision && !disposed) error.value = reason.message;
@@ -1870,6 +1937,9 @@ function applyWorkspace(value, select = false) {
     if (!retainedIds.has(id)) promptDrafts.delete(id);
   }
   if (transitioned) {
+    followLatest.value = true;
+    copiedIndex.value = -1;
+    failedDraft.value = null;
     continueQueueFor = '';
     steering.value = [];
     closeMenu();
@@ -1904,6 +1974,7 @@ function applyWorkspace(value, select = false) {
     cancelChannel('chat-models');
   }
   reconcileSource(previousSource, previousModel);
+  if (transitioned) scrollMessages();
   return true;
 }
 function sourceAvailable(id) {
@@ -1973,6 +2044,7 @@ function applyToolConnection(value) {
   toolRetryAt.value = Number.isFinite(retryAfter) && retryAfter > 0 ? clockNow.value + retryAfter * 1000 : 0;
 }
 function applyToolMetadata(value, id) {
+  computerActive.value = (value?.run || value)?.computer_active === true;
   if (id && id !== toolMetadataRunId) {
     toolMetadataRunId = id;
     toolRegistration.value = null;
@@ -2060,7 +2132,9 @@ function applyBootstrap(value) {
   const firstLoad = !workspace.active_conversation_id;
   applyProfiles(nextProfiles);
   applyWorkspace(value.workspace, firstLoad || changed);
-  history.value = readHistory(value.history);
+  const incoming = readHistory(value.history);
+  const historyChanged = JSON.stringify(history.value) !== JSON.stringify(incoming);
+  if (historyChanged) history.value = incoming;
   if (
     !model.value &&
     !activeConversation.value?.model &&
@@ -2096,7 +2170,7 @@ function applyBootstrap(value) {
   else if (run?.status === 'error')
     error.value = text(run.error) || '任务执行失败。';
   if (busy.value && runId.value) schedulePoll();
-  scrollMessages();
+  if (firstLoad || changed || historyChanged || busy.value) scrollMessages();
 }
 async function refreshWorkspace(select = false) {
   const value = await request('workspace');
@@ -2223,6 +2297,7 @@ async function selectConversation(item) {
 }
 function sourceChanged() {
   model.value = defaultModel(source.value);
+  reasoningEffort.value = '';
   chatModels.value = [];
   chatModelGeneration++;
   listingChatModels.value = false;
@@ -2555,10 +2630,11 @@ async function importSkill() {
   await perform('import-skill', {}, 'Skill 已导入。', { refresh: true });
 }
 function openSection(id) {
+  const returning = section.value !== id;
   section.value = id;
   closeMenu();
   if (compactWindow.matches) sidebarOpen.value = false;
-  if (id === 'chat') scrollMessages();
+  if (id === 'chat' && returning) jumpToLatest();
 }
 function toggleSidebar() {
   sidebarOpen.value = !sidebarOpen.value;
@@ -2609,6 +2685,14 @@ function pickAttachments() {
 function chooseAttachment() {
   closeMenu(true);
   attachmentPicker.value?.choose();
+}
+function openComputer() {
+  closeMenu(true);
+  if (!computerReason.value && !blocked.value) computerPicker.value?.open();
+}
+function selectComputer(item) {
+  computerWindow.value = item;
+  nextTick(() => promptInput.value?.focus());
 }
 function draftDelegation() {
   closeMenu();
@@ -2705,6 +2789,7 @@ async function removeQueued(item, restore = false) {
     if (!value) return;
     queuedTurns.value = value.queued_turns;
     if (restore) {
+      computerWindow.value = null;
       prompt.value = item.prompt;
       selectedResourceIds.value = (item.resource_ids || []).filter(id => workspace.plugins.some(plugin => plugin.id === id && plugin.enabled));
       if (selectedResourceIds.value.length < (item.resource_ids?.length || 0)) notice.value = '部分技能或插件已停用，请重新选择本条消息的资源。';
@@ -2723,6 +2808,19 @@ function sendNextQueued() {
   const next = conversationQueue.value[0];
   if (next && !blocked.value) return send(false, next);
 }
+function resumeInterrupted() {
+  if (!computerWindow.value && history.value.findLast(message => message.role === 'user')?.computer)
+    notice.value = '如需继续操作电脑，请先核对已执行的步骤，再点击加号重新选择窗口。';
+  prompt.value = '请接着上一次未完成的内容继续，已执行的操作先核对结果。';
+  promptInput.value?.focus();
+}
+function restoreInterrupted() {
+  computerWindow.value = null;
+  prompt.value = failedDraft.value.prompt;
+  attachments.value = failedDraft.value.files;
+  selectedResourceIds.value = failedDraft.value.resourceIds;
+  promptInput.value?.focus();
+}
 async function send(newGoal = false, queued = null) {
   if (busy.value) return queueDraft();
   if (queued ? blocked.value : !canSend.value) return;
@@ -2731,6 +2829,7 @@ async function send(newGoal = false, queued = null) {
   const files = queued ? [] : attachments.value.slice();
   const resourceIds = queued ? queued.resource_ids ?? [] : [...selectedResourceIds.value];
   const resume = newGoal !== true && resumeGoal.value;
+  if (!queued) followLatest.value = true;
   mutationRevision++;
   if (source.value === 'school') model.value = school.value.model;
   pending.value = true;
@@ -2748,12 +2847,14 @@ async function send(newGoal = false, queued = null) {
       resume_goal: resume,
       attachments: files,
       resource_ids: resourceIds,
+      ...(computerWindow.value ? { computer_window: computerWindow.value.target } : {}),
       conversation_id: workspace.active_conversation_id || undefined,
       prompt: content
     });
     if (!value) return;
     if (!text(value.run_id))
       throw new Error('客户端未返回任务编号，请同步配置。');
+    computerWindow.value = null;
     applyToolConnection(value);
     applyToolMetadata(value, value.run_id);
     history.value = readHistory(value.history);
@@ -2769,6 +2870,7 @@ async function send(newGoal = false, queued = null) {
       attachments.value = [];
       selectedResourceIds.value = [];
     }
+    failedDraft.value = null;
     sentDraft = workMode.value === 'goal' ? null : { conversation: value.conversation_id, prompt: content, files, resourceIds };
     steering.value = [];
     steerOpen.value = value.steer_open === true;
@@ -2802,8 +2904,6 @@ async function poll() {
   polling = true;
   const id = runId.value;
   const version = generation;
-  const list = messageList.value;
-  const following = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 72;
   try {
     const value = await request('poll', { run_id: id });
     if (!value || id !== runId.value || version !== generation) return;
@@ -2842,11 +2942,7 @@ async function poll() {
         notice.value = text(value.error) || '任务已停止。';
       const redirected = steering.value.some(item => item.status === 'applied');
       if (redirected) queuedTurns.value = queuedTurns.value.filter(item => !steering.value.some(entry => entry.id === item.id && entry.status === 'applied'));
-      if (value.status !== 'done' && !redirected && sentDraft?.conversation === workspace.active_conversation_id && !prompt.value && !attachments.value.length && !selectedResourceIds.value.length) {
-        prompt.value = sentDraft.prompt;
-        attachments.value = sentDraft.files;
-        selectedResourceIds.value = sentDraft.resourceIds;
-      }
+      failedDraft.value = value.status !== 'done' && !redirected ? sentDraft : null;
       if (value.progress_error) error.value = `运行记录保存失败，${value.progress_error}`;
       sentDraft = null;
       if (!refreshed) await refreshWorkspace();
@@ -2858,7 +2954,7 @@ async function poll() {
         resumeQueueIfReady();
       }
     } else throw new Error('客户端返回的任务状态无效。');
-    if (following) scrollMessages();
+    scrollMessages();
   } catch (reason) {
     if (disposed || id !== runId.value || version !== generation) return;
     if (busy.value) {
@@ -2918,10 +3014,29 @@ function handlePromptKeydown(event) {
     send();
   }
 }
-async function scrollMessages() {
+function trackPosition(event) {
+  const list = event.currentTarget;
+  followLatest.value = list.scrollHeight - list.clientHeight - list.scrollTop <= 3;
+}
+function pauseOnScrollUp(event) {
+  if (event.deltaY < 0 && event.currentTarget.scrollTop > 0 && !event.target.closest('.agent-activity-thinking')) {
+    followLatest.value = false;
+  }
+}
+function jumpToLatest() {
+  followLatest.value = true;
+  scrollMessages(true);
+}
+async function scrollMessages(explicit = false) {
   await nextTick();
-  if (messageList.value)
-    messageList.value.scrollTop = messageList.value.scrollHeight;
+  const list = messageList.value;
+  if (!list || !followLatest.value) return;
+  const selection = window.getSelection();
+  if (!explicit && selection && !selection.isCollapsed && list.contains(selection.anchorNode)) {
+    followLatest.value = false;
+    return;
+  }
+  list.scrollTop = list.scrollHeight;
 }
 async function refreshStatus() {
   if (
@@ -3017,6 +3132,8 @@ onBeforeUnmount(() => {
   border-radius: 10px; background: var(--surface);
 }
 .agent-approval-card.expanded { max-height: min(64dvh, 460px); }
+.agent-approval-card.computer-approval.expanded { max-height: 74dvh; }
+.computer-approval .agent-approval-details pre { font-family: inherit; font-size: 13px; line-height: 1.6; unicode-bidi: plaintext; }
 .agent-approval-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .agent-approval-heading h2 { margin: 0; min-width: 0; max-height: 2.8em; overflow: auto; overflow-wrap: anywhere; font-size: 14px; line-height: 1.4; }
 .agent-approval-heading button { flex: none; min-height: 26px; padding: 2px 7px; font-size: 12px; }

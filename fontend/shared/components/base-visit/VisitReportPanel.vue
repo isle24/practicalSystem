@@ -9,7 +9,7 @@ const props = defineProps({ kind: String, api: Object, sessionKey: String, mobil
 const empty = () => ({ keyword: '', year: '', dep_id: '', category: '' });
 const query = ref(empty()), applied = ref(empty()), data = ref(null);
 const loading = ref(false), exporting = ref(false), preview = ref(false), error = ref(''), message = ref('');
-const recordWindow = ref(null);
+const recordWindow = ref(null), pageSize = ref(20);
 const issues = computed(() => props.kind === 'issues');
 const title = computed(() => issues.value ? '在册基地问题清单' : '拟立项、拟撤销、待整改三类清单');
 const description = computed(() => (issues.value ? '每次走访一行，仅汇总已提交且选有问题类别的记录。' : '按第 33 项汇总已提交记录，已达标的记录不列入。') + '可按实际走访年度筛选。');
@@ -25,7 +25,7 @@ async function load(page = 1, filters = query.value) {
   loading.value = true;
   error.value = message.value = '';
   try {
-    const result = await props.api.get('reports', { ...selected, kind: props.kind, page, page_size: 20 }, signal);
+    const result = await props.api.get('reports', { ...selected, kind: props.kind, page, page_size: pageSize.value }, signal);
     if (signal.aborted) return;
     const last = Math.max(1, Math.ceil(result.pagination.total / result.pagination.page_size));
     if (page > last) return load(last, selected);
@@ -96,12 +96,12 @@ onBeforeUnmount(() => { generation++; request?.abort(); });
     </form>
     <div v-if="error" role="alert" class="danger">{{ error }}</div>
     <div v-else-if="message || loading || changed" role="status" class="visit-notice">{{ loading ? '查询中…' : changed ? '请先查询，再预览或导出。' : message }}</div>
-    <VisitReportRows v-if="data" :data="data" :mobile="mobile" :loading="loading" @page="go" @open="recordWindow.open($event)" />
+    <VisitReportRows v-if="data" :data="data" :mobile="mobile" :loading="loading" @page="go" @size-change="pageSize = $event; go(1)" @open="recordWindow.open($event)" />
     <component :is="dialog" v-if="preview && data" title="清单预览"
       v-bind="mobile ? { modelValue: true } : { visible: true, dialogClass: 'visit-sheet' }"
       @close="preview = false" @update:model-value="preview = $event">
       <div class="visit-ui report-preview" :class="{ mobile }">
-        <VisitReportRows :data="data" :loading="loading" :mobile="mobile" preview @page="go" />
+        <VisitReportRows :data="data" :loading="loading" :mobile="mobile" preview @page="go" @size-change="pageSize = $event; go(1)" />
       </div>
       <template #footer>
         <div class="visit-ui visit-footer" :class="{ mobile }">

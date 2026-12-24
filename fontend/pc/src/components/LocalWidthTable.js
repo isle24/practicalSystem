@@ -10,12 +10,13 @@ import { moveColumn, orderedRows, readColumnOrder } from '../utils/tableOrder';
 import { columnWidthIdentity, readTableWidths, TABLE_WIDTH_SCOPE, validColumnWidth, writeTableWidths } from '../utils/tableWidths';
 
 import ListFilterBar from './ListFilterBar.vue';
+import ListPagination from './ListPagination.vue';
 
 export default defineComponent({
   name: 'LocalWidthTable',
   inheritAttrs: false,
   emits: ['records-deleted', 'list-sort', 'open-filter'],
-  props: { filterColumns: Array, filterDictionaries: Object, listSort: Object, data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' } },
+  props: { localPagination: Boolean, filterColumns: Array, filterDictionaries: Object, listSort: Object, data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' } },
   setup(props, { attrs, slots, expose, emit }) {
     const table = shallowRef(null);
     const { enabled: canDelete } = useBusinessRecords(computed(() => props.deleteResource));
@@ -47,6 +48,14 @@ export default defineComponent({
     const cells = new Map();
     const getters = new Map();
     const rows = computed(() => orderedRows(props.data, { ...localSort.value, list_filters: localFilters.value, getters }));
+    const page = shallowRef(1), pageSize = shallowRef(20);
+    const offset = computed(() => (page.value - 1) * pageSize.value);
+    const displayed = computed(() => props.localPagination ? rows.value.slice(offset.value, offset.value + pageSize.value) : rows.value);
+    if (props.localPagination) {
+      watch([localFilters, localSort, () => props.data], () => { page.value = 1; });
+      watch(() => rows.value.length, total => { page.value = Math.min(page.value, Math.max(1, Math.ceil(total / pageSize.value))); });
+      watch([page, pageSize], () => table.value?.setScrollTop(0), { flush: 'post' });
+    }
     const available = shallowRef([]);
     const extraSearch = shallowRef([]);
     const filterFields = computed(() => !props.filterDictionaries ? available.value : available.value.map(column => {
@@ -69,7 +78,7 @@ export default defineComponent({
           if (typeof getter === 'function') getters.set(key, getter);
           else if (!props.data.some(row => row[key] !== undefined)) {
             const elements = table.value.$el.querySelectorAll('tr.el-table__row > td.' + id);
-            const values = new Map(rows.value.map((row, i) => [row, elements[i]?.innerText.trim() || elements[i]?.querySelector('input,textarea,select')?.value]));
+            const values = new Map(displayed.value.map((row, i) => [row, elements[i]?.innerText.trim() || elements[i]?.querySelector('input,textarea,select')?.value]));
             const previous = getters.get(key);
             if (previous) for (const row of props.data) if (!values.has(row)) values.set(row, previous(row));
             getters.set(key, row => values.get(row));
@@ -135,7 +144,7 @@ export default defineComponent({
         let value = column['sort-value'] || column.sortValue;
         if (!value && !props.data.some(row => row[field] !== undefined)) {
           const cells = table.value.$el.querySelectorAll('tr.el-table__row > td.' + slot.column.id);
-          const texts = new Map(rows.value.map((row, i) => [row, cells[i]?.innerText.trim() || cells[i]?.querySelector('input,textarea,select')?.value]));
+          const texts = new Map(displayed.value.map((row, i) => [row, cells[i]?.innerText.trim() || cells[i]?.querySelector('input,textarea,select')?.value]));
           value = row => texts.get(row);
         }
         localSort.value = next.sort_by ? { ...next, value } : null;
@@ -234,6 +243,7 @@ export default defineComponent({
           delete column['sort-value'];
           return h(ElTableColumn, column, content);
         }
+        if (props.localPagination && node.props?.type === 'index' && !node.props.index) sizing.index = index => offset.value + index + 1;
         const result = cloneVNode(node, sizing);
         if (rowActions) {
           delete result.props['row-actions'];
@@ -256,7 +266,7 @@ export default defineComponent({
 
     const renderTable = (nodes) => h(ElTable, {
       border: true,
-      data: rows.value,
+      data: displayed.value,
       ...attrs,
       key: storageKey.value || props.widthStorageKey || 'table',
       ref: table,
@@ -270,17 +280,24 @@ export default defineComponent({
         ? h('div', {
           class: ['business-record-table', attrs.class, { 'is-fill': attrs.height === '100%' }], style: attrs.style,
         }, [h(BusinessCardList, {
-          resource: props.deleteResource, rows: props.data, table: true, onDeleted: () => emit('records-deleted'),
+          resource: props.deleteResource, rows: props.localPagination ? displayed.value : props.data, table: true, onDeleted: () => emit('records-deleted'),
         }, { default: () => renderTable(nodes) })])
         : renderTable(nodes);
-      if (props.filterColumns || (!fields.value.length && !extraSearch.value.length && !raw.value)) return tableNode;
+      const filter = !props.filterColumns && (fields.value.length || extraSearch.value.length || raw.value);
+      if (!filter && !props.localPagination) return tableNode;
       const embedded = !props.listSort && attrs.height !== '100%';
-      return h('div', { class: ['list-filter-table', { 'is-fill': attrs.height === '100%', 'is-embedded': embedded }] }, [
-        h(ListFilterBar, {
+      return h('div', { class: ['list-filter-table', { 'is-fill': attrs.height === '100%', 'is-embedded': embedded, 'has-local-pages': props.localPagination }] }, [
+        filter ? h(ListFilterBar, {
           ref: filterBar, key: list.value, compact: true, fields: fields.value, extraSearch: extraSearch.value, raw: raw.value, rows: props.data, getters,
           onApply: applyFilters, onReset: () => applyFilters(''), onPrepare: prepare,
-        }),
+        }) : h('span'),
         tableNode,
+        props.localPagination ? h(ListPagination, {
+          size: 'small', layout: 'total, prev, pager, next', total: rows.value.length,
+          currentPage: page.value, pageSize: pageSize.value,
+          'onUpdate:currentPage': value => { page.value = value; },
+          'onUpdate:pageSize': value => { pageSize.value = value; },
+        }) : null,
       ]);
     };
   },

@@ -32,7 +32,7 @@
       </BusinessCardList>
       <el-empty v-if="!loading && !items.length" description="暂无可用插件" />
     </div>
-    <ListPagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="prev, pager, next" @current-change="load" />
+    <ListPagination v-model:current-page="page" v-model:page-size="pageSize" :total="total" layout="prev, pager, next" @current-change="load" />
     <OperationDialog :visible="dialog.visible" :title="dialog.form.id ? '编辑插件' : '新增插件'" :busy="saving" @close="dialog.visible = false">
       <div class="plugin-form">
         <label><FormFieldLabel v-if="!dialog.form.id" :required="true" help="2 至 80 位字母、数字、点、下划线、冒号或连字符">插件编码</FormFieldLabel><span v-else>插件编码</span><el-input v-model="dialog.form.code" :disabled="Boolean(dialog.form.id)" placeholder="如 cloud-storage" /></label>
@@ -74,7 +74,7 @@ const items = ref([]);
 const keyword = ref('');
 const page = ref(1);
 const total = ref(0);
-const pageSize = 20;
+const pageSize = ref(20);
 const loading = ref(false);
 const error = ref('');
 const saving = ref(false);
@@ -88,7 +88,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const data = await request(`/plugin/list?${new URLSearchParams({ keyword: keyword.value, page: page.value, page_size: pageSize })}`);
+    const data = await request(`/plugin/list?${new URLSearchParams({ keyword: keyword.value, page: page.value, page_size: pageSize.value })}`);
     items.value = data.items || [];
     total.value = Number(data.pagination?.total || 0);
     canManage.value = Boolean(data.can_manage);

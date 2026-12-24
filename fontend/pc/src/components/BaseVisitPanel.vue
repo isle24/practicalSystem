@@ -16,7 +16,7 @@
       :filter-values="state.filters"
       :extra-filter-keys="calendar.mode === 'list' ? ['visit_date'] : []"
       :rows="state.rows" delete-resource="baseVisit.plan"
-      :pagination="state.pagination"
+      v-model:pagination="state.pagination"
       :loading="calendar.mode === 'calendar' ? calendar.loading : state.loading"
       :storage-key="`practical:pc:columns:${sessionKey}:baseVisits`"
       @filter-change="setFilter"
@@ -104,25 +104,27 @@
             <small class="base-visit-wide">{{ state.dialogMode === 'assign' ? '三项均留空可稍后填写时间；排期时须填齐。' : '' }}结束时间须晚于开始时间，走访人员的时间不能重叠。</small>
           </div>
           <template v-if="state.dialogMode === 'assign'">
-            <label><FormFieldLabel :required="true">依托学院</FormFieldLabel>
-              <el-select v-model="state.form.dep_id" :disabled="Boolean(state.detail?.record)" filterable placeholder="请先选择学院" @change="changeDepartment">
+            <label v-if="!state.detail?.record"><FormFieldLabel :required="true" help="按所属学院筛选可选基地。">依托学院</FormFieldLabel>
+              <el-select v-model="state.form.dep_id" filterable placeholder="请先选择学院" @change="changeDepartment">
                 <el-option v-for="dep in state.options.departments" :key="dep.dep_id" :label="dep.dep_name" :value="Number(dep.dep_id)" />
               </el-select>
             </label>
-            <label><FormFieldLabel :required="true" :help="state.detail?.record ? '已有走访记录，不能更换基地或所属学院。' : ''">实习基地</FormFieldLabel>
-              <el-select v-model="state.form.base_id" filterable :disabled="!state.form.dep_id || Boolean(state.detail?.record)" :loading="state.baseLoading" :placeholder="state.form.dep_id ? '输入基地名称或类型搜索' : '请先选择学院'" @change="selectBase">
+            <label v-if="!state.detail?.record"><FormFieldLabel :required="true" help="选择后自动显示基地资料。">实习基地</FormFieldLabel>
+              <el-select v-model="state.form.base_id" filterable :disabled="!state.form.dep_id" :loading="state.baseLoading" :placeholder="state.form.dep_id ? '输入基地名称或类型搜索' : '请先选择学院'" @change="selectBase">
                 <el-option v-for="base in baseOptions" :key="base.id" :label="[base.name, base.base_category, base.disabled_reason].filter(Boolean).join(' · ')" :disabled="Boolean(base.disabled_reason)" :value="Number(base.id)" />
               </el-select>
             </label>
-            <label class="base-visit-wide"><span>基地资料</span>
-              <dl v-if="selectedBase" class="base-visit-facts base-visit-readonly">
+            <div v-if="selectedBase" class="base-visit-wide">
+              <dl class="base-visit-facts base-visit-readonly">
                 <dt>基地名称</dt><dd>{{ selectedBase.name || '—' }}</dd>
+                <dt>所属学院</dt><dd>{{ selectedBase.dep_name || '—' }}</dd>
                 <dt>基地地址</dt><dd>{{ selectedBase.address || '—' }}</dd>
                 <dt>基地类型</dt><dd>{{ selectedBase.base_category || selectedBase.category || '—' }}</dd>
                 <dt>基地负责人</dt><dd>{{ selectedBase.manager_name || '—' }}</dd>
                 <dt>负责人电话</dt><dd>{{ selectedBase.manager_phone || '—' }}</dd>
               </dl>
-            </label>
+              <small>{{ state.detail?.record ? '已有走访记录，不能更换基地。' : '' }}如需修改基地资料，请到「基地列表」或「基地申报」。</small>
+            </div>
             <label><FormFieldLabel :required="true">走访人员</FormFieldLabel>
               <el-select v-model="state.form.participant_ids" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
                 <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
@@ -393,10 +395,6 @@ function refresh() {
 
 function selectBase(id) {
   selectedBase.value = baseOptions.value.find(item => Number(item.id) === Number(id)) || null;
-  if (selectedBase.value) {
-    state.form.base_category = selectedBase.value.base_category || selectedBase.value.category || '';
-    state.form.base_location = selectedBase.value.base_location || selectedBase.value.location || '';
-  }
 }
 
 function selectContact(id) {

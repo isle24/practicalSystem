@@ -1,4 +1,5 @@
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 
@@ -87,7 +88,8 @@ onBeforeUnmount(() => { active = false; });
       <p v-if="search.loading || search.message || !search.items.length" class="insurance-registration-help" role="status">
         {{ search.loading ? '正在读取绑定' : search.message || '暂无符合条件的学生实习绑定' }}
       </p>
-      <div v-if="search.total > search.page_size" class="insurance-registration-pages">
+      <div v-if="search.total" class="insurance-registration-pages">
+        <PageSizeSelect v-model="search.page_size" :disabled="search.loading" @update:model-value="readPairs(1)" />
         <button type="button" :disabled="search.loading || search.page <= 1" @click="readPairs(search.page - 1)">上一页</button>
         <span>{{ search.page }} / {{ Math.ceil(search.total / search.page_size) }}</span>
         <button type="button" :disabled="search.loading || search.page * search.page_size >= search.total" @click="readPairs(search.page + 1)">下一页</button>

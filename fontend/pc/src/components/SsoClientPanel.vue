@@ -25,7 +25,7 @@
       <el-table-column column-key="status" label="状态" width="100"><template #default="{ row }">{{ row.status === 'enabled' ? '已启用' : '已停用' }}</template></el-table-column>
       <el-table-column row-actions label="操作"><template #default="{ row }"><span v-if="!superAdmin && row.config?.allowed_scopes?.includes('staff_no')">仅超级管理员可管理</span><template v-else><el-button link @click="edit(row)">编辑</el-button><el-button link @click="setStatus(row)">{{ row.status === 'enabled' ? '停用' : '启用' }}</el-button><el-button link @click="rotate(row)">轮换密钥</el-button></template></template></el-table-column>
     </el-table>
-    <footer><span>共 {{ pagination.total }} 个应用</span><el-pagination layout="prev, pager, next" :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
+    <footer><span>共 {{ pagination.total }} 个应用</span><ListPagination layout="prev, pager, next" :current-page="pagination.page" v-model:page-size="pagination.page_size" :total="pagination.total" @current-change="load" /></footer>
     <el-dialog v-model="dialog" :title="paperPreset ? '接入论文管理' : form.uuid ? '编辑授权应用' : '注册授权应用'" width="min(680px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
       <el-form :disabled="saving" label-position="top" :model="form" class="sso-form">
         <el-form-item label="应用名称"><template #label><FormFieldLabel :required="true">应用名称</FormFieldLabel></template><el-input v-model="form.client_name" maxlength="180" /></el-form-item>
@@ -131,7 +131,7 @@ async function checkStaff() {
     checkingStaff.value = false;
   }
 }
-async function load(page = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/sso-client/list?${new URLSearchParams({ ...clientOrder.listSort, keyword: keyword.value, page, page_size: 20 })}`); if (!alive || ticket !== listRevision) return; items.value = data.items; provider.value = data.provider; pagination.value = data.pagination; } catch (reason) { if (alive && ticket === listRevision) error.value = reason.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
+async function load(page = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/sso-client/list?${new URLSearchParams({ ...clientOrder.listSort, keyword: keyword.value, page, page_size: pagination.value.page_size })}`); if (!alive || ticket !== listRevision) return; items.value = data.items; provider.value = data.provider; pagination.value = data.pagination; } catch (reason) { if (alive && ticket === listRevision) error.value = reason.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
 async function edit(row, paper = false) {
   if (!alive || saving.value) return;
   const ticket = ++editRevision;

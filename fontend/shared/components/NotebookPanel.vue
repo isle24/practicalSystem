@@ -41,6 +41,7 @@
       </div>
       <footer class="note-pager">
         <span>{{ pagination.total }} 篇笔记</span>
+        <PageSizeSelect v-model="pagination.page_size" :disabled="loading" @update:model-value="refresh" />
         <template v-if="pages > 1">
           <button class="icon" title="上一页" :disabled="pagination.page <= 1 || loading" @click="load(pagination.page - 1, true)"><ChevronLeft :size="16" /></button>
           <span>{{ pagination.page }} / {{ pages }}</span>
@@ -125,6 +126,7 @@
 </template>
 
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Bold, Check, ChevronLeft, ChevronRight, CircleHelp, CloudAlert, CloudCheck, CodeXml, Columns2, Ellipsis, Eye, Heading2,
@@ -216,7 +218,7 @@ function setMode(next) {
 async function load(page, resetScroll = false) {
   const sequence = ++listSequence;
   loading.value = true;
-  const params = new URLSearchParams({ page, page_size: 20, keyword: keyword.value.trim(), filter: filter.value, trash: trash.value });
+  const params = new URLSearchParams({ page, page_size: pagination.value.page_size, keyword: keyword.value.trim(), filter: filter.value, trash: trash.value });
   try {
     const data = await props.request('/note/list?' + params, { signal: lifetime.signal });
     if (disposed || sequence !== listSequence) return;
@@ -567,7 +569,7 @@ input::placeholder { color: var(--note-muted); }
 .row-sub { display: flex; align-items: center; gap: 9px; color: var(--note-muted); font-size: 13px; }
 .row-sub time, .row-sub small { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .row-sub small { display: flex; align-items: center; gap: 2px; margin-left: auto; }
-.note-pager { padding: 5px 10px 5px 18px; border-top: 1px solid var(--note-line); color: var(--note-muted); font-size: 12px; }
+.note-pager { flex-wrap: wrap; padding: 5px 10px 5px 18px; border-top: 1px solid var(--note-line); color: var(--note-muted); font-size: 12px; }
 .note-pager span:first-child { margin-right: auto; }
 .note-pager .icon { height: 30px; width: 28px; }
 .note-main { position: relative; }

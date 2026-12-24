@@ -190,10 +190,24 @@ impl View {
         description: String,
         cancel: &CancellationToken,
     ) -> Result<bool, String> {
+        self.ask_with_preview(scope, run_id, title, description, None, cancel)
+            .await
+    }
+
+    pub async fn ask_with_preview(
+        &self,
+        scope: &Value,
+        run_id: Option<&str>,
+        title: &str,
+        description: String,
+        computer: Option<Value>,
+        cancel: &CancellationToken,
+    ) -> Result<bool, String> {
         if self.closed.is_cancelled() || cancel.is_cancelled() {
             return Err("确认请求已取消".into());
         }
         let id = uuid::Uuid::new_v4().to_string();
+        let foreground = computer.is_some();
         let (answer, receive) = oneshot::channel();
         {
             let mut slot = self.pending.lock().map_err(|_| "确认状态不可用")?;
@@ -201,12 +215,16 @@ impl View {
                 return Err("请先处理当前待确认操作".into());
             }
             *slot = Some(Pending {
-                prompt: json!({"id":id,"scope":scope,"run_id":run_id,"title":title,"description":description}),
+                prompt: json!({"id":id,"scope":scope,"run_id":run_id,"title":title,"description":description,"computer":computer}),
                 cancel: cancel.clone(),
                 answer: Some(answer),
             });
         }
         let _waiting = Waiting { view: self, id };
+        if foreground {
+            let _ = self.window.unminimize();
+            let _ = self.window.set_focus();
+        }
         self.notify().map_err(|_| "Agent 窗口已关闭")?;
         tokio::select! {
             biased;

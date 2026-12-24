@@ -16,7 +16,7 @@ const draftMenuIcons = ref(DEFAULT_MENU_ICON_STYLE);
 const draftAllowPersonal = ref(true);
 const draftLoginMethod = ref('wechat');
 const styleMessage = ref('');
-const state = reactive({ loading: false, uploading: '', error: '', school_name: '', school_logo_url: '', login_background_url: '', default_wallpaper_url: '', default_ui_style: DEFAULT_UI_STYLE, default_menu_icon_style: null, allow_personal_appearance: null, sharedWallpapers: [], wallpaperPage: 1, wallpaperTotal: 0 });
+const state = reactive({ loading: false, uploading: '', error: '', school_name: '', school_logo_url: '', login_background_url: '', default_wallpaper_url: '', default_ui_style: DEFAULT_UI_STYLE, default_menu_icon_style: null, allow_personal_appearance: null, sharedWallpapers: [], wallpaperPage: 1, wallpaperSize: 8, wallpaperTotal: 0 });
 const policyChanged = computed(() => state.allow_personal_appearance !== null && draftAllowPersonal.value !== state.allow_personal_appearance);
 const styleChanged = computed(() => policyChanged.value || draftStyle.value !== state.default_ui_style || (state.default_menu_icon_style && draftMenuIcons.value !== state.default_menu_icon_style) || (state.default_login_method && draftLoginMethod.value !== state.default_login_method));
 const assets = [
@@ -62,7 +62,7 @@ async function saveStyle() {
 }
 
 async function loadShared() {
-  const data = await request(`/wallpaper/list?scope=shared&page=${state.wallpaperPage}&page_size=8`);
+  const data = await request(`/wallpaper/list?scope=shared&page=${state.wallpaperPage}&page_size=${state.wallpaperSize}`);
   state.sharedWallpapers = data.items || [];
   state.wallpaperTotal = data.pagination?.total || 0;
 }
@@ -174,7 +174,7 @@ onMounted(load);
         <button v-for="item in state.sharedWallpapers" :key="item.id" type="button" :disabled="Boolean(state.uploading)" @click="setWallpaper(item.id)"><img :src="backendUrl(item.url)" :alt="item.name"><span>{{ item.name }}</span></button>
       </div>
       <p v-if="!state.sharedWallpapers.length">暂无共享壁纸</p>
-      <ListPagination v-model:current-page="state.wallpaperPage" :page-size="8" :total="state.wallpaperTotal" layout="prev, pager, next" background @current-change="loadShared" />
+      <ListPagination v-model:current-page="state.wallpaperPage" v-model:page-size="state.wallpaperSize" :max-page-size="50" :total="state.wallpaperTotal" layout="prev, pager, next" background @current-change="loadShared" />
     </section>
     <SchoolDemoSettings v-if="superAdmin" />
     <IntegrationSettingsPanel v-if="superAdmin" />

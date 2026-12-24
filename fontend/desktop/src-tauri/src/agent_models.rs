@@ -15,7 +15,22 @@ pub enum Progress<'a> {
 
 pub(super) use stream::public_text as public_progress;
 
+pub fn qwen38(model: &str, profile: &str) -> bool {
+    profile == "qwen3.8"
+        || (profile.is_empty()
+            && model.to_ascii_lowercase().split('/').any(|name| {
+                ["qwen3-8", "qwen3.8"].iter().any(|prefix| {
+                    name.strip_prefix(prefix).is_some_and(|suffix| {
+                        suffix.is_empty() || suffix.starts_with(['.', '_', ':', '-'])
+                    })
+                })
+            }))
+}
+
 pub fn reasoning_levels(endpoint: &str, model: &str, profile: &str) -> &'static [&'static str] {
+    if qwen38(model, profile) {
+        return &["none", "low", "medium", "xhigh"];
+    }
     match profile {
         "openai" => return &["low", "medium", "high"],
         "deepseek" if model == "deepseek-v4-pro" => return &["high", "max"],
@@ -196,6 +211,8 @@ fn http_failure(status: u16, value: &Value, models: bool) -> Failure {
                 .unwrap_or("");
             match (status, kind) {
                 (_, "stream_interrupted") => "stream_interrupted",
+                (_, "response_protocol") => "response_protocol",
+                (_, "invalid_tool_response") => "invalid_tool_response",
                 (400 | 404 | 422, "model_not_found" | "invalid_model" | "model_not_supported") => {
                     "model_not_found"
                 }
@@ -427,7 +444,11 @@ pub async fn complete(
                 .send()
                 .await
                 .map_err(|reason| connection_failure(&reason, https))?;
-            match receive(response, key, &mut progress).await {
+            let format = ReplyFormat {
+                qwen: qwen38(model, profile),
+                thinking: request["reasoning_effort"] != "none",
+            };
+            match receive(response, key, format, &mut progress).await {
                 Err(failure)
                     if failure.code == "stream_unsupported" && request["stream"] == true =>
                 {
@@ -444,9 +465,16 @@ pub async fn complete(
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct ReplyFormat {
+    pub qwen: bool,
+    pub thinking: bool,
+}
+
 pub async fn receive(
     response: reqwest::Response,
     key: &str,
+    format: ReplyFormat,
     mut progress: impl FnMut(Progress<'_>),
 ) -> Result<Value, Failure> {
     let streaming = response.status().is_success()
@@ -461,44 +489,61 @@ pub async fn receive(
                     .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
             });
     let response = if streaming {
-        stream::read(response, key, &mut progress).await?
+        stream::read(response, key, format, &mut progress).await?
     } else {
         if response.status().is_success() {
             progress(Progress::Buffered);
         }
         response_json(response, 4 * 1024 * 1024, false).await?
     };
-    finish_reply(&response, key, progress)
+    finish_reply(&response, key, format, progress)
 }
 
 pub fn finish_reply(
     response: &Value,
     key: &str,
+    format: ReplyFormat,
     mut progress: impl FnMut(Progress<'_>),
 ) -> Result<Value, Failure> {
-    let value = normalize_completion(response, key)?;
+    let value = normalize_completion(response, key, format)?;
     let answer = &value["choices"][0]["message"];
     for (field, summary) in [("reasoning_content", false), ("reasoning_summary", true)] {
         if let Some(text) = answer[field].as_str().filter(|text| !text.is_empty()) {
             progress(Progress::Thinking(text, summary, true));
         }
     }
-    if let Some(text) = answer["content"].as_str().filter(|text| !text.is_empty()) {
+    if let Some(text) = answer["content"].as_str().filter(|text| {
+        !text.is_empty() && !(format.qwen && text.trim_start().starts_with("<tool_call>"))
+    }) {
         progress(Progress::Text(text, true));
     }
     Ok(value)
 }
 
-fn normalize_completion(response: &Value, key: &str) -> Result<Value, Failure> {
+fn normalize_completion(
+    response: &Value,
+    key: &str,
+    format: ReplyFormat,
+) -> Result<Value, Failure> {
     let choice = response["choices"]
         .as_array()
         .and_then(|items| items.first())
         .ok_or_else(|| Failure::new("response_protocol"))?;
     let message = &choice["message"];
-    if !message.is_object() {
+    if !message.is_object() || (!message["role"].is_null() && message["role"] != "assistant") {
         return Err(Failure::new("response_protocol"));
     }
-    let mut value = json!({"choices":[{"message":{"role":message["role"],"content":message["content"],"tool_calls":message["tool_calls"],"reasoning_content":message["reasoning_content"].as_str(),"reasoning_summary":message["reasoning_summary"].as_str()},"finish_reason":choice["finish_reason"]}]});
+    let mut parts = stream::Parts::default();
+    parts.append(message);
+    let (content, reasoning) = parts.split(
+        format,
+        Some(choice["finish_reason"].as_str().unwrap_or("stop")),
+    );
+    let mut calls = message["tool_calls"].clone();
+    if calls.is_null() && message["function_call"].is_object() {
+        calls = json!([{"type":"function","function":message["function_call"]}]);
+    }
+    let mut value = json!({"choices":[{"message":{"role":"assistant","content":content,"tool_calls":calls,"reasoning_content":reasoning,"reasoning_summary":parts.summary},"finish_reason":choice["finish_reason"]}]});
     if let Some(usage) = response["usage"].as_object() {
         let mut counts = serde_json::Map::new();
         for field in [
@@ -531,14 +576,17 @@ fn normalize_completion(response: &Value, key: &str) -> Result<Value, Failure> {
     );
     if let Some(calls) = value["choices"][0]["message"]["tool_calls"].as_array_mut() {
         if !calls.is_empty()
-            && matches!(
+            && !matches!(
                 choice["finish_reason"].as_str(),
-                Some("length" | "content_filter")
+                Some("stop" | "tool_calls" | "function_call")
             )
         {
             return Err(Failure::new("stream_interrupted"));
         }
         for call in calls {
+            if call.is_object() && call["type"].is_null() {
+                call["type"] = json!("function");
+            }
             if let Some(id) = call.get_mut("id") {
                 redact(id, key);
             }
@@ -548,8 +596,13 @@ fn normalize_completion(response: &Value, key: &str) -> Result<Value, Failure> {
                 .ok_or_else(|| Failure::new("response_protocol"))?;
             let arguments = function
                 .get_mut("arguments")
-                .filter(|value| value.is_string())
                 .ok_or_else(|| Failure::new("response_protocol"))?;
+            if arguments.is_object() {
+                *arguments = Value::String(arguments.to_string());
+            }
+            if !arguments.is_string() {
+                return Err(Failure::new("response_protocol"));
+            }
             redact(arguments, key);
         }
     }

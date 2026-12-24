@@ -2,7 +2,8 @@
   <section class="internship-dialog-component base-form-component">
     <div class="profile-top">
       <slot />
-      <el-alert v-if="!readonly && submitted?.blocked" :title="submitted.blocked" type="warning" :closable="false" show-icon />
+      <p v-if="direct">可修改本人负责的基地资料，保存后立即生效。更换负责人请到「我负责的基地」申请变更，依托学院不可修改。</p>
+      <el-alert v-else-if="!readonly && submitted?.blocked" :title="submitted.blocked" type="warning" :closable="false" show-icon />
       <p v-else-if="!readonly && submitted">{{ submitted.status === 'wait' ? '正在申报，审批结束或撤销后可编辑。' : (submitted.exempt ? '管理员变更免审，保存后立即生效。' : '审批流程为提交人 → ' + submitted.steps + '。') }}变更负责人请进入「基地申报」。</p>
       <p v-else-if="!readonly && !application">{{ base.id ? "可继续补充基地资料。" : "基地名称必填，其他资料可后续补充。" }}保存后仅加入基地列表。需要申报时进入「基地申报」。</p>
       <p v-else-if="!readonly && application && ready">{{ missing.length ? '还需填写 ' + missing.length + ' 项，可先保存草稿。' : '资料已填齐，可提交审核。' }}申报资料单独保存，不会覆盖基地列表。</p>
@@ -45,24 +46,35 @@
       </section>
       <section v-else class="internship-edit-section">
         <div v-if="active === 'budget'" class="profile-hint"><template v-if="total != null">七项预算合计 {{ total }} 元。</template>金额精确到分，未发生可填 0。未立项时立项时间可填“否”。</div>
-        <div class="operation-form base-main-form">
-          <label v-for="key in current" :key="key" :class="{ 'span-2': fields[key][1] === 'multiline' }">
-            <FormFieldLabel :required="submitted ? key === 'base_name' || !!submitted.required_fields?.includes(key) : !base.id && !application && key === 'base_name'" :submit-required="application" :help="help[key] || ''"
+        <p v-if="active === 'conditions'" class="profile-hint">近三年按当年及前两年填写。年度统计可供核对，实习条件中填写的人数不改动原统计。</p>
+        <div class="operation-form base-main-form" :class="{ 'visit-profile': ['conditions', 'agreement'].includes(active) }">
+          <label v-for="key in current" :key="key" :class="{ 'span-2': fields[key][1] === 'multiline', third: key.startsWith('received_') || key.startsWith('specifies_') }">
+            <FormFieldLabel :required="submitted ? key === 'base_name' || !!submitted.required_fields?.includes(key) : (!base.id || direct) && !application && key === 'base_name'" :submit-required="application" :help="fields[key][3] || help[key] || ''"
               :error="attempted && missing.includes(key) && (application || key === 'base_name') ? '请补充此项' : ''">{{ label(key) }}</FormFieldLabel>
-            <el-select-v2 v-if="key === 'dep_id'" v-model="model.dep_id" clearable filterable
+            <input v-if="direct && key === 'dep_id'" :value="base.dep_name || '未登记'" readonly>
+            <el-select-v2 v-else-if="key === 'dep_id'" v-model="model.dep_id" clearable filterable
               :disabled="!!submitted || (application && !!base.dep_id)" :options="options.departments" :props="{ label: 'dep_name', value: 'dep_id' }"
               placeholder="请选择依托学院" @change="clearProfessions" />
             <el-select v-else-if="fields[key][1] === 'choice'" v-model="model[key]" clearable placeholder="请选择">
-              <el-option v-for="value in ['是', '否']" :key="value" :label="value" :value="value" />
+              <el-option v-for="value in fields[key][4] || ['是', '否']" :key="value" :label="value" :value="value" />
             </el-select>
             <el-select v-else-if="choices[key]" v-model="model[key]" clearable filterable allow-create default-first-option placeholder="选择或填写">
               <el-option v-for="value in choices[key]" :key="value" :label="value" :value="value" />
             </el-select>
-            <textarea v-else-if="fields[key][1] === 'multiline'" v-model="model[key]" rows="3" maxlength="10000" />
+            <textarea v-else-if="fields[key][1] === 'multiline'" v-model="model[key]" rows="3" :maxlength="fields[key][2] || 10000" />
+            <input v-else-if="fields[key][1] === 'date'" v-model="model[key]" type="date" :min="key === 'valid_to' ? model.valid_from : undefined" :max="key === 'valid_from' ? model.valid_to : undefined" />
             <input v-else-if="['year', 'count', 'money'].includes(fields[key][1])" v-model="model[key]" type="number"
-              :min="fields[key][1] === 'year' ? 2000 : 0" :max="fields[key][1] === 'year' ? 2100 : undefined"
+              :min="fields[key][1] === 'year' ? 2000 : 0" :max="({ year: 2100, count: 4294967295, money: 9999999999.99 })[fields[key][1]]"
               :step="fields[key][1] === 'money' ? '0.01' : '1'" :placeholder="placeholders[fields[key][1]]" />
-            <input v-else v-model="model[key]" :maxlength="fields[key][2]" :readonly="(submitted && key === 'manager_name') || (application && key === 'base_name' && !!base.name)" />
+            <input v-else v-model="model[key]" :maxlength="fields[key][2]" :readonly="((submitted || direct) && key === 'manager_name') || (application && key === 'base_name' && !!base.name)" />
+            <small v-if="key.startsWith('received_') && statistics[key.slice(-4)]?.student_count != null">
+              {{ statistics[key.slice(-4)].source }}　{{ statistics[key.slice(-4)].student_count }} 人
+              <button v-if="model[key] == null || model[key] === ''" type="button" class="take-count" @click="model[key] = statistics[key.slice(-4)].student_count">带入</button>
+            </small>
+          </label>
+          <label v-if="direct && active === 'main'">
+            <FormFieldLabel required help="非正常基地自动停用，恢复正常后可重新启用。">启用状态</FormFieldLabel>
+            <el-switch v-model="status" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="停用" :disabled="model.base_state === '非正常'" />
           </label>
         </div>
       </section>
@@ -74,7 +86,7 @@
           <el-button :disabled="!ready || loading" @click="emit('submit', 'draft')">保存草稿</el-button>
           <el-button type="primary" :disabled="!ready || loading" @click="submit">提交审核</el-button>
         </template>
-        <el-button v-else type="primary" :disabled="submitted?.status === 'wait' || !!submitted?.blocked" :loading="loading" @click="saveBase">{{ submitted ? (submitted.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}</el-button>
+        <el-button v-else type="primary" :disabled="submitted?.status === 'wait' || !!submitted?.blocked" :loading="loading" @click="saveBase">{{ direct ? '保存修改' : submitted ? (submitted.exempt ? '免审变更' : '提交变更申请') : '保存基地' }}</el-button>
       </div>
     </footer>
   </section>
@@ -85,16 +97,18 @@ import { computed, ref, watch } from 'vue';
 import { ElSelectV2 } from 'element-plus';
 import TextTabs from './TextTabs.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
-import { baseProfileSections, profileValue, receptionFields } from '../../../shared/baseProfile';
+import { baseProfileSections, profileValue, receptionFields, visitProfileGroups } from '../../../shared/baseProfile';
 
 const props = defineProps({
   options: { type: Object, required: true },
   base: { type: Object, default: () => ({}) },
   source: { type: [Object, Array], default: () => ({}) },
   statistics: { type: [Object, Array], default: () => ({}) },
-  submitted: Object, application: Boolean, readonly: Boolean, loading: Boolean, ready: Boolean, message: String,
+  submitted: Object, direct: Boolean, application: Boolean, readonly: Boolean, loading: Boolean, ready: Boolean, message: String,
 });
 const model = defineModel({ type: Object, required: true });
+const status = defineModel('status', { type: String });
+watch(() => model.value?.base_state, value => { if (props.direct && value === '非正常') status.value = 'disabled'; });
 const emit = defineEmits(['close', 'submit']);
 const active = ref('main');
 const attempted = ref(false);
@@ -103,7 +117,6 @@ const groups = {
   main: ['基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year', 'base_state', 'manager_name', 'manager_phone', 'district', 'address', 'has_signboard', 'has_agreement', 'remark']],
   company: ['合作单位', ['company_name', 'unit_type', 'enterprise_level', 'industry_cobuilt', 'company_contact_name', 'company_contact_phone']],
   teaching: ['教学安排', ['service_profession_count', 'curriculum_in_plan', 'profession_text', 'service_courses', 'teacher_count', 'external_teacher_count', 'expected_student_visits', 'expected_student_days', 'planned_content']],
-  budget: ['经费与立项', []],
 };
 const help = {
   profession_text: '多个专业用分号分隔，未匹配的名称保留原文。',
@@ -127,8 +140,9 @@ const total = computed(() => {
   return (keys.reduce((sum, key) => sum + Math.round(Number(model.value[key]) * 100), 0) / 100).toFixed(2);
 });
 const tabs = computed(() => {
-  const items = Object.entries(groups).map(([key, [label, keys]]) => {
-    const names = key === 'budget' ? Object.keys(fields.value).filter(k => fields.value[k][1] === 'money' || k === 'project_time') : keys;
+  const sections = Object.entries(groups).map(([key, [label, keys]]) => [key, label, keys]);
+  sections.push(...visitProfileGroups(fields.value), ['budget', '经费与立项', Object.keys(fields.value).filter(k => fields.value[k][1] === 'money' || k === 'project_time')]);
+  const items = sections.map(([key, label, names]) => {
     const count = names.filter(k => missing.value.includes(k)).length;
     return { key, label, names, count: props.application && count ? '缺 ' + count : null };
   });
@@ -142,7 +156,7 @@ function clearProfessions() {
   model.value.service_profession_count = null;
 }
 function saveBase() {
-  if (!props.base.id && !String(model.value.base_name || '').trim()) {
+  if ((!props.base.id || props.direct || props.submitted) && !String(model.value.base_name || '').trim()) {
     attempted.value = true;
     active.value = 'main';
     return;
@@ -164,6 +178,14 @@ watch(() => props.base.id, () => { attempted.value = false; active.value = 'main
 .profile-top p, .profile-hint { padding: 10px 16px 0; }
 .profile-top :deep(.picker) { display: grid; grid-template-columns: auto minmax(220px, 1fr); align-items: center; gap: 12px; padding: 12px 16px 0; }
 .profile-records { display: grid; gap: 12px; }
+.take-count { padding: 0 4px; color: var(--primary); border: 0; background: transparent; cursor: pointer; }
+.visit-profile { container-type: inline-size; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.visit-profile > label { align-content: start; min-width: 0; grid-column: span 3; }
+.visit-profile > label.third { grid-column: span 2; }
+.visit-profile > label.span-2 { grid-column: 1 / -1; }
+@container (max-width: 560px) {
+  .visit-profile > label.third { grid-column: 1 / -1; }
+}
 .profile-section { min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 8px; }
 .profile-section h3 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 0; padding: 12px 16px; font-size: 15px; border-bottom: 1px solid var(--line); }
 .profile-section small { font-weight: 400; color: var(--muted); }

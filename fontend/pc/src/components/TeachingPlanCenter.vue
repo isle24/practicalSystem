@@ -108,7 +108,7 @@ function executeConfirmation(view) {
             <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" :disabled="view.state.busy" @click="view.openDetail(row)">查看</el-button><el-button v-if="canAssignRow(row)" link type="primary" :disabled="view.state.busy" @click="view.openDetail(row)">分配</el-button></template></el-table-column>
           </el-table>
         </div>
-        <ListPagination :current-page="view.state.pagination.page" :page-size="view.state.pagination.page_size" :total="Number(view.state.pagination.total)" :disabled="view.state.loading || view.state.busy" layout="total, prev, pager, next" @current-change="view.load" />
+        <ListPagination :current-page="view.state.pagination.page" v-model:page-size="view.state.pagination.page_size" :total="Number(view.state.pagination.total)" :disabled="view.state.loading || view.state.busy" layout="total, prev, pager, next" @current-change="view.load" />
       </section>
     </template>
     <template #batches="view">
@@ -125,7 +125,7 @@ function executeConfirmation(view) {
             <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" :disabled="view.state.busy" @click="view.openBatch(row)">查看校验与预览</el-button></template></el-table-column>
           </el-table>
         </div>
-        <ListPagination :current-page="view.state.batchPagination.page" :page-size="view.state.batchPagination.page_size" :total="Number(view.state.batchPagination.total)" :disabled="view.state.loading || view.state.busy" layout="total, prev, pager, next" @current-change="view.loadBatches" />
+        <ListPagination :current-page="view.state.batchPagination.page" v-model:page-size="view.state.batchPagination.page_size" :total="Number(view.state.batchPagination.total)" :disabled="view.state.loading || view.state.busy" layout="total, prev, pager, next" @current-change="view.loadBatches" />
       </section>
     </template>
     <template #import-dialog="view">

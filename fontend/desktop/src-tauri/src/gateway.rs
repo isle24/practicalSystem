@@ -1447,6 +1447,8 @@ pub async fn agent_request(
                 | "clear-folder"
                 | "preview-file"
                 | "pick-attachments"
+                | "computer-windows"
+                | "computer-permissions"
                 | "import-skill"
                 | "probe-mcp"
                 | "clear"

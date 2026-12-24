@@ -9,7 +9,7 @@
     </PageHeading>
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <el-table v-bind="releaseOrder" width-storage-key="release-manager:items" :data="items" v-loading="loading" height="100%"><el-table-column type="index" label="序号" width="68" :index="i => (page - 1) * 20 + i + 1" /><el-table-column prop="version" label="版本" width="100" /><el-table-column prop="title" label="标题" min-width="230" /><el-table-column column-key="status" label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'published' ? 'success' : 'info'">{{ status(row.status) }}</el-tag></template></el-table-column><el-table-column prop="published_at" label="发布时间" width="170" /><el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="primary" @click="detail(row.id)">编辑 / 详情</el-button></template></el-table-column></el-table>
-    <footer><span>共 {{ total }} 个版本</span><ListPagination layout="prev, pager, next" :current-page="page" :page-size="20" :total="total" @current-change="load" /></footer>
+    <footer><span>共 {{ total }} 个版本</span><ListPagination layout="prev, pager, next" :current-page="page" v-model:page-size="pageSize" :disabled="loading" :total="total" @current-change="load" /></footer>
     <OperationDialog :visible="Boolean(selected)" title="版本与更新" :busy="busy" @close="close">
       <div v-if="selected" class="release-detail" :inert="busy">
         <TextTabs v-model="tab" :items="tabs" />
@@ -56,6 +56,7 @@ import ReleaseAssets from './ReleaseAssets.vue';
 import ServerUpdatePanel from './ServerUpdatePanel.vue';
 
 const releaseOrder = useListOrder(page => load(page));
+const pageSize = ref(20);
 const deferredPlatforms = ref([]);
 const product = ref('system'), items = ref([]), page = ref(1), total = ref(0), loading = ref(false), busy = ref(false), error = ref(''), selected = ref(null), tab = ref('notes');
 const githubVisible = ref(false), githubItems = ref([]), githubId = ref(null);
@@ -101,7 +102,7 @@ async function changeDownloadSource(source) {
 }
 const status = s => ({ draft: '草稿', published: '已发布', withdrawn: '已撤回' }[s] || s);
 const payload = () => ({ id: selected.value.item.id, revision: selected.value.item.revision, title: selected.value.item.title, notes_html: selected.value.item.notes_html, upgrade_notes_html: selected.value.item.upgrade_notes_html ?? '' });
-async function load(target = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/release/admin-list?${new URLSearchParams(releaseOrder.listSort)}&product=${product.value}&page=${target}`); if (!alive || ticket !== listRevision) return; items.value = data.items; page.value = target; total.value = data.pagination.total; } catch (e) { if (alive && ticket === listRevision) error.value = e.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
+async function load(target = 1) { if (!alive) return; const ticket = ++listRevision; loading.value = true; error.value = ''; try { const data = await request(`/release/admin-list?${new URLSearchParams(releaseOrder.listSort)}&product=${product.value}&page=${target}&page_size=${pageSize.value}`); if (!alive || ticket !== listRevision) return; items.value = data.items; page.value = target; total.value = data.pagination.total; } catch (e) { if (alive && ticket === listRevision) error.value = e.message; } finally { if (alive && ticket === listRevision) loading.value = false; } }
 function requireSaved() { if (selected.value && baseline !== JSON.stringify(payload())) { ElMessage.warning('请先保存草稿，再进行此操作'); return false; } return true; }
 async function detail(id) { if (!alive || busy.value || !requireSaved()) return; const previousId = selected.value?.item.id; busy.value = true; try { const data = await request(`/release/detail?id=${id}`); if (!alive) return; selected.value = data; baseline = JSON.stringify(payload()); if (previousId !== id) { tab.value = 'notes'; deferredPlatforms.value = []; } } catch (e) { if (alive) ElMessage.error(e.message); } finally { busy.value = false; } }
 async function close() { if (!alive || busy.value) return; const target = selected.value; const snapshot = target ? JSON.stringify(payload()) : ''; if (target && baseline !== snapshot) { try { await ElMessageBox.confirm('说明尚未保存，确认放弃本次编辑？', '关闭编辑'); } catch { return; } } if (!alive || busy.value || target !== selected.value || (target && snapshot !== JSON.stringify(payload()))) return; selected.value = null; }

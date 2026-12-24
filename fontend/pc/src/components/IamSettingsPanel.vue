@@ -15,7 +15,7 @@ const fields = ['enabled', 'display_name', 'base_url', 'client_id'];
 const initial = () => ({
   settings: null, form: { enabled: false, display_name: '统一身份认证', base_url: 'https://tysfrz.cdjcc.edu.cn', client_id: '', client_secret: '' },
   loading: false, busy: '', error: '', notice: '',
-  showConflicts: false, conflictState: 'pending', conflicts: [], conflictPage: 1, conflictTotal: 0,
+  showConflicts: false, conflictState: 'pending', conflicts: [], conflictPage: 1, conflictSize: 20, conflictTotal: 0,
   conflictLoading: false, conflictError: '', approvingId: 0,
 });
 const state = reactive(initial());
@@ -100,7 +100,7 @@ async function loadConflicts(page = 1) {
   state.conflictLoading = true;
   state.conflictError = '';
   try {
-    const result = await request(`/iam/conflicts?${new URLSearchParams(conflictOrder.listSort)}&page=${page}&status=${state.conflictState}`, { signal: controller.signal, isCurrent: active });
+    const result = await request(`/iam/conflicts?${new URLSearchParams(conflictOrder.listSort)}&page=${page}&page_size=${state.conflictSize}&status=${state.conflictState}`, { signal: controller.signal, isCurrent: active });
     if (active()) {
       state.conflicts = result.items || [];
       state.conflictPage = page;
@@ -215,7 +215,7 @@ onBeforeUnmount(() => { disposed = true; generation++; controller.abort(); state
               </template>
             </el-table-column>
           </el-table>
-          <ListPagination layout="total, prev, pager, next" :current-page="state.conflictPage" :page-size="20" :total="state.conflictTotal" :disabled="state.conflictLoading || Boolean(state.approvingId)" @current-change="loadConflicts" />
+          <ListPagination layout="total, prev, pager, next" :current-page="state.conflictPage" v-model:page-size="state.conflictSize" :total="state.conflictTotal" :disabled="state.conflictLoading || Boolean(state.approvingId)" @current-change="loadConflicts" />
         </template>
       </section>
     </div>

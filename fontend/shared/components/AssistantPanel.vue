@@ -1,16 +1,19 @@
 <script setup>
+import PageSizeSelect from './PageSizeSelect.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ArrowUp, ChevronLeft, ChevronRight, MessageSquare, Plus, Settings, X } from '@lucide/vue';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 
 const props = defineProps({ pageHeading: String, request: { type: Function, required: true } });
-const threadPageSize = 20;
+const threadPageSize = ref(20);
 const state = reactive({ enabled: false, personalEnabled: false, name: '问答助手', can_manage: false, mode: 'school', threads: [], total: 0, page: 1, turns: [], threadId: 0, loading: false, sending: false, error: '', question: '', older: false });
 const emptySettings = () => ({ name: '问答助手', enabled: false, endpoint: '', model: '', api_key: '', has_key: false, clear_key: false, transcription_model: '', reasoning_profile: '' });
 const settings = reactive(emptySettings());
 const configurations = reactive({ school: {}, personal: {} });
 const configMode = ref('personal');
+const endpointChanged = computed(() => settings.has_key && settings.endpoint.trim().replace(/\/+$/, '') !== configurations[configMode.value].endpoint);
+const keyRequired = computed(() => !settings.clear_key && (endpointChanged.value || (settings.enabled && !settings.has_key)));
 const configVisible = ref(false), historyVisible = ref(false), saving = ref(false), scroll = ref(null);
 const enabled = computed(() => state.mode === 'personal' ? state.personalEnabled : state.enabled);
 const modeName = mode => mode === 'personal' ? '个人服务' : '学校服务';
@@ -49,7 +52,7 @@ async function changeMode(mode) {
 async function loadThreads(page = 1) {
   if (disposed) return;
   const version = ++threadsVersion;
-  const data = await props.request(`/assistant/threads?page=${page}`);
+  const data = await props.request(`/assistant/threads?page=${page}&page_size=${threadPageSize.value}`);
   if (disposed || version !== threadsVersion) return;
   state.threads = data.items; state.total = data.total; state.page = page;
 }
@@ -141,16 +144,19 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
       <div v-if="state.can_manage" class="assistant-segments" role="group" aria-label="配置范围">
         <button v-for="mode in ['personal', 'school']" :key="mode" type="button" :aria-pressed="configMode === mode" :disabled="saving" @click="openSettings(mode)">{{ modeName(mode) }}</button>
       </div>
-      <label v-if="configMode === 'school'">名称<input v-model="settings.name" :disabled="saving" maxlength="60" /></label>
-      <label>接口完整地址<input v-model="settings.endpoint" :disabled="saving" type="url" maxlength="500" placeholder="https://服务域名/v1/chat/completions" autocapitalize="off" spellcheck="false" /></label>
-      <label>模型<input v-model="settings.model" :disabled="saving" maxlength="120" autocomplete="off" placeholder="请输入模型名称" /></label>
+      <label v-if="configMode === 'school'">名称（选填）<input v-model="settings.name" :disabled="saving" maxlength="60" placeholder="问答助手" /></label>
+      <label>接口完整地址（启用时必填）<input v-model="settings.endpoint" :disabled="saving" :required="settings.enabled && !settings.clear_key" type="url" maxlength="500" placeholder="https://服务域名/v1/chat/completions" autocapitalize="off" spellcheck="false" />
+        <small class="assistant-privacy">请填写学校服务器可访问的 Chat Completions 地址。公网须使用 HTTPS 域名和 443 端口。{{ configMode === 'school' ? '校内也可使用私有 IPv4 或仅解析到内网的域名，支持自定义端口。' : '' }}</small>
+        <small v-if="configMode === 'school' && /^http:\/\//i.test(settings.endpoint.trim())" class="assistant-privacy">HTTP 会明文传输密钥和对话内容，建议使用 HTTPS。</small>
+      </label>
+      <label>模型（启用时必填）<input v-model="settings.model" :disabled="saving" :required="settings.enabled && !settings.clear_key" maxlength="120" autocomplete="off" placeholder="填写接口使用的完整模型名称" /></label>
       <label v-if="configMode === 'school'">桌面 Agent 思考参数协议（选填）
         <select v-model="settings.reasoning_profile" :disabled="saving">
-          <option value="">自动</option><option value="openai">OpenAI Chat Completions</option><option value="deepseek">DeepSeek 思考模式</option>
+          <option value="">自动</option><option value="openai">OpenAI Chat Completions</option><option value="deepseek">DeepSeek 思考模式</option><option value="qwen3.8">Qwen3.8（关闭、低、中、超高）</option>
         </select>
       </label>
       <label v-if="configMode === 'school'">桌面 Agent 转写模型（选填）<input v-model="settings.transcription_model" :disabled="saving" maxlength="120" autocomplete="off" placeholder="填写同一接口支持的转写模型" /></label>
-      <label>API Key<input v-model="settings.api_key" :disabled="saving || settings.clear_key" type="password" maxlength="2048" autocomplete="new-password" :placeholder="settings.has_key ? '已保存，留空保留原密钥' : '请输入 API Key'" /></label>
+      <label>API Key（{{ keyRequired ? '必填' : settings.has_key || settings.clear_key ? '选填' : '启用时必填' }}）<input v-model="settings.api_key" :disabled="saving || settings.clear_key" :required="keyRequired" type="password" maxlength="2048" autocomplete="new-password" :placeholder="endpointChanged ? '地址已变更，请重新输入或清除密钥' : settings.has_key ? '已保存，留空保留原密钥' : '请输入 API Key'" /></label>
       <label v-if="settings.has_key" class="assistant-check"><input v-model="settings.clear_key" :disabled="saving" type="checkbox" />清除已保存密钥并停用</label>
       <label class="assistant-enable"><input v-model="settings.enabled" :disabled="saving || settings.clear_key" type="checkbox" role="switch" />启用{{ modeName(configMode) }}</label>
       <small class="assistant-privacy">{{ configMode === 'personal' ? '密钥加密保存于学校服务器，仅此账号使用；问答经学校服务器转发，费用由个人 API 账户承担。' : '密钥加密保存，供本校用户调用；费用由学校 API 账户承担。' }}</small>
@@ -161,7 +167,7 @@ onBeforeUnmount(() => { disposed = true; generation++; threadsVersion++; setting
       <aside v-if="historyVisible" class="assistant-history">
         <button v-for="thread in state.threads" :key="thread.id" type="button" :class="{ selected: thread.id === state.threadId }" :disabled="state.sending" @click="selectThread(thread.id)"><span>{{ thread.title }}</span><small>{{ modeName(thread.provider_mode) }}</small></button>
         <span v-if="!state.threads.length">暂无会话</span>
-        <footer><button aria-label="上一页" :disabled="state.page <= 1" @click="loadThreads(state.page - 1).catch(e => state.error = e.message)"><ChevronLeft :size="16" /></button><span class="assistant-page-summary"><span>{{ state.page }} / {{ Math.max(1, Math.ceil(state.total / threadPageSize)) }}</span><span>{{ threadPageSize }} 条/页</span></span><button aria-label="下一页" :disabled="state.page * threadPageSize >= state.total" @click="loadThreads(state.page + 1).catch(e => state.error = e.message)"><ChevronRight :size="16" /></button></footer>
+        <footer><button aria-label="上一页" :disabled="state.page <= 1" @click="loadThreads(state.page - 1).catch(e => state.error = e.message)"><ChevronLeft :size="16" /></button><span class="assistant-page-summary"><span>{{ state.page }} / {{ Math.max(1, Math.ceil(state.total / threadPageSize)) }}</span><PageSizeSelect v-model="threadPageSize" @update:model-value="loadThreads(1).catch(e => state.error = e.message)" /></span><button aria-label="下一页" :disabled="state.page * threadPageSize >= state.total" @click="loadThreads(state.page + 1).catch(e => state.error = e.message)"><ChevronRight :size="16" /></button></footer>
       </aside>
       <div class="assistant-main">
         <div ref="scroll" class="assistant-turns" aria-live="polite" :aria-busy="state.loading">

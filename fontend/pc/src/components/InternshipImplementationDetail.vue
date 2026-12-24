@@ -49,11 +49,11 @@
             </template>
           </el-table-column>
         </el-table>
-        <ListPagination v-model:current-page="studentPage" class="implementation-detail-pagination" layout="total, prev, pager, next" :page-size="detailPageSize" :total="visibleStudentsRows.length" />
+        <ListPagination v-model:current-page="studentPage" class="implementation-detail-pagination" layout="total, prev, pager, next" v-model:page-size="detailPageSize" :total="visibleStudentsRows.length" />
       </template>
 
       <template v-else-if="activeTab === 'changes'">
-        <el-table width-storage-key="internship-implementation-detail:changes" :data="changes" height="100%" stripe size="small">
+        <el-table width-storage-key="internship-implementation-detail:changes" local-pagination :data="changes" height="100%" stripe size="small">
           <el-table-column type="index" label="序号" width="66" align="center" />
           <el-table-column prop="reason" label="变更原因" min-width="220" />
           <el-table-column prop="submitter_name" label="提交人" width="110" />
@@ -191,7 +191,7 @@ function confirmRemoveStudent(row) {
   });
 }
 const activeTab = ref('overview');
-const detailPageSize = 20;
+const detailPageSize = ref(20);
 const studentPage = ref(1);
 const newStudentId = ref(null);
 const sheet = reactive(emptySheet());
@@ -205,7 +205,7 @@ const rosterLoading = ref(false);
 const students = computed(() => props.detail.students || []);
 const visibleStudentsOrder = useListOrder(page => { studentPage.value = page; });
 const visibleStudentsRows = computed(() => orderedRows(students.value, visibleStudentsOrder.listSort));
-const visibleStudents = computed(() => visibleStudentsRows.value.slice((studentPage.value - 1) * detailPageSize, studentPage.value * detailPageSize));
+const visibleStudents = computed(() => visibleStudentsRows.value.slice((studentPage.value - 1) * detailPageSize.value, studentPage.value * detailPageSize.value));
 const changes = computed(() => props.detail.changes || []);
 const selectedBudgetCourse = ref(null), budgetBlock = ref('');
 const budgetYears = computed(() => {
@@ -251,7 +251,7 @@ watch([activeTab, () => props.canManage, () => task.value.id, classIds], async (
 });
 
 watch(() => task.value.id, () => { studentPage.value = 1; });
-watch(() => students.value.length, count => { studentPage.value = Math.min(studentPage.value, Math.max(1, Math.ceil(count / detailPageSize))); });
+watch(() => students.value.length, count => { studentPage.value = Math.min(studentPage.value, Math.max(1, Math.ceil(count / detailPageSize.value))); });
 
 watch(
   () => props.detail,

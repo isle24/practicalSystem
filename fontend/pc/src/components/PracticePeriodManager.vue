@@ -2,11 +2,11 @@
   <section class="practice-period-manager">
     <PageHeading>
       <el-button v-if="canManage" type="primary" :icon="Plus" @click="openDialog()">新增课节</el-button>
-      <el-button :icon="RefreshCw" :loading="state.loading" @click="loadPeriods">刷新</el-button>
+      <el-button :icon="RefreshCw" :loading="state.loading" @click="loadPeriods()">刷新</el-button>
     </PageHeading>
     <el-alert v-if="state.message && !state.visible" type="warning" :closable="false" show-icon :title="state.message" />
-    <el-table width-storage-key="practice-period-manager:state-rows" :data="state.rows" delete-resource="practice.period" @records-deleted="loadPeriods()" height="100%" stripe v-loading="state.loading">
-      <el-table-column type="index" label="序号" width="66" align="center" />
+    <el-table v-bind="periodOrder" width-storage-key="practice-period-manager:state-rows" :data="state.rows" delete-resource="practice.period" @records-deleted="loadPeriods()" height="100%" stripe v-loading="state.loading">
+      <el-table-column type="index" :index="index => (state.pagination.page - 1) * state.pagination.page_size + index + 1" label="序号" width="66" align="center" />
       <el-table-column prop="name" label="课节名称" min-width="180" />
       <el-table-column label="上课时间" min-width="180">
         <template #default="{ row }">{{ timeText(row.start_time) }} - {{ timeText(row.end_time) }}</template>
@@ -19,6 +19,8 @@
         <template #default="{ row }"><el-button link type="primary" @click="openDialog(row)">编辑</el-button></template>
       </el-table-column>
     </el-table>
+    <ListPagination size="small" :disabled="state.loading" layout="total, prev, pager, next" :current-page="state.pagination.page"
+          v-model:page-size="state.pagination.page_size" :total="state.pagination.total" @current-change="loadPeriods" />
     <OperationDialog
       :visible="state.visible"
       :title="state.form.id ? '编辑课节' : '新增课节'"
@@ -40,6 +42,7 @@
 </template>
 
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onMounted, reactive } from 'vue';
 import { Plus, RefreshCw } from '@lucide/vue';
@@ -48,11 +51,13 @@ import OperationDialog from './OperationDialog.vue';
 
 defineProps({ canManage: { type: Boolean, default: false } });
 
+const periodOrder = useListOrder(page => loadPeriods(page));
 const state = reactive({
   loading: false,
   saving: false,
   message: '',
   rows: [],
+  pagination: { page: 1, page_size: 20, total: 0 },
   visible: false,
   validating: false,
   form: emptyForm(),
@@ -72,11 +77,12 @@ const formErrors = computed(() => {
 
 onMounted(loadPeriods);
 
-async function loadPeriods() {
+async function loadPeriods(page = 1) {
   state.loading = true;
   state.message = '';
   try {
-    const data = await fetchPracticePeriods({ page: 1, page_size: 100 });
+    const data = await fetchPracticePeriods({ ...periodOrder.listSort, page, page_size: state.pagination.page_size });
+    state.pagination = data.pagination;
     state.rows = data.items || [];
   } catch (error) {
     state.message = error.message;
@@ -133,5 +139,5 @@ function timeText(value) {
 
 <style scoped>
 .practice-period-manager { display: flex; flex-direction: column; }
-.practice-period-manager > :is(.el-table, .business-record-table) { flex: 1; }
+.practice-period-manager > :is(.el-table, .business-record-table, .list-filter-table) { flex: 1; }
 </style>

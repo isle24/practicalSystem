@@ -1,7 +1,7 @@
 <template>
   <div class="composer-menu" data-agent-menu="add">
     <button type="button" class="composer-control composer-add" :disabled="disabled"
-      aria-label="添加附件、技能或插件" title="添加附件、技能或插件"
+      aria-label="添加附件、技能、插件或操作电脑" title="添加附件、技能、插件或操作电脑"
       :aria-expanded="open" aria-controls="composer-add-options" @click="$emit('toggle')">
       <Plus :size="19" aria-hidden="true" />
     </button>
@@ -12,7 +12,12 @@
           <Paperclip :size="16" aria-hidden="true" />
           <span>添加附件<small v-if="attachmentReason">{{ attachmentReason }}</small></span>
         </button>
-        <button ref="skillButton" type="button" @click="browse('skill')">
+        <button type="button" :disabled="Boolean(computerReason)" @click="$emit('computer')">
+          <Monitor :size="16" aria-hidden="true" />
+          <span>{{ computerSelected ? '更换操作窗口' : '操作电脑' }}<small>{{ computerReason || '选择一个窗口，逐步确认' }}</small></span>
+          <ChevronRight v-if="!computerReason" :size="14" aria-hidden="true" />
+        </button>
+        <button ref="skillButton" type="button" :disabled="computerSelected" @click="browse('skill')">
           <BookOpen :size="16" aria-hidden="true" /><span>选择技能</span><ChevronRight :size="14" aria-hidden="true" />
         </button>
         <button ref="pluginButton" type="button" :disabled="Boolean(pluginReason)" @click="browse('mcp')">
@@ -20,7 +25,7 @@
           <span>选择插件<small v-if="pluginReason">{{ pluginReason }}</small></span>
           <ChevronRight v-if="!pluginReason" :size="14" aria-hidden="true" />
         </button>
-        <button type="button" @click="$emit('delegate')">
+        <button type="button" :disabled="computerSelected" @click="$emit('delegate')">
           <GitBranch :size="16" aria-hidden="true" /><span>委派子智能体</span>
         </button>
       </template>
@@ -49,13 +54,13 @@
 
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
-import { BookOpen, Check, ChevronLeft, ChevronRight, GitBranch, Paperclip, Plus, Puzzle } from '@lucide/vue';
+import { BookOpen, Check, ChevronLeft, ChevronRight, GitBranch, Monitor, Paperclip, Plus, Puzzle } from '@lucide/vue';
 
 const props = defineProps({
   plugins: { type: Array, required: true }, open: Boolean, disabled: Boolean,
-  attachmentReason: String, attachmentHelp: String, pluginReason: String
+  attachmentReason: String, attachmentHelp: String, pluginReason: String, computerReason: String, computerSelected: Boolean
 });
-defineEmits(['toggle', 'attach', 'manage', 'delegate']);
+defineEmits(['toggle', 'attach', 'manage', 'delegate', 'computer']);
 const selection = defineModel({ type: Array, required: true });
 const category = ref(''), search = ref('');
 const skillButton = ref(null), pluginButton = ref(null), searchInput = ref(null);

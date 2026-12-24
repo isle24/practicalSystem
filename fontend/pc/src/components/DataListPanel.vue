@@ -113,6 +113,8 @@
         layout="prev, pager, next"
         :current-page="pagination.page || 1"
         :page-size="pagination.page_size || 20"
+        :disabled="loading"
+        @update:page-size="size => emit('update:pagination', { ...pagination, page: 1, page_size: size })"
         :total="pagination.total || 0"
         @current-change="page => emit('page-change', page)"
       />
@@ -183,7 +185,7 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['filter-change', 'page-change', 'reset', 'row-action', 'row-click', 'search', 'selection-change']);
+const emit = defineEmits(['update:pagination', 'filter-change', 'page-change', 'reset', 'row-action', 'row-click', 'search', 'selection-change']);
 const { enabled: canDelete, session: deleteSession } = useBusinessRecords(computed(() => props.deleteResource));
 const recordsTable = ref(null);
 const slowQuery = ref(false);

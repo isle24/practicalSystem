@@ -20,20 +20,20 @@
     <section class="education-sync-inbox" aria-label="计划接收箱">
       <div class="education-sync-inbox-toolbar">
         <h3 v-if="!embedded">计划接收箱</h3>
-        <el-tabs v-model="state.tab" class="education-sync-tabs" @tab-change="loadInbox">
+        <el-tabs v-model="state.tab" class="education-sync-tabs" @tab-change="loadInbox()">
           <el-tab-pane label="待接收" name="pending" />
           <el-tab-pane label="已生成" name="generated" />
           <el-tab-pane label="已提交审核" name="submitted" />
           <el-tab-pane label="已忽略" name="ignored" />
         </el-tabs>
         <FilterToolbar class="education-sync-filter" :values="{ keyword: state.keyword }">
-          <input v-model.trim="state.keyword" aria-label="搜索课程、学院、专业" placeholder="搜索课程、学院、专业" @keyup.enter="loadInbox">
-          <template #actions><el-button :icon="Search" :loading="state.loading" @click="loadInbox">查询</el-button></template>
+          <input v-model.trim="state.keyword" aria-label="搜索课程、学院、专业" placeholder="搜索课程、学院、专业" @keyup.enter="loadInbox()">
+          <template #actions><el-button :icon="Search" :loading="state.loading" @click="loadInbox()">查询</el-button></template>
         </FilterToolbar>
       </div>
 
       <div class="education-sync-results">
-        <el-table
+        <el-table v-bind="inboxOrder"
           ref="inboxTable"
           width-storage-key="education-plan-sync-panel:state-items"
           :data="state.items"
@@ -44,9 +44,9 @@
           empty-text="当前筛选条件下暂无计划"
           class="education-sync-table"
           v-loading="state.loading"
-          @records-deleted="loadInbox"
+          @records-deleted="loadInbox()"
         >
-          <el-table-column type="index" label="序号" width="52" align="center" class-name="education-sync-mono" />
+          <el-table-column type="index" :index="index => (state.pagination.page - 1) * state.pagination.page_size + index + 1" label="序号" width="52" align="center" class-name="education-sync-mono" />
           <el-table-column prop="course_name" label="课程名称" min-width="158" class-name="education-sync-course" show-overflow-tooltip />
           <el-table-column prop="course_code" label="课程代码" min-width="104" class-name="education-sync-mono" show-overflow-tooltip />
           <el-table-column prop="grade_name" label="年级" width="66" class-name="education-sync-mono" show-overflow-tooltip />
@@ -82,7 +82,8 @@
       </div>
       <footer class="education-sync-footer" role="status">
         <span v-if="state.loading">正在读取计划…</span>
-        <span v-else>共 <strong class="education-sync-mono">{{ state.items.length }}</strong> 条</span>
+        <ListPagination size="small" :disabled="state.loading" layout="total, prev, pager, next" :current-page="state.pagination.page"
+          v-model:page-size="state.pagination.page_size" :total="state.pagination.total" @current-change="loadInbox" />
         <span v-if="state.message" class="education-sync-message">{{ state.message }}</span>
       </footer>
     </section>
@@ -152,7 +153,7 @@
           <span v-else-if="state.detail.item?.review_snapshot?.plan_recording_id">提交记录 {{ state.detail.item.review_snapshot.plan_recording_id }}</span>
           <el-link type="primary" href="#panel=internship:plans" @click="state.detailVisible = false">实习计划表</el-link>
         </div>
-        <el-table width-storage-key="education-plan-sync-panel:state-detail-diff" :data="state.detail.diff || []" size="small" stripe>
+        <el-table local-pagination width-storage-key="education-plan-sync-panel:state-detail-diff" :data="state.detail.diff || []" size="small" stripe>
           <el-table-column prop="label" label="字段" width="130" />
           <el-table-column prop="source" label="教务系统" min-width="220" show-overflow-tooltip />
           <el-table-column prop="local" label="本地数据" min-width="220" show-overflow-tooltip />
@@ -185,6 +186,7 @@
 </template>
 
 <script setup>
+import { useListOrder } from '../utils/tableOrder';
 import FilterToolbar from './FilterToolbar.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElLink, ElMessageBox, ElSkeleton, ElTabPane, ElTabs } from 'element-plus';
@@ -215,6 +217,7 @@ const emit = defineEmits(['open-education-sync']);
 const inboxTable = ref(null);
 let inboxRequest;
 
+const inboxOrder = useListOrder(page => loadInbox(page));
 const state = reactive({
   tab: 'pending',
   keyword: '',
@@ -324,28 +327,23 @@ async function loadGatewayStatus() {
   }
 }
 
-async function loadInbox() {
+async function loadInbox(page = 1) {
   inboxRequest?.abort();
   inboxRequest = new AbortController();
   const { signal } = inboxRequest;
-  const filters = { page_size: state.pagination.page_size, status: state.tab, keyword: state.keyword };
+  const filters = { ...inboxOrder.listSort, page, page_size: state.pagination.page_size, status: state.tab, keyword: state.keyword };
   state.loading = true;
   state.message = '';
   try {
-    const firstPage = await fetchEducationPlanSyncInbox({ ...filters, page: 1 }, signal);
-    const items = [...firstPage.items];
-    const pageCount = Math.ceil(firstPage.pagination.total / firstPage.pagination.page_size);
-    for (let page = 2; page <= pageCount; page++) {
-      const nextPage = await fetchEducationPlanSyncInbox({ ...filters, page }, signal);
-      items.push(...nextPage.items);
-    }
+    const data = await fetchEducationPlanSyncInbox(filters, signal);
     if (signal.aborted) return;
-    state.items = items;
-    state.pagination = firstPage.pagination;
+    state.items = data.items;
+    state.pagination = data.pagination;
     inboxTable.value?.setScrollTop(0);
   } catch (error) {
     if (!signal.aborted) {
       state.items = [];
+      state.pagination.total = 0;
       state.message = error.message;
     }
   } finally {

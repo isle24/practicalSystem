@@ -16,7 +16,7 @@
       :filters="listFilters"
       :filter-values="filters"
       :loading="loading"
-      :pagination="profiles.pagination"
+      v-model:pagination="profiles.pagination"
       :rows="profiles.items" delete-resource="internship.studentProfile"
       storage-key="internship-student-profiles"
       @filter-change="updateFilter"
@@ -36,7 +36,7 @@
       :filters="listFilters"
       :filter-values="filters"
       :loading="loading"
-      :pagination="changes.pagination"
+      v-model:pagination="changes.pagination"
       :rows="changes.items" delete-resource="internship.studentChange"
       storage-key="internship-student-changes"
       @filter-change="updateFilter"
@@ -349,16 +349,16 @@ async function loadList(key, target, fetcher, page) {
   const request = ++listRequests[key];
   const context = generation;
   const session = props.sessionKey;
-  const params = queryParams(page);
+  const params = queryParams(page, target);
   const current = () => !disposed && context === generation && session === props.sessionKey && request === listRequests[key];
   listLoading[key] = true;
   if (activeView.value === key) message.value = '';
   try {
     const data = await fetcher(params);
-    if (!current() || JSON.stringify(params) !== JSON.stringify(queryParams(page))) return;
+    if (!current() || JSON.stringify(params) !== JSON.stringify(queryParams(page, target))) return;
     Object.assign(target, emptyList(), data || {});
   } catch (error) {
-    if (current() && activeView.value === key && JSON.stringify(params) === JSON.stringify(queryParams(page))) message.value = error.message;
+    if (current() && activeView.value === key && JSON.stringify(params) === JSON.stringify(queryParams(page, target))) message.value = error.message;
   } finally {
     if (current()) listLoading[key] = false;
   }
@@ -386,8 +386,8 @@ function switchView(view) {
   loadActive(1);
 }
 
-function queryParams(page) {
-  const params = { page, page_size: 20 };
+function queryParams(page, target) {
+  const params = { page, page_size: target.pagination.page_size };
   for (const [key, value] of Object.entries(filters)) {
     if (isStudent.value && !['list_filters', 'sort_by', 'sort_dir'].includes(key)) continue;
     if (value !== '' && value != null) params[key] = value;

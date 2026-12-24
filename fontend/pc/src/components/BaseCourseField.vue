@@ -1,7 +1,7 @@
 <template>
   <div class="base-course-field">
     <el-select-v2 :model-value="modelValue" :options="options" multiple filterable remote clearable collapse-tags collapse-tags-tooltip :max-collapse-tags="3" :remote-method="search" :loading="loading" aria-label="服务课程" placeholder="搜索并选择服务课程" @update:model-value="value => emit('update:modelValue', value)" @visible-change="visible => visible && search('')" />
-    <div class="base-course-hint"><small v-if="error" role="alert">{{ error }}</small><small v-else-if="hasMore">请输入完整课程名称或代码筛选。</small><el-button link type="primary" @click="openLibrary">维护课程库</el-button></div>
+    <div class="base-course-hint"><small v-if="error" role="alert">{{ error }}</small><small v-else-if="hasMore">请输入完整课程名称或代码筛选。</small><el-button v-if="!managedBaseId" link type="primary" @click="openLibrary">维护课程库</el-button></div>
     <small v-if="legacyText && !modelValue.length">历史课程：{{ legacyText }}。选择课程后使用课程库关联。</small>
     <OperationDialog :visible="library.open" title="服务课程库" dialog-class="base-course-library" :busy="library.saving" @close="closeLibrary">
       <div class="base-course-library-body">
@@ -14,7 +14,7 @@
           <div class="base-course-edit-actions"><el-button :disabled="library.saving" @click="newCourse">新增课程</el-button><el-button type="primary" :loading="library.saving" native-type="submit">保存课程</el-button></div>
           <el-alert v-if="library.error" :title="library.error" type="error" :closable="false" class="wide" />
         </form>
-        <DataListPanel :rows="library.rows" :columns="columns" :filters="[{ key: 'keyword', label: '课程名称或代码', placeholder: '搜索课程名称或代码' }]" :filter-values="library.filters" :pagination="library.pagination" :loading="library.loading" :actions="[{ key: 'edit', label: '修改课程', disabled: row => !row.can_manage }]" storage-key="base-course-library" @filter-change="({ key, value }) => library.filters[key] = value" @search="loadLibrary(1)" @reset="resetLibrary" @page-change="loadLibrary" @row-action="({ row }) => editCourse(row)" />
+        <DataListPanel :rows="library.rows" :columns="columns" :filters="[{ key: 'keyword', label: '课程名称或代码', placeholder: '搜索课程名称或代码' }]" :filter-values="library.filters" v-model:pagination="library.pagination" :loading="library.loading" :actions="[{ key: 'edit', label: '修改课程', disabled: row => !row.can_manage }]" storage-key="base-course-library" @filter-change="({ key, value }) => library.filters[key] = value" @search="loadLibrary(1)" @reset="resetLibrary" @page-change="loadLibrary" @row-action="({ row }) => editCourse(row)" />
       </div>
       <template #footer><el-button :disabled="library.saving" @click="closeLibrary">关闭</el-button></template>
     </OperationDialog>
@@ -29,7 +29,7 @@ import OperationDialog from './OperationDialog.vue';
 import { fetchBaseCourses, saveBaseCourse } from '../api/baseCatalog';
 import { usePermissions } from '../composables/usePermissions';
 const { state: permissionState } = usePermissions();
-const props = defineProps({ modelValue: { type: Array, default: () => [] }, selected: { type: Array, default: () => [] }, departments: { type: Array, default: () => [] }, depId: { type: [Number, String], default: null }, legacyText: { type: String, default: '' } });
+const props = defineProps({ managedBaseId: Number, modelValue: { type: Array, default: () => [] }, selected: { type: Array, default: () => [] }, departments: { type: Array, default: () => [] }, depId: { type: [Number, String], default: null }, legacyText: { type: String, default: '' } });
 const emit = defineEmits(['update:modelValue']);
 const rows = ref([]), savedRows = ref([]), loading = ref(false), error = ref(''), hasMore = ref(false);
 const options = computed(() => {
@@ -47,14 +47,14 @@ function search(keyword = '') {
   clearTimeout(timer); controller?.abort(); const version = ++sequence; loading.value = true;
   timer = setTimeout(async () => {
     controller = new AbortController();
-    try { const data = await fetchBaseCourses({ keyword, compact: 1 }, { signal: controller.signal }); if (alive && version === sequence) { rows.value = data.items || []; hasMore.value = data.has_more; error.value = ''; } }
+    try { const data = await fetchBaseCourses({ keyword, compact: 1, base_id: props.managedBaseId }, { signal: controller.signal }); if (alive && version === sequence) { rows.value = data.items || []; hasMore.value = data.has_more; error.value = ''; } }
     catch (reason) { if (alive && version === sequence && reason.name !== 'AbortError') error.value = reason.message; }
     finally { if (alive && version === sequence) loading.value = false; }
   }, 250);
 }
 async function loadLibrary(page = 1) {
   listController?.abort(); listController = new AbortController(); const version = ++listSequence; library.loading = true;
-  try { const data = await fetchBaseCourses({ ...library.filters, manage: '1', page }, { signal: listController.signal }); if (alive && library.open && version === listSequence) { library.rows = data.items || []; library.pagination = data.pagination; } }
+  try { const data = await fetchBaseCourses({ ...library.filters, manage: '1', page, page_size: library.pagination.page_size }, { signal: listController.signal }); if (alive && library.open && version === listSequence) { library.rows = data.items || []; library.pagination = data.pagination; } }
   catch (reason) { if (alive && version === listSequence && reason.name !== 'AbortError') library.error = reason.message; }
   finally { if (alive && version === listSequence) library.loading = false; }
 }
@@ -81,7 +81,7 @@ watch(() => props.modelValue.join(','), async () => {
   const missing = props.modelValue.filter(id => !known.has(Number(id)));
   hydrateController?.abort(); const version = ++hydrateSequence; if (!missing.length) return;
   hydrateController = new AbortController();
-  try { const data = await fetchBaseCourses({ ids: missing.join(','), compact: 1 }, { signal: hydrateController.signal }); if (alive && version === hydrateSequence) savedRows.value = [...savedRows.value, ...(data.items || [])]; }
+  try { const data = await fetchBaseCourses({ ids: missing.join(','), compact: 1, base_id: props.managedBaseId }, { signal: hydrateController.signal }); if (alive && version === hydrateSequence) savedRows.value = [...savedRows.value, ...(data.items || [])]; }
   catch (reason) { if (alive && version === hydrateSequence && reason.name !== 'AbortError') error.value = reason.message; }
 }, { immediate: true });
 onBeforeUnmount(() => { alive = false; clearTimeout(timer); controller?.abort(); listController?.abort(); hydrateController?.abort(); });

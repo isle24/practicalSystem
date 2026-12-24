@@ -264,7 +264,7 @@ fn read_project(root: &str, params: &Value, preview: bool) -> Result<Value, Stri
     }
     let bytes = file_bytes(file, meta.len())?;
     let content = if image {
-        attachments::image_attachment(name, &bytes, attachments::IMAGE_BYTES)
+        attachments::image_attachment(name, &bytes, crate::agent_image::IMAGE_BYTES)
     } else {
         let columns = if preview {
             let column = params

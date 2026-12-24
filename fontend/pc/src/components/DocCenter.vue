@@ -70,7 +70,7 @@
             size="small"
             layout="prev, pager, next"
             :current-page="pagination.page"
-            :page-size="pagination.page_size"
+            v-model:page-size="pagination.page_size"
             :total="pagination.total"
             @current-change="loadArticles"
           />
@@ -200,7 +200,7 @@
     </OperationDialog>
 
     <OperationDialog :visible="historyDialog.visible" title="版本记录" dialog-class="history-dialog" @close="historyDialog.visible = false">
-        <el-table width-storage-key="doc-center:historyDialog-items" :data="historyDialog.items" height="100%" stripe>
+        <el-table width-storage-key="doc-center:historyDialog-items" local-pagination :data="historyDialog.items" height="100%" stripe>
           <el-table-column type="index" label="序号" width="66" align="center" />
           <el-table-column prop="version" label="版本" width="90" />
           <el-table-column prop="title" label="标题" min-width="180" />

@@ -184,7 +184,7 @@ defineExpose({ reload });
         <dl class="workflow-snapshot base-application-snapshot">
           <dt>原申报</dt><dd>{{ instance.snapshot_json.application_title }}</dd>
           <dt>依托学院</dt><dd>{{ instance.snapshot_json.dep_name }}</dd>
-          <dt>申请人</dt><dd>{{ instance.snapshot_json.applicant_name }}{{ instance.snapshot_json.exempt ? '（管理员免审）' : '' }}</dd>
+          <dt>申请人</dt><dd>{{ instance.snapshot_json.applicant_name }}{{ instance.snapshot_json.teacher_direct_edit ? '（教师直接修改）' : instance.snapshot_json.exempt ? '（管理员免审）' : '' }}</dd>
           <template v-if="instance.snapshot_json.reason"><dt>撤销说明</dt><dd>{{ instance.snapshot_json.reason }}</dd></template>
           <template v-if="instance.snapshot_json.application_attachments?.length">
             <dt>原申报附件</dt>

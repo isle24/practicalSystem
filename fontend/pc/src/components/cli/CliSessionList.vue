@@ -38,7 +38,7 @@ async function load(page = 1) {
   loading.value = true;
   error.value = '';
   try {
-    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ ...sessionOrder.listSort, page, page_size: pageSize })}`;
+    const path = `${props.admin ? '/cli/admin/sessions' : '/cli/sessions'}?${new URLSearchParams({ ...sessionOrder.listSort, page, page_size: pagination.value.page_size })}`;
     const data = await request(path, scope.options);
     if (!scope.current() || version !== listVersion) return;
     items.value = Array.isArray(data.items) ? data.items : [];
@@ -109,7 +109,7 @@ watch(() => props.sessionKey, key => {
       <el-table-column column-key="expires_at" label="到期时间" min-width="180"><template #default="{ row }">{{ cliTime(row.expires_at) }}</template></el-table-column>
       <el-table-column row-actions label="操作"><template #default="{ row }"><el-button link type="danger" :disabled="!active(row) || Boolean(revoking) || !sessionKey" :loading="revoking === row.session_id" @click="revoke(row)">撤销</el-button></template></el-table-column>
     </el-table>
-    <ListPagination :current-page="pagination.page" :page-size="pagination.page_size" :total="pagination.total"
+    <ListPagination :current-page="pagination.page" v-model:page-size="pagination.page_size" :total="pagination.total"
       layout="total, prev, pager, next" :pager-count="5" background :disabled="loading || Boolean(revoking) || !sessionKey" @update:current-page="load" />
   </section>
 </template>
