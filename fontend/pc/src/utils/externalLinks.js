@@ -3,11 +3,22 @@ import { ElMessage } from 'element-plus';
 import { request } from '../api/client';
 import { ssoMutation, validateLaunch } from './ssoClient';
 import { restrictedHost } from '../../../shared/externalHost';
+import connectionPage from '../authorization.html?raw';
 export { restrictedHost };
 
 const openingLinks = reactive(new Set());
 const linkKey = item => String(item?.favoriteId || item?.id || item?.url || '');
 export const isExternalLinkOpening = item => openingLinks.has(linkKey(item));
+
+function showConnection(popup, item) {
+  const doc = popup.document;
+  doc.documentElement.lang = 'zh-CN';
+  doc.documentElement.innerHTML = connectionPage;
+  const name = item.url === 'https://scujcc.17lunwen.com/passport/practicalLogin'
+    ? '一起论文' : item.sso_client_name || item.title || item.name || '授权应用';
+  doc.getElementById('target').textContent = name;
+  doc.title = '正在连接' + name;
+}
 
 /** 收藏、桌面与菜单共用的外链入口。 */
 export async function openExternalLink(item, mode, onCurrent = null) {
@@ -16,13 +27,12 @@ export async function openExternalLink(item, mode, onCurrent = null) {
   const desktop = window.__PRACTICAL_DESKTOP__;
   const placeholder = item?.auth_mode === 'oidc' && !desktop
     ? window.open('', '_blank') : null;
-  if (placeholder) {
-    placeholder.opener = null;
-    placeholder.document.title = '正在打开授权应用';
-    placeholder.document.body.textContent = '正在申请授权，请稍候…';
-  }
   openingLinks.add(key);
   try {
+    if (placeholder) {
+      placeholder.opener = null;
+      showConnection(placeholder, item);
+    }
     return await openResolvedExternalLink(item, mode, onCurrent, placeholder);
   } catch (error) {
     placeholder?.close();
@@ -33,6 +43,7 @@ export async function openExternalLink(item, mode, onCurrent = null) {
 }
 
 async function openResolvedExternalLink(item, mode, onCurrent, placeholder) {
+  const started = performance.now();
   const id = Number(item?.favoriteId || item?.id) || 0;
   if (id) item = await request(`/favorite/detail?id=${id}`);
   mode ||= item?.open_mode || 'client';
@@ -41,15 +52,24 @@ async function openResolvedExternalLink(item, mode, onCurrent, placeholder) {
     if (mode === 'current') {
       ElMessage.info('授权应用将在专用窗口中打开');
       mode = 'client';
-      if (placeholder) placeholder.document.body.textContent = '授权应用将在专用窗口中打开…';
     }
     if (window.__PRACTICAL_DESKTOP__?.openSso) {
       return window.__PRACTICAL_DESKTOP__.openSso(id, mode);
     }
     if (!placeholder) throw new Error('浏览器阻止了授权窗口，请允许弹出窗口后重试');
+    if (placeholder.closed) return;
     const data = await ssoMutation('/sso/launch', { favorite_id: id, open_mode: mode === 'browser' ? 'browser' : 'client' });
     const url = validateLaunch(data, item, window.location.origin);
-    placeholder.location.replace(url);
+    const animate = data.expires_in > 4 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const remaining = 680 - (performance.now() - started);
+    if (animate && remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+    if (placeholder.closed) return;
+    const doc = placeholder.document;
+    doc.body.classList.add('ready');
+    doc.getElementById('phase').textContent = '连接已建立';
+    doc.querySelector('main p').textContent = '正在核验身份';
+    if (animate) await new Promise(resolve => setTimeout(resolve, 300));
+    if (!placeholder.closed) placeholder.location.replace(url);
     return;
   }
   placeholder?.close();

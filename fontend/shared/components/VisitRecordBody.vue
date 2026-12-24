@@ -7,7 +7,7 @@
     <div v-else-if="news" class="visit-news"><strong>新闻链接</strong><a :href="news" rel="noopener noreferrer" target="_blank">{{ news }}</a></div>
     <section v-for="(field, i) in fields" :key="field.key" class="visit-section">
       <div class="visit-label">
-        <FormFieldLabel v-if="editable" :required="!i">{{ field.title }}</FormFieldLabel>
+        <FormFieldLabel v-if="editable" :required="false" :submit-required="required.includes(field.key)">{{ field.title }}</FormFieldLabel>
         <strong v-else>{{ field.title }}</strong>
         <small v-if="editable" :class="{ excess: length(field) > field.max }">{{ length(field) }} / {{ field.max }}</small>
         <button v-if="editable || !i" type="button" class="visit-expand" @click="expand(i)"><Maximize2 :size="15" />{{ editable ? '放大编辑' : 'A4 预览' }}</button>
@@ -15,7 +15,7 @@
       <div :class="{ 'visit-editor': editable }">
         <WordTools v-if="editable" :input="inputs[i]" />
         <WordText v-if="editable || record[field.key]" :label="field.title" :value="record[field.key]" :paragraphs="record.rich?.[field.key]"
-          :editable="editable" :required="!i" :hint="'填写' + field.title" @focus="inputs[i] = $event" @change="change(field.key, $event)" />
+          :editable="editable" :required="required.includes(field.key)" :hint="'填写' + field.title" @focus="inputs[i] = $event" @change="change(field.key, $event)" />
         <span v-else>—</span>
       </div>
     </section>
@@ -26,7 +26,7 @@
             <button v-for="(field,i) in fields" :key="field.key" type="button" :aria-pressed="active === i" @click="paper.jump(i)">{{ field.title }}</button>
             <button type="button" class="visit-return" @click="fullscreen.close()">{{ editable ? '返回表单' : '关闭' }}</button>
           </header>
-          <WordPaper ref="paper" :layout="layout" :values="record" :editable="editable" :active="active" :required="['content']"
+          <WordPaper ref="paper" :layout="layout" :values="record" :editable="editable" :active="active" :required="required"
             numbered @focus="input = $event" @select="active = $event" @change="change">
             <template v-if="editable" #tools><WordTools :input="input" /></template>
           </WordPaper>
@@ -45,9 +45,10 @@ import WordPaper from './word/WordPaper.vue';
 import WordTools from './word/WordTools.vue';
 
 const props = defineProps({ record: { type: Object, required: true }, editable: Boolean });
+const required = computed(() => props.record.survey?.issue_categories?.length ? ['content', 'problems'] : ['content']);
 const fields = [
   { key: 'content', title: '走访内容', max: 20000 },
-  { key: 'problems', title: '发现问题', max: 10000 },
+  { key: 'problems', title: '问题描述', max: 10000 },
   { key: 'follow_up', title: '后续措施', max: 10000 },
 ];
 const layout = {

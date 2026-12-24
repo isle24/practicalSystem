@@ -97,8 +97,8 @@
         <button v-if="wechatPanel?.canSwitch" type="button" class="login-icon" :aria-label="wechatViewLabel" :data-tip="wechatViewLabel" @click="wechatPanel.toggleView()"><UsersRound :size="17" aria-hidden="true" /></button>
         <button type="button" class="login-icon" :disabled="loginState.loading || registerState.loading" aria-label="忘记密码" data-tip="忘记密码" @click="openPasswordRecovery"><LockKeyholeOpen :size="17" aria-hidden="true" /></button>
         <button v-if="isDesktopShell && !pendingSsoResume && !cliEntryMode" type="button" class="login-icon" aria-label="切换学校" data-tip="切换学校" @click="openConnectionEntry('switch-school')"><Building2 :size="17" aria-hidden="true" /></button>
-        <button v-if="isDesktopShell" type="button" class="login-icon" aria-label="检查更新" :data-tip="`检查更新 · v${clientVersion}`" @click="checkLoginUpdate(true)"><Download :size="17" aria-hidden="true" /></button>
-        <ClientDownloadButton v-else compact class="login-icon" data-tip="下载客户端" />
+        <button v-if="isDesktopShell" type="button" class="login-icon" aria-label="检查更新" :data-tip="`检查更新 · v${clientVersion}`" @click="checkLoginUpdate(true)"><RefreshCw :size="17" aria-hidden="true" /></button>
+        <ClientDownloadButton compact class="login-icon" data-tip="下载客户端" />
         <details :key="loginMethod" class="login-help" @keydown.esc.prevent="closeLoginHelp">
           <summary class="login-icon" aria-label="登录帮助" data-tip="登录帮助"><CircleHelp :size="17" aria-hidden="true" /></summary>
           <div class="login-help-content">
@@ -434,6 +434,11 @@
               <section class="module-content-panel" :class="{ 'bounded-workspace': ['teachingPlanCenter', 'educationSync', 'workflow', 'iamConfig'].includes(win.module.id) || (win.module.id === 'config' && ['workflowSettings', 'iamConfig'].includes(win.panel)) }">
                 <BaseVisitRecordPanel
                   v-if="canViewBaseVisits && (win.module.id === 'baseVisitRecords' || (win.module.id === 'companyManage' && win.panel === 'baseVisitRecords'))"
+                  :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
+                />
+                <VisitReportPanel
+                  v-else-if="canViewBaseVisits && isAdminRole && win.module.id === 'companyManage' && ['baseVisitIssues', 'baseVisitDecisions'].includes(win.panel)"
+                  :key="win.panel" :kind="win.panel === 'baseVisitIssues' ? 'issues' : 'decisions'" :api="visits" :dialog="OperationDialog"
                   :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <BaseVisitPanel
@@ -4782,6 +4787,7 @@ import AppIcon from '../../shared/components/AppIcon.vue';
 import DockTooltip from './components/DockTooltip.vue';
 import DesktopDownloadTaskStrip from './components/DesktopDownloadTaskStrip.vue';
 import DepartmentOrderColumn from './components/DepartmentOrderColumn.vue';
+import { visits } from './api/baseVisits';
 import OperationDialog from './components/OperationDialog.vue';
 import ShortcutTile from './components/ShortcutTile.vue';
 import { DEFAULT_DESKTOP_MODULE_IDS, useDesktopLauncher } from './composables/useDesktopLauncher';
@@ -5018,6 +5024,7 @@ const SocialPracticePanel = asyncPanel(() => import('./components/SocialPractice
 const WorkflowSettingsPanel = asyncPanel(() => import('./components/WorkflowSettingsPanel.vue'));
 const ExpensePanel = asyncPanel(() => import('./components/ExpensePanel.vue'));
 const BaseVisitPanel = asyncPanel(() => import('./components/BaseVisitPanel.vue'));
+const VisitReportPanel = asyncPanel(() => import('../../shared/components/base-visit/VisitReportPanel.vue'));
 const BaseVisitRecordPanel = asyncPanel(() => import('./components/BaseVisitRecordPanel.vue'));
 const EducationPlanSyncPanel = asyncPanel(() => import('./components/EducationPlanSyncPanel.vue'));
 const EducationDataSyncPanel = asyncPanel(() => import('./components/EducationDataSyncPanel.vue'));
@@ -5745,7 +5752,7 @@ const modules = [
     name: '基地管理',
     icon: Building2,
     color: 'amber',
-    scope: '基地列表 / 基地申报 / 基地审批 / 基地巡查 / 走访记录 / 基地统计',
+    scope: '基地列表 / 基地申报 / 基地审批 / 基地巡查 / 走访记录 / 问题清单 / 三类清单 / 基地统计',
     viewPermission: 'internship:view',
     managePermission: 'internship:manage',
     defaultPanel: 'baseCatalog',
@@ -6270,6 +6277,8 @@ const baseManagementSidebarItems = [
   { key: 'baseUsage', name: '基地审批', icon: ClipboardList },
   { key: 'baseVisits', name: '基地巡查', icon: CalendarCheck },
   { key: 'baseVisitRecords', name: '走访记录', icon: FileText },
+  { key: 'baseVisitIssues', name: '在册基地问题清单', icon: ClipboardList },
+  { key: 'baseVisitDecisions', name: '三类清单', icon: FileText },
   { key: 'baseFlows', name: '基地统计', icon: Building2 },
 ];
 
@@ -6394,7 +6403,7 @@ const moduleSearchKeywords = {
   departmentManage: '学院 院系 部门',
   professionManage: '专业',
   classManage: '班级',
-  companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 合作单位 企业',
+  companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 走访核验 问题清单 三类清单 合作单位 企业',
   teachingPlanCenter: '教学计划 开课计划 导入 分类 学院 分配 补齐 来源 变更',
   eduData: '教务数据 学生 教师 开课计划 开课情况 导入 模板 差异 候选',
   educationSync: '教务数据同步 行政班 学生 教职工 教学班 开课情况 课表 学期 来源记录 执行计划课程 实习计划 网关 接口 任务 诊断',
@@ -17114,7 +17123,7 @@ async function refreshInternshipPanel(panel = 'overview', page = 1) {
 
 async function loadInternshipPanel(panel = 'overview', page = 1) {
   const base = isBaseList(panel);
-  if (wechatBlocked.value || ['baseVisits', 'baseVisitRecords', 'educationPlanSync'].includes(panel) || !hasPermission('internship:view', base ? 'companyManage' : 'internship')) {
+  if (wechatBlocked.value || ['baseVisits', 'baseVisitRecords', 'baseVisitIssues', 'baseVisitDecisions', 'educationPlanSync'].includes(panel) || !hasPermission('internship:view', base ? 'companyManage' : 'internship')) {
     return;
   }
 

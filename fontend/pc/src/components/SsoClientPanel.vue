@@ -1,13 +1,14 @@
 <template>
   <section class="sso-clients">
-    <PageHeading><el-button v-if="superAdmin" @click="edit(null, true)">接入论文管理</el-button><el-button type="primary" @click="edit()">注册应用</el-button></PageHeading>
+    <PageHeading><el-button v-if="superAdmin && provider && !provider.paper_builtin" @click="edit(null, true)">接入论文管理</el-button><el-button type="primary" @click="edit()">注册应用</el-button></PageHeading>
     <header><el-input v-model="keyword" clearable placeholder="搜索应用名称" @keyup.enter="load(1)" /><el-button @click="load(1)">查询</el-button></header>
     <div v-if="provider" class="issuer">
       <span>实习学校编号 <b>{{ provider.school_id || '未配置' }}</b></span>
       <span>签发地址 <b>{{ provider.issuer }}</b></span>
-      <span>签名密钥编号 <b>{{ provider.kid || '未配置' }}</b></span>
+      <span>签名密钥编号 <b>{{ provider.kid || (provider.paper_builtin ? '系统自动管理' : '未配置') }}</b></span>
       <el-button v-if="superAdmin" link type="primary" :loading="checkingStaff" @click="checkStaff">核对本校工号</el-button>
     </div>
+    <p v-if="provider?.paper_builtin" class="staff-note">「论文系统」已内置。进入「收藏夹 → 应用授权」选择「论文系统」，教师可按本人已核验工号登录。</p>
     <div v-if="superAdmin && staffCounts" class="staff-counts" role="status">
       <header>
         <strong>启用的 {{ staffCounts.total }} 份教师档案中，{{ staffCounts.ready }} 份符合实习端教师角色的工号授权条件</strong>

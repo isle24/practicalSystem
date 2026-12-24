@@ -20,7 +20,7 @@ const columns = computed(()=>[
   ...(matrix.value?.columns || []).map(c=>({key:c.key,label:c.label+(c.code ? '（'+c.code+'）' : ''),width:145,align:'right',
     mobileVisible:r=>Object.hasOwn(r.course_amounts,c.key) || !!r.course_sources?.[c.key]?.count})),
   {key:'total_cents',label:'课程合计（元）',width:145,align:'right',value:r=>money(r.total_cents)},
-  {key:'remaining_cents',label:'剩余额度（元）',width:145,align:'right',value:r=>money(r.remaining_cents)},
+  {key:'remaining_cents',label:'未编制额度（元）',width:145,align:'right',value:r=>money(r.remaining_cents)},
 ]);
 function sourceReference(source) {
   if (source.missing_count >= source.count) return '参考金额待填（'+source.count+' 笔）';
@@ -71,7 +71,7 @@ onMounted(()=>load()); onBeforeUnmount(()=>revision++);
         </select></label>
       </div>
       <div v-if="!collegeDetails" class="expense-ledger-block">
-        <header class="expense-ledger-head"><div><h3>经费汇总</h3><span>附件 3 · {{ matrix.colleges.length }} 个学院 · {{ matrix.columns.length }} 门课程 · 金额单位为元</span><span>项目参考金额经编制生效后计入课程合计。</span></div></header>
+        <header class="expense-ledger-head"><div><h3>经费汇总</h3><span>附件 3 · {{ matrix.colleges.length }} 个学院 · {{ matrix.columns.length }} 门课程 · 金额单位为元</span><span>此处汇总课程计划。点击学院名称查看实施占用和可用余额。</span></div></header>
         <p v-if="!matrix.configured" class="expense-ledger-status">本学年尚未核定。学院额度按计算人数试算，请先在「实践经费预算」核定。</p>
         <ExpenseExcelTools kind="plan" :request="request" :filters="{academic_year:year,dep_id:department}" :can-import="canManage && matrix.configured" :disabled="busy || locked" @imported="refresh" />
         <ExpenseLedgerTable storage-key="expense-plan-matrix" :columns="columns" :rows="matrix.colleges" row-key="dep_id" empty-text="当前范围没有可见学院。">

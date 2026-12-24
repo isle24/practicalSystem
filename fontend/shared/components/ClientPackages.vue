@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Download } from '@lucide/vue';
+import { Download, ExternalLink } from '@lucide/vue';
 
 const props = defineProps({
   items: { type: Array, required: true },
+  harmonyosUrl: { type: String, default: '' },
   backendUrl: { type: Function, default: path => path },
   emptyText: { type: String, default: '学校尚未发布可下载的客户端。' },
 });
@@ -54,6 +55,8 @@ function describe(item) {
 
 const detected = currentSystem();
 const selected = ref(detected);
+const showInvitation = computed(() => (selected.value === 'harmony' || selected.value === 'all')
+  && props.harmonyosUrl?.startsWith('https://appgallery.huawei.com/apptest/'));
 const desktopOrder = ['windows', 'macos', 'linux'];
 const order = [detected, ...desktopOrder.filter(system => system !== detected)];
 const packages = computed(() => props.items.map(item => ({ ...item, ...describe(item) })));
@@ -70,11 +73,16 @@ const visiblePackages = computed(() => packages.value
       </button>
     </div>
     <div class="package-results" aria-live="polite">
-      <p v-if="selected === 'harmony'">鸿蒙客户端适配中。</p>
-      <p v-else-if="!selected">请选择要安装客户端的电脑系统。</p>
-      <p v-else-if="!packages.length">{{ emptyText }}</p>
-      <p v-else-if="!visiblePackages.length">当前没有 {{ platforms[selected] }} 安装包。点击「其他」查看全部版本。</p>
-      <template v-else>
+      <a v-if="showInvitation" class="package-download" :href="harmonyosUrl" target="_blank" rel="noopener noreferrer">
+        <span>
+          <strong>鸿蒙客户端 · 开放邀请测试</strong>
+          <small>前往华为应用市场参加测试</small>
+        </span>
+        <ExternalLink :size="18" aria-hidden="true" />
+      </a>
+      <p v-if="!selected">请选择要安装客户端的系统。</p>
+      <p v-else-if="selected === 'harmony' && !showInvitation">鸿蒙邀请链接暂不可用。</p>
+      <template v-else-if="visiblePackages.length">
         <p v-if="visiblePackages.some(item => item.system === 'macos')">Mac 可在苹果菜单的「关于本机」中查看芯片型号。</p>
         <a v-for="item in visiblePackages" :key="item.download_path" class="package-download" :href="backendUrl(item.download_path)" :title="item.file_name" target="_blank" rel="noopener noreferrer">
           <span>
@@ -84,6 +92,8 @@ const visiblePackages = computed(() => packages.value
           <Download :size="18" aria-hidden="true" />
         </a>
       </template>
+      <p v-else-if="!showInvitation && !packages.length">{{ emptyText }}</p>
+      <p v-else-if="!showInvitation">当前没有 {{ platforms[selected] }} 安装包。点击「其他」查看全部版本。</p>
     </div>
   </div>
 </template>

@@ -35,9 +35,14 @@ const internshipPanels = { workbench: 'overview', apply: 'applications', changes
 const internshipSections = { sign: 'signIns', journal: 'journals', report: 'reports', safety: 'safetyLetters', delay: 'delays' };
 const internshipLists = { archiveMaterials: 'documents' };
 
-export function mobileOperationGuideContext({ tab, internshipPanel = '', internshipList = '', internshipSection = '', practicePanel = '' } = {}) {
+export function mobileOperationGuideContext({ tab, visitPanel = '', internshipPanel = '', internshipList = '', internshipSection = '', practicePanel = '' } = {}) {
   let key = mobileModules[tab] || '';
-  if (tab === 'internship') {
+  if (tab === 'companyManage') {
+    const panel = { issues: 'baseVisitIssues', decisions: 'baseVisitDecisions', records: 'baseVisitRecords' }[visitPanel];
+    key = panel ? 'companyManage.' + panel : 'companyManage';
+  } else if (tab === 'baseVisit' && visitPanel === 'records') {
+    key = 'baseVisitRecords';
+  } else if (tab === 'internship') {
     const panel = internshipPanel === 'submit'
       ? internshipSections[internshipSection]
       : ['review', 'manage'].includes(internshipPanel) ? internshipLists[internshipList] || internshipList : internshipPanels[internshipPanel];

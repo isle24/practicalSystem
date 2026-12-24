@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
+import PagedChoice from './PagedChoice.vue';
 import { baseProfileGroups } from '../baseProfile';
 import { previewFile } from '../filePreview';
 
@@ -27,10 +28,6 @@ const original = ref({});
 const version = ref('');
 const managers = ref([]);
 const initialIds = ref([]);
-const keyword = ref('');
-const results = ref([]);
-const searching = ref(false);
-const searched = ref(false);
 const peoplePath = '/internship/base-manager-options?id=' + props.row.id;
 const groups = computed(() => baseProfileGroups.filter(([, , keys]) => keys).map(([key, name, keys]) => ({
   key, name, keys: (key === 'budget' ? [...Object.keys(fields.value).filter(k => k.startsWith('budget_')), ...keys] : keys)
@@ -49,9 +46,8 @@ const hint = computed(() => {
   if (managers.value.map(person => person.name).join('；').length > 80) return '负责人姓名合计最多 80 字';
   return changed.value ? '' : '请先修改资料或负责人';
 });
-let searchId = 0;
 let closed = false;
-onBeforeUnmount(() => { closed = true; searchId++; });
+onBeforeUnmount(() => { closed = true; });
 onMounted(async () => {
   try {
     if (recall) return;
@@ -67,31 +63,20 @@ onMounted(async () => {
   } catch (error) { blocked.value = error.message; }
   finally { loading.value = false; }
 });
-function selectionIssue(person) {
-  if (managerIds.value.includes(Number(person.id))) return '已选择';
-  if (managers.value.some(item => item.user_id === person.user_id)) return '同一人已选择';
-  return '';
+function managerOption(person) {
+  const reason = managerIds.value.includes(Number(person.id)) ? '已选择'
+    : managers.value.some(item => item.user_id === person.user_id) ? '同一人已选择' : '';
+  return {
+    value: person.id, label: person.name, disabled: Boolean(reason), reason,
+    detail: [person.teacher_num || '无工号', person.dep_name || '未登记学院', '账号 ' + person.id].join(' · '),
+  };
+}
+function searchManagers(params, signal) {
+  return props.request(peoplePath + '&' + new URLSearchParams(params), { signal });
 }
 function revealField(event) {
   const group = event.target.closest('details');
   if (group) group.open = true;
-}
-function resetSearch() {
-  searchId++;
-  results.value = [];
-  searched.value = searching.value = false;
-}
-async function search() {
-  const term = keyword.value.trim();
-  if (!term) return;
-  const id = ++searchId;
-  searching.value = true;
-  message.value = '';
-  try {
-    const data = await props.request(peoplePath + '&keyword=' + encodeURIComponent(term));
-    if (id === searchId) { results.value = data.items; searched.value = true; }
-  } catch (error) { if (id === searchId) message.value = error.message; }
-  finally { if (id === searchId) searching.value = false; }
 }
 function setBusy(value) {
   busy.value = value;
@@ -160,15 +145,9 @@ async function submit() {
             <button v-if="i && !person.unavailable" type="button" @click="managers.unshift(...managers.splice(i, 1))">设为主要</button>
             <button type="button" @click="managers.splice(i, 1)">移除</button>
           </div>
-          <div class="line">
-            <input v-model="keyword" maxlength="80" placeholder="输入教师姓名或工号" aria-label="查找校内负责人" @input="resetSearch" @keydown.enter.prevent="search">
-            <button type="button" :disabled="searching || !keyword.trim()" @click="search">{{ searching ? '查询中' : '查找教师' }}</button>
-          </div>
-          <p v-if="searched && !results.length">可选范围内没有匹配的在用教师账号。</p>
-          <div v-for="person in results" :key="person.id" class="line">
-            <span>{{ person.name }} · {{ person.teacher_num || "无工号" }} · {{ person.dep_name || "未登记学院" }} · 账号 {{ person.id }}</span>
-            <button type="button" :disabled="!!selectionIssue(person)" @click="managers.push(person)">{{ selectionIssue(person) || '添加' }}</button>
-          </div>
+          <PagedChoice label="查找校内负责人" placeholder="输入教师姓名或工号" :disabled="busy"
+            :load-page="searchManagers" :to-option="managerOption" empty-text="可选范围内没有匹配的在用教师账号"
+            @select="managers.push($event)" />
           <details v-for="group in groups" :key="group.key" :open="group.key === 'profile'">
             <summary>{{ group.name }}</summary>
             <div class="fields">

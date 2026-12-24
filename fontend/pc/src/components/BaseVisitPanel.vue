@@ -44,12 +44,13 @@
         <el-button :disabled="busy" @click="openDialog('detail', row)">查看详情</el-button>
         <el-button v-if="canAct('assign', row)" :disabled="busy" @click="openDialog('assign', row)">修改安排</el-button>
         <el-button v-if="canAct('schedule', row)" :disabled="busy" type="primary" @click="openDialog('schedule', row)">填写时间</el-button>
-        <el-button v-if="canAct('record', row)" :disabled="busy" type="primary" @click="openDialog('record', row)">{{ row.status === 'completed' ? '修改走访记录' : '填写走访记录' }}</el-button>
+        <el-button v-if="canAct('record', row)" :disabled="busy" type="primary" @click="openDialog('record', row)">{{ row.record_status === 'draft' ? '继续填写草稿' : row.record_status ? '修改走访记录' : '填写走访记录' }}</el-button>
         <el-button v-if="canAct('cancel', row)" :disabled="busy" type="danger" plain @click="openDialog('cancel', row)">取消安排</el-button>
         <el-button v-if="canAct('delete', row)" :disabled="busy" type="danger" @click="openDialog('delete', row)">删除</el-button>
       </template>
     </DataListPanel>
 
+    <VisitRecordWindow ref="recordWindow" :session-key="sessionKey" :api="visits" :dialog="OperationDialog" />
     <OperationDialog :visible="Boolean(state.dialogMode)" :title="dialogTitle" :busy="busy" dialog-class="base-visit-dialog" @close="closeDialog">
       <div class="base-visit-dialog-body" v-loading="state.detailLoading" :inert="busy">
         <el-alert v-if="state.dialogError" :title="state.dialogError" type="error" :closable="false" show-icon />
@@ -87,14 +88,9 @@
               <dt>参加人员</dt><dd>{{ state.detail.record.participants || '—' }}</dd>
               <dt>接待人员</dt><dd>{{ state.detail.record.contact_person || '—' }}</dd>
             </dl>
-            <PublicRecordShare v-if="state.detail.record.can_edit" :key="state.detail.record.id" :record="state.detail.record" :save="manageVisitShare" />
-            <VisitRecordBody :record="state.detail.record" />
-            <div v-if="state.detail.record.attachments?.length" class="base-visit-files">
-              <strong>附件</strong>
-              <article v-for="file in state.detail.record.attachments" :key="file.file_id || file.id">
-                <a v-if="file.url" :href="backendUrl(file.url)" target="_blank" rel="noopener noreferrer">{{ fileName(file) }}</a><span v-else>{{ fileName(file) }}</span>
-                <FilePreviewButton :file="file" />
-              </article>
+            <div>
+              <el-button @click="viewRecord(0)">查看记录 · {{ recordLabel(state.detail.record) }}</el-button>
+              <el-button @click="viewRecord(2)">走访核验</el-button>
             </div>
           </section>
           <el-empty v-else description="尚未填写走访记录" :image-size="64" />
@@ -102,19 +98,19 @@
 
         <form v-else-if="!state.detailLoading && ['assign', 'schedule'].includes(state.dialogMode)" class="base-visit-form" @submit.prevent="saveDialog()">
           <div v-if="'visit_date' in state.form" class="base-visit-form base-visit-wide base-visit-time">
-            <label><FormFieldLabel :required="true">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" min="2000-01-01" max="2999-12-31" required></label>
-            <label><FormFieldLabel :required="true">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" required></label>
-            <label><FormFieldLabel :required="true">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" required></label>
-            <small class="base-visit-wide">结束时间须晚于开始时间，走访人员的时间不能与其他安排重叠。</small>
+            <label><FormFieldLabel :required="timeRequired">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" min="2000-01-01" max="2999-12-31" :required="timeRequired"></label>
+            <label><FormFieldLabel :required="timeRequired">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" :required="timeRequired"></label>
+            <label><FormFieldLabel :required="timeRequired">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" :required="timeRequired"></label>
+            <small class="base-visit-wide">{{ state.dialogMode === 'assign' ? '三项均留空可稍后填写时间；排期时须填齐。' : '' }}结束时间须晚于开始时间，走访人员的时间不能重叠。</small>
           </div>
           <template v-if="state.dialogMode === 'assign'">
             <label><FormFieldLabel :required="true">依托学院</FormFieldLabel>
-              <el-select v-model="state.form.dep_id" filterable placeholder="请先选择学院" @change="changeDepartment">
+              <el-select v-model="state.form.dep_id" :disabled="Boolean(state.detail?.record)" filterable placeholder="请先选择学院" @change="changeDepartment">
                 <el-option v-for="dep in state.options.departments" :key="dep.dep_id" :label="dep.dep_name" :value="Number(dep.dep_id)" />
               </el-select>
             </label>
-            <label><FormFieldLabel :required="true">实习基地</FormFieldLabel>
-              <el-select v-model="state.form.base_id" filterable :disabled="!state.form.dep_id" :loading="state.baseLoading" :placeholder="state.form.dep_id ? '输入基地名称或类型搜索' : '请先选择学院'" @change="selectBase">
+            <label><FormFieldLabel :required="true" :help="state.detail?.record ? '已有走访记录，不能更换基地或所属学院。' : ''">实习基地</FormFieldLabel>
+              <el-select v-model="state.form.base_id" filterable :disabled="!state.form.dep_id || Boolean(state.detail?.record)" :loading="state.baseLoading" :placeholder="state.form.dep_id ? '输入基地名称或类型搜索' : '请先选择学院'" @change="selectBase">
                 <el-option v-for="base in baseOptions" :key="base.id" :label="[base.name, base.base_category, base.disabled_reason].filter(Boolean).join(' · ')" :disabled="Boolean(base.disabled_reason)" :value="Number(base.id)" />
               </el-select>
             </label>
@@ -128,17 +124,17 @@
               </dl>
             </label>
             <label><FormFieldLabel :required="true">走访人员</FormFieldLabel>
-              <el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
+              <el-select v-model="state.form.participant_ids" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
                 <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
             </label>
-            <label><FormFieldLabel :required="false">主管院长</FormFieldLabel>
-              <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索主管院长">
-                <el-option v-for="person in supervisorOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
+            <label><FormFieldLabel :required="false" help="可搜索姓名或单位。未关联账号的教师可登记，无法接收系统提醒。">主管院长</FormFieldLabel>
+              <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.supervisorLoading" placeholder="输入姓名或单位搜索主管院长">
+                <el-option v-for="person in supervisorOptions" :key="supervisorKey(person)" :label="accountLabel(person)" :value="supervisorKey(person)" />
               </el-select>
             </label>
             <label><FormFieldLabel :required="false">本次联系人</FormFieldLabel>
-              <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索系统联系人" @change="selectContact">
+              <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.contactLoading" placeholder="输入姓名或单位搜索系统联系人" @change="selectContact">
                 <el-option v-for="person in contactOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
             </label>
@@ -147,23 +143,6 @@
             <label><FormFieldLabel :required="false">立项年份</FormFieldLabel><el-input v-model="state.form.project_year" maxlength="4" inputmode="numeric" placeholder="例如 2026，可留空" /></label>
             <label class="base-visit-wide"><FormFieldLabel :required="false">备注</FormFieldLabel><el-input v-model="state.form.remark" type="textarea" :rows="3" maxlength="10000" /></label>
           </template>
-        </form>
-
-        <form v-else-if="!state.detailLoading && state.dialogMode === 'record'" class="base-visit-form" @submit.prevent="saveDialog()">
-          <label class="base-visit-wide"><FormFieldLabel :required="true">实际走访时间</FormFieldLabel><input v-model="state.form.actual_at" type="datetime-local" step="1" required></label>
-          <label><FormFieldLabel :required="true">参加人员账号</FormFieldLabel><el-select v-model="state.form.participant_ids" multiple filterable remote :remote-method="searchParticipants" :loading="state.optionsLoading" placeholder="输入姓名或单位搜索"><el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" /></el-select></label>
-          <label><FormFieldLabel :required="false">参加人员补充</FormFieldLabel><el-input v-model="state.form.participants" maxlength="500" /></label>
-          <label><FormFieldLabel :required="false">接待人员</FormFieldLabel><el-input v-model="state.form.contact_person" maxlength="180" /></label>
-          <VisitRecordBody class="base-visit-wide" :record="state.form" editable />
-          <section class="base-visit-wide base-visit-files">
-            <header><FormFieldLabel :required="false">附件（{{ state.form.attachments.length }}/20）</FormFieldLabel><el-button :icon="Upload" :loading="state.uploading" :disabled="state.form.attachments.length >= 20" @click="attachmentInput?.click()">上传附件</el-button></header>
-            <input ref="attachmentInput" type="file" hidden multiple accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.txt" @change="uploadAttachments">
-            <article v-for="file in state.form.attachments" :key="file.file_id || file.id">
-              <a v-if="file.url" :href="backendUrl(file.url)" target="_blank" rel="noopener noreferrer">{{ fileName(file) }}</a><span v-else>{{ fileName(file) }}</span>
-              <FilePreviewButton :file="file" /><el-button link type="danger" @click="removeAttachment(file)">移除</el-button>
-            </article>
-            <small v-if="!state.form.attachments.length">暂无附件</small>
-          </section>
         </form>
 
         <form v-else-if="!state.detailLoading && state.dialogMode === 'cancel'" class="base-visit-form" @submit.prevent="saveDialog()">
@@ -176,31 +155,29 @@
         <template v-if="state.dialogMode === 'detail' && state.detail && !state.detailLoading">
           <el-button v-if="canAct('assign', state.detail.item, state.detail.permissions)" :disabled="busy" @click="openDialog('assign', state.detail.item)">修改安排</el-button>
           <el-button v-if="canAct('schedule', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('schedule', state.detail.item)">填写时间</el-button>
-          <el-button v-if="canAct('record', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('record', state.detail.item)">{{ state.detail.record ? '修改走访记录' : '填写走访记录' }}</el-button>
+          <el-button v-if="canAct('record', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('record', state.detail.item)">{{ state.detail.record?.record_status === 'draft' ? '继续填写草稿' : state.detail.record ? '修改走访记录' : '填写走访记录' }}</el-button>
           <el-button v-if="canAct('cancel', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" plain @click="openDialog('cancel', state.detail.item)">取消安排</el-button>
           <el-button v-if="canAct('delete', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" @click="openDialog('delete', state.detail.item)">删除</el-button>
         </template>
-        <el-button v-else-if="state.dialogMode !== 'detail'" :type="['cancel', 'delete'].includes(state.dialogMode) ? 'danger' : 'primary'" :loading="state.saving" :disabled="state.detailLoading || state.uploading" @click="saveDialog()">{{ saveButtonText }}</el-button>
+        <el-button v-else-if="state.dialogMode !== 'detail'" :type="['cancel', 'delete'].includes(state.dialogMode) ? 'danger' : 'primary'" :loading="state.saving" :disabled="state.detailLoading" @click="saveDialog()">{{ saveButtonText }}</el-button>
       </template>
     </OperationDialog>
   </section>
 </template>
 
 <script setup>
-import VisitRecordBody from '../../../shared/components/VisitRecordBody.vue';
-import PublicRecordShare from '../../../shared/components/PublicRecordShare.vue';
+import { needsVisitTime, supervisorChoices, supervisorFields, supervisorKey } from '../../../shared/baseVisitSchedule';
+import VisitRecordWindow from '../../../shared/components/base-visit/VisitRecordWindow.vue';
+import { recordLabel, visitRecordVersion } from '../../../shared/baseVisitRecords';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BaseVisitCalendar from '../../../shared/components/BaseVisitCalendar.vue';
 import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from '../../../shared/baseVisitCalendar';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { Plus, Upload } from '@lucide/vue';
+import { Plus } from '@lucide/vue';
 import DataListPanel from './DataListPanel.vue';
 import OperationDialog from './OperationDialog.vue';
-import FilePreviewButton from '../../../shared/components/FilePreviewButton.vue';
-import { backendUrl } from '../api/client';
-import { uploadFile } from '../api/system';
-import { manageVisitShare, assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, saveBaseVisitRecord, scheduleBaseVisit } from '../api/baseVisits';
+import { visits, assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, scheduleBaseVisit } from '../api/baseVisits';
 
 const { enabled: directListDelete } = useBusinessRecords('baseVisit.plan');
 const props = defineProps({ sessionKey: { type: String, required: true } });
@@ -209,15 +186,16 @@ const initialState = () => ({
   options: { can_assign: false, is_teacher: false, bases: [], teachers: [], participants: [], supervisors: [], contacts: [], departments: [] },
   rows: [], pagination: { page: 1, page_size: 20, total: 0 }, filters: emptyFilters(),
   loading: false, optionsLoading: false, baseLoading: false, teacherLoading: false,
-  saving: false, uploading: false, detailLoading: false,
+  saving: false, detailLoading: false,
   message: '', error: false, dialogError: '', dialogMode: '', detail: null, form: {},
 });
 const state = reactive(initialState());
 const selectedBase = ref(null);
-const attachmentInput = ref(null);
-const busy = computed(() => state.saving || state.uploading);
-const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', record: state.detail?.record ? '修改走访记录' : '填写走访记录', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
-const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', record: '保存记录', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
+const timeRequired = computed(() => needsVisitTime(state.form, state.dialogMode));
+const recordWindow = ref(null);
+const busy = computed(() => state.saving);
+const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
+const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
 const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchBaseVisits, loadList, () => props.sessionKey);
 const columns = [
   { prop: 'base_name', label: '基地名称', minWidth: 180, required: true },
@@ -253,10 +231,10 @@ function includeSelection(items, selected, key) {
   return selected && !items.some(item => Number(item[key]) === Number(selected[key])) ? [selected, ...items] : items;
 }
 
-function mergeOptions(items, extra) {
+function mergeOptions(items, extra, key = personId) {
   const values = Array.isArray(extra) ? extra : [];
   const merged = [...items];
-  for (const item of values) if (!merged.some(existing => personId(existing) === personId(item))) merged.unshift(item);
+  for (const item of values) if (!merged.some(existing => key(existing) === key(item))) merged.unshift(item);
   return merged;
 }
 
@@ -273,7 +251,7 @@ function personId(item) {
 }
 
 function accountLabel(item) {
-  return [item.name || item.account_name || item.real_name || item.nickname || '账号', item.dep_name || item.organization_name].filter(Boolean).join(' · ');
+  return [item.name || item.account_name || item.real_name || item.nickname || '账号', item.dep_name || item.organization_name, item.supervisor_teacher_id ? '教师档案' : ''].filter(Boolean).join(' · ');
 }
 
 function displayAccountNames(ids, names = '') {
@@ -324,7 +302,7 @@ async function loadOptions(kind = '', keyword = '') {
   const ticket = beginRequest(key);
   const versions = { ...optionVersions };
   const applies = field => (kind === field || !kind) && versions[field] === optionVersions[field];
-  const loadingKey = kind === 'base' ? 'baseLoading' : kind === 'teacher' ? 'teacherLoading' : 'optionsLoading';
+  const loadingKey = kind && kind !== 'meta' ? kind + 'Loading' : 'optionsLoading';
   state[loadingKey] = true;
   try {
     const params = kind ? { kind, [kind + '_keyword']: keyword } : { kind: 'form' };
@@ -339,7 +317,7 @@ async function loadOptions(kind = '', keyword = '') {
       state.options.participants = mergeOptions(data.participants || [], state.options.participants.filter(item => (state.form.participant_ids || []).map(Number).includes(personId(item))));
     }
     if (applies('supervisor')) {
-      state.options.supervisors = mergeOptions(data.supervisors || [], state.options.supervisors.filter(item => Number(state.form.supervisor_id) === personId(item)));
+      state.options.supervisors = mergeOptions(supervisorChoices(data), state.options.supervisors.filter(item => state.form.supervisor_id === supervisorKey(item)), supervisorKey);
     }
     if (applies('contact')) {
       state.options.contacts = mergeOptions(data.contacts || [], state.options.contacts.filter(item => Number(state.form.contact_account_id) === personId(item)));
@@ -358,7 +336,7 @@ function queueSearch(kind, keyword) {
   optionVersions[kind] = (optionVersions[kind] || 0) + 1;
   window.clearTimeout(searchTimers[kind]);
   stopRequest(`options:${kind}`);
-  state[kind === 'base' ? 'baseLoading' : kind === 'teacher' ? 'teacherLoading' : 'optionsLoading'] = true;
+  state[kind && kind !== 'meta' ? kind + 'Loading' : 'optionsLoading'] = true;
   searchTimers[kind] = window.setTimeout(() => loadOptions(kind, keyword), 250);
 }
 
@@ -431,6 +409,7 @@ function cancelSearches() {
   for (const kind of ['', 'base', 'teacher', 'participant', 'supervisor', 'contact']) {
     window.clearTimeout(searchTimers[kind]);
     stopRequest(`options:${kind}`);
+    if (kind) state[kind + 'Loading'] = false;
   }
   state.baseLoading = false;
   state.teacherLoading = false;
@@ -457,9 +436,15 @@ function openCreate(date = '') {
   state.options.bases = [];
   state.options.contacts = operator ? [operator] : [];
   state.form = { dep_id: null, base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: operator ? personId(operator) : null, contact_person: operator?.name || '', contact_phone: operator?.mobile || '', project_year: '', remark: '' };
-  if (date) Object.assign(state.form, { visit_date: date, start_time: '', end_time: '' });
+  Object.assign(state.form, { visit_date: date, start_time: '', end_time: '' });
   state.dialogMode = 'assign';
   loadOptions();
+}
+
+function viewRecord(tab) {
+  const data = state.detail;
+  closeDialog();
+  recordWindow.value.openPlan(data, tab === 2 && data.record.can_edit, tab);
 }
 
 async function openDialog(mode, item) {
@@ -477,10 +462,14 @@ async function openDialog(mode, item) {
       state.dialogError = '当前安排已变更或没有此项操作权限，请查看最新详情。';
       return;
     }
+    if (mode === 'record') {
+      closeDialog();
+      recordWindow.value.openPlan(data);
+      return;
+    }
     state.form = formFor(mode, data);
     state.dialogMode = mode;
     if (mode === 'assign') loadOptions();
-    if (mode === 'record') loadOptions('participant');
   } catch (error) {
     if (isCurrent('detail', ticket)) state.dialogError = error.message;
   } finally {
@@ -493,60 +482,40 @@ function formFor(mode, detail) {
   if (mode === 'assign') {
     selectedBase.value = { id: item.base_id, name: item.base_name, dep_name: item.base_department, address: item.base_address, base_category: item.base_category, location: item.base_location, manager_name: item.base_manager_name, manager_phone: item.base_manager_phone };
     state.options.participants = mergeOptions(state.options.participants, item.participant_rows);
-    state.options.supervisors = mergeOptions(state.options.supervisors, item.supervisor_id ? [{ account_id: item.supervisor_id, name: item.supervisor_name, dep_name: item.supervisor_department }] : []);
+    state.options.supervisors = mergeOptions(state.options.supervisors, supervisorKey(item) ? [{ account_id: item.supervisor_id, supervisor_teacher_id: item.supervisor_teacher_id, name: item.supervisor_name, dep_name: item.supervisor_department }] : [], supervisorKey);
     state.options.contacts = mergeOptions(state.options.contacts, item.contact_account_id ? [{ account_id: item.contact_account_id, name: item.contact_account_name, dep_name: item.contact_department }] : []);
     const participantIds = Array.isArray(item.participant_ids) ? item.participant_ids.map(Number) : (item.participant_ids ? String(item.participant_ids).split(',').map(Number).filter(Boolean) : []);
-    return { dep_id: Number(item.dep_id) || null, base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: Number(item.supervisor_id || 0) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', remark: item.remark || '' };
+    return { dep_id: Number(item.dep_id) || null, base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: supervisorKey(item) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', remark: item.remark || '' };
   }
   if (mode === 'schedule') return { visit_date: item.visit_date || '', start_time: item.start_time?.slice(0, 5) || '', end_time: item.end_time?.slice(0, 5) || '' };
-  if (mode === 'record') {
-    const record = detail.record || {};
-    const ids = record.participant_ids || item.participant_ids || [];
-    state.options.participants = mergeOptions(state.options.participants, record.participant_rows || item.participant_rows);
-    state.options.participants = mergeOptions(state.options.participants, ids.filter(id => !state.options.participants.some(person => personId(person) === Number(id))).map(account_id => ({ account_id, name: '历史参加人员' })));
-    return { rich: record.rich || {}, news_url: (record.id ? record.news_url : item.news_url) || '', record_revision: record.revision, participant_ids: record.participant_ids || item.participant_ids || [], actual_at: (record.actual_at || localDateTime()).replace(' ', 'T'), participants: record.participants_auto_generated ? '' : record.participants || '', contact_person: record.contact_person || '', content: record.content || '', problems: record.problems || '', follow_up: record.follow_up || '', attachments: [...(record.attachments || [])] };
-  }
   return mode === 'cancel' ? { reason: '' } : {};
-}
-
-function localDateTime() {
-  const value = new Date();
-  const pad = number => String(number).padStart(2, '0');
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())} ${pad(value.getHours())}:${pad(value.getMinutes())}:${pad(value.getSeconds())}`;
 }
 
 function formError(mode, form) {
   if (mode === 'assign' && (!form.dep_id || !form.base_id || !(form.participant_ids || []).length)) return '请选择学院、实习基地和至少一名走访人员。';
   if (mode === 'assign' && form.project_year !== '' && !/^[1-9][0-9]{3}$/.test(String(form.project_year))) return '立项年份应为四位年份。';
-  if ('visit_date' in form) {
+  if (needsVisitTime(form, mode)) {
     if (!form.visit_date || !form.start_time || !form.end_time) return '请填写走访日期、开始时间和结束时间。';
     if (form.end_time <= form.start_time) return '结束时间应晚于开始时间。';
   }
-  if (mode === 'record' && (!form.actual_at || !form.content?.trim() || !form.participant_ids?.length)) return '请选择参加人员，并填写实际走访时间和走访内容。';
   if (mode === 'cancel' && !form.reason?.trim()) return '请填写取消原因。';
   return '';
 }
 
 async function saveDialog(mode = state.dialogMode, item = state.detail?.item) {
-  if (busy.value || state.detailLoading || !['assign', 'schedule', 'record', 'cancel', 'delete'].includes(mode)) return;
+  if (busy.value || state.detailLoading || !['assign', 'schedule', 'cancel', 'delete'].includes(mode)) return;
   if (item ? !canAct(mode, item, item === state.detail?.item ? state.detail.permissions : item) : mode !== 'assign' || !state.options.can_assign) return;
   state.dialogError = formError(mode, state.form);
   if (state.dialogError) return;
   const version = sessionVersion;
   const currentDialog = dialogVersion;
   const payload = { ...state.form, ...(item ? { id: item.id, revision: item.revision } : {}) };
+  if (mode === 'assign') Object.assign(payload, supervisorFields(payload.supervisor_id));
   delete payload.title;
   delete payload.visit_period;
-  if (mode === 'record') {
-    payload.participants_text_mode = payload.participants?.trim() ? 'custom' : 'auto';
-    payload.actual_at = payload.actual_at.replace('T', ' ');
-    if (payload.actual_at.length === 16) payload.actual_at += ':00';
-    payload.attachment_ids = [...new Set(payload.attachments.map(file => Number(file.file_id || file.id)).filter(Boolean))];
-    delete payload.attachments;
-  }
   state.saving = true;
   try {
-    const save = { assign: assignBaseVisit, schedule: scheduleBaseVisit, record: saveBaseVisitRecord, cancel: cancelBaseVisit, delete: deleteBaseVisit }[mode];
+    const save = { assign: assignBaseVisit, schedule: scheduleBaseVisit, cancel: cancelBaseVisit, delete: deleteBaseVisit }[mode];
     const data = await save(payload);
     if (version !== sessionVersion || currentDialog !== dialogVersion) return;
     if (mode === 'delete') {
@@ -562,7 +531,7 @@ async function saveDialog(mode = state.dialogMode, item = state.detail?.item) {
     state.detail = data;
     state.dialogMode = 'detail';
     state.form = {};
-    state.message = { assign: '走访安排已保存', schedule: '走访时间已保存', record: '走访记录已保存', cancel: '走访安排已取消' }[mode];
+    state.message = { assign: '走访安排已保存', schedule: '走访时间已保存', cancel: '走访安排已取消' }[mode];
     state.error = false;
     if (calendar.mode === 'calendar') locate(data.item);
     await loadList(state.pagination.page);
@@ -576,43 +545,6 @@ async function saveDialog(mode = state.dialogMode, item = state.detail?.item) {
   }
 }
 
-function fileName(file) {
-  return file.download_name || file.name || file.file_name || `附件 #${file.file_id || file.id}`;
-}
-
-async function uploadAttachments(event) {
-  const files = Array.from(event.target.files || []);
-  event.target.value = '';
-  if (!files.length || busy.value || state.dialogMode !== 'record') return;
-  if (state.form.attachments.length + files.length > 20) {
-    state.dialogError = '附件最多 20 个，请减少选择的文件。';
-    return;
-  }
-  const version = sessionVersion;
-  const currentDialog = dialogVersion;
-  state.uploading = true;
-  state.dialogError = '';
-  try {
-    for (const file of files) {
-      const uploaded = await uploadFile(file, { category: 'base_visit', is_temporary: 'false' });
-      if (version !== sessionVersion || currentDialog !== dialogVersion) return;
-      if (!state.form.attachments.some(item => Number(item.file_id || item.id) === Number(uploaded.file_id))) {
-        state.form.attachments.push({ id: uploaded.file_id, file_id: uploaded.file_id, name: uploaded.name || file.name, url: uploaded.url || '' });
-      }
-    }
-  } catch (error) {
-    if (version === sessionVersion && currentDialog === dialogVersion) state.dialogError = error.message;
-  } finally {
-    if (version === sessionVersion && currentDialog === dialogVersion) state.uploading = false;
-    event.target.value = '';
-  }
-}
-
-function removeAttachment(file) {
-  const id = Number(file.file_id || file.id);
-  state.form.attachments = state.form.attachments.filter(item => Number(item.file_id || item.id) !== id);
-}
-
 function invalidateSession() {
   sessionVersion += 1;
   dialogVersion += 1;
@@ -621,6 +553,7 @@ function invalidateSession() {
   for (const timer of Object.values(searchTimers)) window.clearTimeout(timer);
 }
 
+watch(visitRecordVersion, () => refresh());
 watch(() => props.sessionKey, () => {
   invalidateSession();
   resetCalendar();
@@ -662,13 +595,7 @@ onBeforeUnmount(invalidateSession);
 .base-visit-wide { grid-column: 1 / -1; }
 .base-visit-form input[type='date'], .base-visit-form input[type='time'], .base-visit-form input[type='datetime-local'] { width: 100%; min-width: 0; height: var(--control-height, 34px); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--text); font: inherit; background: var(--surface); box-sizing: border-box; }
 .base-visit-form .el-select { width: 100%; }
-.base-visit-record-detail, .base-visit-record-text, .base-visit-files { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.base-visit-record-detail h3 { margin: 0; font-size: 15px; }
-.base-visit-record-text > strong, .base-visit-files > strong, .base-visit-files header { font-size: 13px; }
-.base-visit-record-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; }
-.base-visit-files header, .base-visit-files article { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.base-visit-files header { justify-content: space-between; }
-.base-visit-files article > a, .base-visit-files article > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-.base-visit-files article > a { color: var(--el-color-primary); }
+.base-visit-record-detail { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.base-visit-record-detail h3 { margin:0; font-size:15px; }
 @media (max-width: 680px) { .base-visit-form { grid-template-columns: minmax(0, 1fr); } .base-visit-facts { grid-template-columns: 90px minmax(0, 1fr); } }
 </style>

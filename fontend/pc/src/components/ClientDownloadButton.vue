@@ -8,28 +8,25 @@ import { backendUrl, request } from '../api/client';
 defineOptions({ inheritAttrs: false });
 defineProps({ compact: Boolean, textOnly: Boolean });
 const ClientPackages = asyncPanel(() => import('../../../shared/components/ClientPackages.vue'));
-const native = Boolean(window.__PRACTICAL_DESKTOP__);
-const visible = ref(false), loading = ref(false), items = ref([]), error = ref('');
+const visible = ref(false), loading = ref(false), downloads = ref({}), error = ref('');
 async function open() {
   if (loading.value) return;
   visible.value = true; loading.value = true; error.value = '';
-  try { items.value = (await request('/release/downloads')).items || []; }
+  try { downloads.value = await request('/release/downloads'); }
   catch (e) { error.value = e.message; }
   finally { loading.value = false; }
 }
 </script>
 
 <template>
-  <template v-if="!native">
-    <button v-bind="$attrs" type="button" :class="{ 'client-download-entry': !textOnly, compact }" :title="$attrs['data-tip'] ? undefined : '下载客户端'" aria-label="下载客户端" @click="open"><Download v-if="!textOnly" :size="18" /><span v-if="!compact">下载客户端</span></button>
-    <OperationDialog :visible="visible" title="下载客户端" @close="visible = false">
-      <section class="client-download-list">
-        <p v-if="loading" role="status">正在获取安装包</p>
-        <p v-else-if="error" role="alert">{{ error }}</p>
-        <ClientPackages v-else :items="items" :backend-url="backendUrl" />
-      </section>
-    </OperationDialog>
-  </template>
+  <button v-bind="$attrs" type="button" :class="{ 'client-download-entry': !textOnly, compact }" :title="$attrs['data-tip'] ? undefined : '下载客户端'" aria-label="下载客户端" @click="open"><Download v-if="!textOnly" :size="18" /><span v-if="!compact">下载客户端</span></button>
+  <OperationDialog :visible="visible" title="下载客户端" @close="visible = false">
+    <section class="client-download-list">
+      <p v-if="loading" role="status">正在获取安装包</p>
+      <p v-else-if="error" role="alert">{{ error }}</p>
+      <ClientPackages v-else :items="downloads.items || []" :harmonyos-url="downloads.harmonyos_url" :backend-url="backendUrl" />
+    </section>
+  </OperationDialog>
 </template>
 
 <style scoped>

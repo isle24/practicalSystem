@@ -18,6 +18,8 @@ const sheet = ref(null), subjects = ref([]), busy = ref(false), message = ref(''
 const draft = ref([]), form = ref(null), preview = ref(null), showVersion = ref(0), removing = ref(null);
 const sources = ref(null), picked = ref([]), sourceActions = ref({}), cancelId = ref(0), reason = ref('');
 const search = ref(''), keyword = ref(''), historyOpen = ref(false);
+const showPlan = ref(false);
+const execution = computed(()=>!editing.value && !showPlan.value && sheet.value?.execution);
 let revision = 0, sequence = 0, submissionId = '';
 const filters = computed(()=>({academic_year:props.year,dep_id:props.college.dep_id}));
 const version = computed(()=>sheet.value?.versions.find(v=>Number(v.id)===showVersion.value));
@@ -26,14 +28,15 @@ const latest = computed(()=>sheet.value?.versions[0]);
 const limit = computed(()=>sheet.value?.limit_cents);
 const amount = computed(()=>editing.value
   ? preview.value?.total_cents ?? draft.value.reduce((sum,r)=>sum + Number(r.amount_cents || 0),0)
-  : sheet.value?.total_cents);
+  : execution.value ? execution.value.used_cents : sheet.value?.total_cents);
 const remaining = computed(()=>limit.value == null ? null : limit.value - amount.value);
 const overBudget = computed(()=>remaining.value != null && remaining.value < 0);
 const percent = computed(()=>limit.value > 0 ? 100 * amount.value / limit.value : 0);
 const planNotice = computed(()=>{
   if (!sheet.value?.configured) return '预算待核定';
+  if (execution.value) return '实习和社会实践共用学院预算，每份占用经费的申请列一行。';
   if (preview.value) return sheet.value.direct ? '预览完整计划，确认保存后立即生效' : '预览完整计划，提交并通过审批后生效';
-  if (editing.value) return '正在编辑，修改尚未生效';
+  if (editing.value) return '正在编辑课程计划，保存计划不会占用实施经费';
   if (pending.value) return '第 '+pending.value.version_no+' 版待审批，可展开历史版本查看进度';
   if (!sheet.value.can_edit) return '当前身份仅可查看本学院计划';
   if (!sheet.value.rows.length) return '暂无生效课程费用，可从项目或计划生成';
@@ -84,7 +87,7 @@ const addedCents = computed(()=>{
   return delta;
 });
 const invalidRow = computed(()=>draft.value.findIndex(r=>rowProblem(r)));
-const listed = computed(()=>preview.value?.rows || (editing.value ? draft.value : sheet.value?.rows || []));
+const listed = computed(()=>execution.value?.rows || preview.value?.rows || (editing.value ? draft.value : sheet.value?.rows || []));
 watch(search, (value, _, onCleanup) => {
   removing.value = null;
   const term = value.trim().toLowerCase();
@@ -93,7 +96,7 @@ watch(search, (value, _, onCleanup) => {
   onCleanup(()=>clearTimeout(timer));
 });
 const filteredRows = computed(()=>keyword.value ? listed.value.filter(row =>
-  [row.course_name, row.expense_item, row.subject_item, row.budget_subject]
+  [row.course_name, row.expense_item, row.subject_item, row.budget_subject, row.source_label, row.month && row.month+'月']
     .some(text=>text?.toLowerCase().includes(keyword.value))
 ) : listed.value);
 const filteredCents = computed(()=>filteredRows.value.reduce((sum,row)=>sum+Number(row.amount_cents ?? 0),0));
@@ -106,6 +109,7 @@ const versionColumns = [
 const sourceColumns = [
   {key:'pick',label:'选择',width:80}, {key:'source_label',label:'项目或计划',width:200,wide:true},
   {key:'course_name',label:'课程（环节）',width:170}, {key:'expense_item',label:'费用事项',width:180},
+  {key:'month',label:'月份',width:72,value:r=>r.month ? r.month+'月' : '—'},
   {key:'amount_cents',label:'来源金额（元）',width:130,align:'right',value:r=>r.amount_cents==null?'待填写':money(r.amount_cents)},
   {key:'course_amount',label:'同课程现有合计（元）',width:160,align:'right',value:r=>money(courseBudgets.value.get(r.course_key)?.total || 0)},
   {key:'method',label:'计入方式与金额变化',width:275,wide:true},
@@ -138,6 +142,7 @@ async function load() {
 }
 async function begin(rows, generate = false) {
   if (busy.value || !sheet.value?.can_edit) return;
+  if (execution.value) search.value = '';
   const ticket = ++revision; busy.value = true; message.value = '';
   try {
     const data = await props.request('/practice-budget/subjects');
@@ -290,13 +295,14 @@ defineExpose({refresh:load});
       <div v-if="$slots.filters" class="expense-plan-scope"><slot name="filters" /></div>
       <div class="expense-plan-search">
         <Search :size="16" aria-hidden="true" />
-        <input ref="searchInput" v-model="search" type="search" aria-label="搜索课程名称、使用事项或对照科目"
-          placeholder="搜索课程名称 / 使用事项 / 对照科目" :disabled="!sheet || loading || !!preview || !!sources || !!form" @keydown.esc="search=''" />
+        <input ref="searchInput" v-model="search" type="search" :aria-label="execution ? '搜索课程名称、月份或使用事项' : '搜索课程名称、使用事项或对照科目'"
+          :placeholder="execution ? '搜索课程名称 / 月份 / 使用事项' : '搜索课程名称 / 使用事项 / 对照科目'" :disabled="!sheet || loading || !!preview || !!sources || !!form" @keydown.esc="search=''" />
         <button v-if="search" type="button" aria-label="清空搜索" @click="search=''; $refs.searchInput.focus()"><X :size="16" /></button>
       </div>
-      <div v-if="sheet?.can_edit && !editing" class="expense-ledger-actions">
-        <button type="button" :disabled="busy || loading" @click="begin(sheet.rows,true)"><ListPlus :size="16" />从项目或计划生成</button>
-        <button type="button" class="primary" :disabled="busy || loading" @click="begin(sheet.rows)"><SquarePen :size="15" />编辑计划</button>
+      <div v-if="!editing && (sheet?.execution || sheet?.can_edit)" class="expense-ledger-actions">
+        <button v-if="sheet.execution" type="button" :disabled="busy || loading" @click="showPlan=!showPlan; search=''">{{ execution ? '查看课程计划' : '查看实施明细' }}</button>
+        <button v-if="sheet.can_edit" type="button" :disabled="busy || loading" @click="begin(sheet.rows,true)"><ListPlus :size="16" />从项目或计划生成</button>
+        <button v-if="sheet.can_edit" type="button" class="primary" :disabled="busy || loading" @click="begin(sheet.rows)"><SquarePen :size="15" />编辑计划</button>
       </div>
     </div>
     <p v-if="message" class="expense-ledger-status" role="status">{{ message }}</p>
@@ -309,19 +315,19 @@ defineExpose({refresh:load});
         </header>
         <dl class="expense-plan-metrics">
           <div><dt>学院总预算（元）</dt><dd>{{ limit == null ? '待核定' : money(limit) }}</dd></div>
-          <div><dt>计划课程合计（元）</dt><dd>{{ money(amount) }}</dd></div>
-          <div><dt>剩余额度（元）</dt><dd>{{ remaining == null ? '—' : money(remaining) }}</dd></div>
+          <div><dt>{{ execution ? '预扣及已批准占用' : '计划课程合计' }}（元）</dt><dd>{{ money(amount) }}</dd></div>
+          <div><dt>{{ execution ? '学院剩余可用预算' : '未编制额度' }}（元）</dt><dd>{{ remaining == null ? '—' : money(remaining) }}</dd></div>
         </dl>
         <div v-if="limit != null" class="expense-plan-progress">
-          <span>预算执行进度</span>
-          <progress :value="overBudget ? 100 : percent" max="100" aria-label="预算执行进度"
+          <span>{{ execution ? '预算执行进度' : '计划编制进度' }}</span>
+          <progress :value="overBudget ? 100 : percent" max="100" :aria-label="execution ? '预算执行进度' : '计划编制进度'"
             :aria-valuetext="overBudget ? '超出预算 '+money(-remaining)+' 元' : percent.toFixed(1)+'%'" />
           <strong v-if="limit > 0 || !overBudget">{{ percent.toFixed(1) }}%</strong>
           <strong v-if="overBudget">超支 {{ money(-remaining) }} 元</strong>
         </div>
       </section>
       <p v-if="!sheet.configured" class="expense-ledger-status">该学年尚未核定学院预算，请由学校在「实践经费预算」核定后编制。</p>
-      <ExpenseExcelTools v-if="!editing" kind="lines" :request="request" :filters="filters" :can-import="sheet.can_edit" :disabled="busy || loading" @imported="reloadAfterChange">
+      <ExpenseExcelTools v-if="!editing" :key="showPlan" kind="lines" :request="request" :filters="{...filters,view:execution?'execution':'course'}" :can-import="sheet.can_edit" :disabled="busy || loading" @imported="reloadAfterChange">
         <template #summary>
           <div class="expense-plan-totals" role="status">
             {{ keyword ? '筛选结果' : '共' }} <strong>{{ filteredRows.length }}</strong> 条
@@ -395,8 +401,8 @@ defineExpose({refresh:load});
         </div>
         <footer class="expense-ledger-actions"><button type="button" @click="form=null">取消编辑行</button><button class="primary" type="submit">保留到本次计划</button></footer>
       </form>
-      <p v-if="preview" class="expense-ledger-status">提交前预览 · 共 {{ draft.length }} 行，合计 {{ money(amount) }} 元，剩余 {{ money(limit-amount) }} 元。{{ preview.changed===false ? '与生效版本一致，可完成核对。' : sheet.direct ? '确认后新版本立即生效。' : '确认后提交本学院审批。' }}</p>
-      <ExpensePlanRows :rows="filteredRows" :editable="editing && !preview" storage-key="expense-plan-lines"
+      <p v-if="preview" class="expense-ledger-status">提交前预览 · 共 {{ draft.length }} 行，合计 {{ money(amount) }} 元，未编制额度 {{ money(limit-amount) }} 元。{{ preview.changed===false ? '与生效版本一致，可完成核对。' : sheet.direct ? '确认后新版本立即生效。' : '确认后提交本学院审批。' }}</p>
+      <ExpensePlanRows :key="!!execution" :rows="filteredRows" :execution="!!execution" :editable="editing && !preview" :storage-key="execution?'expense-implementation-lines':'expense-plan-lines'"
         :empty-text="keyword ? '没有匹配的课程明细，请更换关键词或清空搜索。' : undefined">
         <template #actions="{row}"><div class="expense-ledger-actions">
           <template v-if="removing===row.draftKey"><button type="button" @click="removeRow(row)">确认移除</button><button type="button" @click="removing=null">取消</button></template>

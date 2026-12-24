@@ -20,6 +20,7 @@ const columns=[
   {key:'dep_name',label:'学院',width:160}, {key:'calculation_count',label:'计算人数',width:110,align:'right',value:c=>count(c).toLocaleString('zh-CN')},
   {key:'enrolled_count',label:'在读人数',width:110,align:'right',value:c=>c.enrolled_count==null?'—':Number(c.enrolled_count).toLocaleString('zh-CN')},
   {key:'limit_cents',label:'原额度（元）',width:145,align:'right',value:c=>data.value.configured?money(c.limit_cents):'—'},
+  {key:'available',label:'剩余可用预算（元）',width:160,align:'right',value:c=>c.has_allocation?money(c.limit_cents-c.held_cents-c.approved_cents):'—'},
   {key:'after',label:'调整后（元）',width:145,align:'right'}, {key:'difference',label:'差额（元）',width:120,align:'right'},
 ];
 function predicted(c) {

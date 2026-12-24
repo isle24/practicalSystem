@@ -31,6 +31,7 @@ export function useBusinessRecords(resource) {
 
 export function businessRecordId(resource, row) {
   if (!row) return 0;
+  if (resource === 'baseVisit.record' && row.can_delete === false) return 0;
   if (resource === 'favorite.item' && row.can_edit === false) return 0;
   if (resource === 'internship.archiveMaterial') return Number(row.material?.id) || 0;
   if (resource === 'file.item' && (row.status === 'deleted' || row.category === 'personal_signature')) return 0;

@@ -94,7 +94,7 @@ function reviewDone() {
     <section v-if="result" class="expense-excel-preview">
       <header><strong>导入预览</strong><span>{{ file?.name }} · {{ result.row_count }} 行</span></header>
       <div v-for="college in result.colleges || []" :key="college.dep_id" class="expense-excel-summary">
-        {{ college.dep_name }} · 学院额度 {{ formatBudgetAmount(college.limit_cents) }} 元 · 计划合计 {{ formatBudgetAmount(college.total_cents) }} 元 · 剩余 {{ formatBudgetAmount(college.remaining_cents) }} 元
+        {{ college.dep_name }} · 学院额度 {{ formatBudgetAmount(college.limit_cents) }} 元 · 计划合计 {{ formatBudgetAmount(college.total_cents) }} 元 · 未编制额度 {{ formatBudgetAmount(college.remaining_cents) }} 元
       </div>
       <ul v-if="result.errors?.length" class="expense-excel-errors"><li v-for="(error,i) in result.errors" :key="i">{{ error.sheet }} {{ error.row_number ? '第 '+error.row_number+' 行' : '' }} {{ error.message }}</li></ul>
       <ExpenseLedgerTable v-if="result.items?.length" :storage-key="'expense-import-'+kind" :rows="result.items" :columns="resultColumns" :max-height="250" row-key="" />

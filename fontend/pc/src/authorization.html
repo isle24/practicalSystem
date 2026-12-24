@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>正在连接一起论文</title>
+  <style>
+    :root { color-scheme: dark; background: #060c1b; color: #f2f8ff; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    body { margin: 0; display: grid; place-items: center; min-height: 100vh; min-height: 100svh; }
+    .sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    main { position: relative; width: min(96vw, 920px, 140vh); text-align: center; padding: 22px 0; }
+    .scene { display: block; width: 100%; overflow: visible; }
+    .names { display: flex; justify-content: space-between; margin-top: -1%; font-weight: 600; font-size: clamp(15px, 2vw, 20px); letter-spacing: .055em; }
+    .names span { width: 37.5%; line-height: 1.4; overflow-wrap: anywhere; }
+    h1 { margin: clamp(32px, 7vh, 74px) 0 0; font-size: clamp(21px, 3vw, 30px); line-height: 1.4; font-weight: 600; letter-spacing: .055em; }
+    p { margin: 10px 0 0; color: #aec3de; font-size: clamp(14px, 1.5vw, 16px); letter-spacing: .04em; }
+    .dots { position: absolute; display: inline-flex; align-items: center; height: 1.4em; gap: 4px; margin-left: 7px; }
+    .dots i { width: .14em; height: .14em; border-radius: 50%; background: #72e5ff; animation: flicker 1.2s ease-in-out infinite; }
+    .dots i:nth-child(2) { animation-delay: -.95s; }
+    .dots i:last-child { animation-delay: -.7s; }
+    .source { color: #4095ff; }
+    .destination { color: #21e5d0; }
+    .float { animation: float 3.6s ease-in-out infinite; }
+    .destination .float { animation-delay: -1.8s; }
+    .energy { animation: flicker 2.6s ease-in-out infinite; }
+    .orbit { animation: spin 9s linear infinite; }
+    .ring { animation: spin 3.6s linear infinite reverse; }
+    .packet { stroke-dasharray: 28 134; animation: flow 1.05s linear infinite; }
+    .spark { stroke-dasharray: 3 159; animation: flow 1.05s linear infinite; }
+    .spark:not(.return) { --lead: -25; }
+    .return { animation-direction: reverse; animation-delay: -.52s; }
+    .check, .ready .lock, .ready .dots { display: none; }
+    .ready .check { display: inline; stroke-dasharray: 40; animation: confirm .24s ease-out both; }
+    .ready .ring { stroke: #6bffe4; stroke-dasharray: none; animation: none; }
+    @keyframes float { 0%,100% { transform: translateY(-4px); } 50% { transform: translateY(4px); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes flow { from { stroke-dashoffset: var(--lead, 0); } to { stroke-dashoffset: calc(var(--lead, 0) - 162); } }
+    @keyframes flicker { 0%,100% { opacity: .32; } 50% { opacity: 1; } }
+    @keyframes confirm { from { stroke-dashoffset: 40; } to { stroke-dashoffset: 0; } }
+    @media (max-height: 430px) {
+      main { width: min(92vw, 125vh); padding: 10px 0; }
+      h1 { margin-top: 16px; font-size: 20px; }
+      .names, p { font-size: 14px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, .ready .check { animation: none !important; }
+      .packet, .spark { display: none; }
+    }
+  </style>
+</head>
+<body>
+<svg class="sky" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="night" cy="42%" r="59%">
+      <stop stop-color="#0f2348"/><stop offset=".52" stop-color="#08152b"/><stop offset="1" stop-color="#050a17"/>
+    </radialGradient>
+    <pattern id="stars" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="13" cy="13" r="1" fill="#83bcff" opacity=".22"/>
+    </pattern>
+    <radialGradient id="dim"><stop stop-color="white"/><stop offset="1" stop-color="black"/></radialGradient>
+    <mask id="field"><rect width="100%" height="100%" fill="url(#dim)"/></mask>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#night)"/>
+  <rect width="100%" height="100%" fill="url(#stars)" mask="url(#field)"/>
+</svg>
+<main>
+  <svg class="scene" viewBox="0 0 960 324" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="link" gradientUnits="userSpaceOnUse" x1="266" x2="694">
+        <stop stop-color="#4d97ff"/><stop offset=".5" stop-color="#a1f2ff"/><stop offset="1" stop-color="#22ebd2"/>
+      </linearGradient>
+      <linearGradient id="rim" x2=".75" y2="1">
+        <stop stop-color="white" stop-opacity=".94"/><stop offset=".38" stop-color="white" stop-opacity=".15"/>
+        <stop offset=".76" stop-color="#00153a" stop-opacity=".22"/><stop offset="1" stop-color="white" stop-opacity=".55"/>
+      </linearGradient>
+      <linearGradient id="glass" x1="0" y1="0" x2=".65" y2="1">
+        <stop stop-color="white" stop-opacity=".28"/><stop offset=".32" stop-color="white" stop-opacity=".03"/>
+        <stop offset=".61" stop-color="#041843" stop-opacity=".4"/><stop offset="1" stop-color="#030e23" stop-opacity=".89"/>
+      </linearGradient>
+      <radialGradient id="aura">
+        <stop stop-color="white" stop-opacity=".92"/><stop offset=".34" stop-color="white" stop-opacity=".48"/>
+        <stop offset="1" stop-color="white" stop-opacity="0"/>
+      </radialGradient>
+      <mask id="fade"><ellipse rx="215" ry="185" fill="url(#aura)"/></mask>
+      <filter id="bloom" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="6"/></filter>
+      <pattern id="pixels" width="7" height="7" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r=".85" fill="#ccfaff" opacity=".24"/>
+      </pattern>
+      <path id="platform" d="M-132 0Q-144-6-130-12L-8-57Q0-60 10-57L132-12Q146-6 132 0L10 47Q0 51-10 47Z"/>
+      <g id="dock">
+        <g transform="translate(0 157)"><rect x="-215" y="-185" width="430" height="370" mask="url(#fade)" fill="currentColor" opacity=".33"/></g>
+        <g transform="translate(0 238)">
+          <use href="#platform" transform="translate(0 20)" stroke="currentColor" stroke-opacity=".29" fill="#050e26"/>
+          <use href="#platform" transform="translate(0 13)" stroke="currentColor" stroke-width="6" filter="url(#bloom)"/>
+          <use href="#platform" transform="translate(0 12)" fill="currentColor" stroke="#acffff" stroke-width="1.8"/>
+          <use href="#platform" transform="translate(0 9)" fill="#071b35"/>
+          <use href="#platform" fill="#0c2443" stroke="currentColor" stroke-width="2"/>
+          <use href="#platform" fill="currentColor" opacity=".27"/>
+          <use href="#platform" fill="url(#pixels)"/>
+          <use href="#platform" transform="scale(.88)" stroke="currentColor" fill="#071733" fill-opacity=".62"/>
+          <path d="M-101-4L-80-13M-65-18L-54-22M92 0L45 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          <path d="M-78 15L-36 31M36 31L78 15" stroke="white" stroke-width="2.2" opacity=".76"/>
+          <ellipse cy="-5" rx="73" ry="18" fill="currentColor" filter="url(#bloom)" class="energy"/>
+          <path d="M-48-6L-20-16L46-4L50 2L20 13L-48 0Z" fill="currentColor" stroke="#b8efff"/>
+          <path d="M-46-6L-21-15L48-3L20 7Z" fill="#ceefff"/>
+          <path d="M-19-46H17L23-4L10 1L-24-6Z" fill="currentColor"/>
+          <path d="M-19-46H17L23-4L10 1L-24-6Z" fill="url(#glass)"/>
+        </g>
+      </g>
+      <g id="screen">
+        <rect x="-111" y="-72" width="212" height="150" rx="16" fill="#143765" stroke="currentColor" stroke-width="2"/>
+        <rect x="-111" y="-72" width="212" height="150" rx="16" fill="url(#rim)"/>
+        <rect x="-103" y="-77" width="212" height="150" rx="15" fill="currentColor" stroke="url(#rim)" stroke-width="2"/>
+        <rect x="-101" y="-75" width="208" height="146" rx="14" fill="#082039"/>
+        <rect x="-94" y="-68" width="194" height="124" rx="8" fill="currentColor" fill-opacity=".8" stroke="currentColor"/>
+        <rect x="-94" y="-68" width="194" height="124" rx="8" fill="url(#glass)"/>
+        <rect x="-94" y="-68" width="194" height="124" rx="8" fill="url(#pixels)"/>
+        <path d="M-93 30V-59Q-93-67-85-67H62Z" fill="white" opacity=".065"/>
+        <path stroke="#fff" opacity=".7" stroke-width="4" stroke-linecap="round" stroke-dasharray=".1 7" d="M-82-55H-65"/>
+        <path d="M68-55H88M-7 63H11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        <path d="M-68 69H62" stroke="currentColor" stroke-width="3" filter="url(#bloom)"/>
+      </g>
+      <path id="out" d="M278 156C353 156 351 119 410 119H550C609 119 607 156 682 156"/>
+      <path id="back" d="M278 166C356 166 363 203 415 203H545C597 203 604 166 682 166"/>
+      <g id="traces" fill="none" stroke="url(#link)" stroke-linecap="round">
+        <use href="#out"/><use href="#back"/><path d="M272 161H688"/>
+      </g>
+      <g id="beacons" fill="currentColor">
+        <circle cx="-131" cy="109" r="2.5"/><circle cx="122" cy="67" r="2"/><circle cx="146" cy="105" r="3"/>
+        <path d="M-121 63l2-7 7-2-7-2-2-7-2 7-7 2 7 2ZM68 37l1.8-5 5-1.8-5-1.8-1.8-5-1.8 5-5 1.8 5 1.8Z" fill="#cef8ff"/>
+        <path d="M-126 186v-30m7 37v-10M120 90V73" fill="none" stroke="currentColor" stroke-width="2" opacity=".65"/>
+      </g>
+    </defs>
+
+    <g class="source" transform="translate(180 0)"><use href="#dock"/><use href="#beacons" class="energy"/></g>
+    <g class="destination" transform="translate(780 0) scale(-1 1)"><use href="#dock"/><use href="#beacons" class="energy"/></g>
+    <use href="#traces" stroke-width="7" opacity=".72" filter="url(#bloom)"/>
+    <use href="#traces" stroke-width="1.6" opacity=".65"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M278 161H682" stroke="#b9faff" stroke-dasharray="2 10" stroke-width="3" opacity=".75"/>
+      <use href="#out" class="packet" stroke="#6fdcff" stroke-width="4"/>
+      <use href="#back" class="packet return" stroke="#61fce3" stroke-width="4"/>
+      <use href="#out" class="spark" stroke="white" stroke-width="6"/>
+      <use href="#back" class="spark return" stroke="white" stroke-width="6"/>
+    </g>
+
+    <g class="source" transform="translate(180 127) skewY(11)">
+      <g class="float">
+        <use href="#screen"/>
+        <g transform="translate(3 -7)" stroke="#f0faff" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M-15-21v-7q0-5 5-5h20q5 0 5 5v7" stroke-width="5" fill="none"/>
+          <rect x="-37" y="-20" width="74" height="51" rx="7" fill="#d0f6ff" fill-opacity=".12" stroke-width="4.5"/>
+          <path d="M-36-5Q0 11 36-5" fill="none" stroke-width="4"/>
+          <rect x="-5" y="-1" width="10" height="12" rx="2" fill="white"/>
+        </g>
+      </g>
+    </g>
+    <g class="destination" transform="translate(780 127) skewY(-11)">
+      <g class="float">
+        <use href="#screen" transform="scale(-1 1)"/>
+        <g transform="translate(-4 -6)" fill="none" stroke="#edffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M-5 34H-24Q-30 34-30 28V-29Q-30-35-24-35H7L23-19V-10M7-35V-19H23M-17-8H7M-17 4H-3"/>
+          <path d="M1 33L4 21L29-4Q32-7 36-3L39 0Q42 3 39 6L14 30ZM25 0L35 10" fill="#efffff" fill-opacity=".14"/>
+        </g>
+      </g>
+    </g>
+
+    <g transform="translate(480 161)">
+      <circle r="87" fill="#156cbd" filter="url(#bloom)" opacity=".32"/>
+      <circle r="89" stroke="#84dcff" stroke-opacity=".24" stroke-width="1" fill="none"/>
+      <g class="orbit" fill="#a2ebff">
+        <circle r="81" stroke="#98e5ff" stroke-width="4" stroke-dasharray="1 9" fill="none" opacity=".62"/>
+        <circle cy="-89" r="4"/><circle cy="89" r="4"/>
+      </g>
+      <circle r="70" fill="#0b2345" stroke="#305787" stroke-width="2"/>
+      <circle class="ring" r="70" stroke="#9bebff" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="96 35 18 71" fill="none"/>
+      <circle r="60" fill="#10345c" stroke="#21629a" stroke-width="1.6"/>
+      <path d="M0-39C9-31 24-26 32-25V-3C32 18 16 32 0 40C-16 32-32 18-32-3V-25C-24-26-9-31 0-39Z"
+        fill="#40cfff" fill-opacity=".19" stroke="#9eefff" stroke-linejoin="round" stroke-width="3"/>
+      <g class="lock">
+        <path d="M-10-3V-10a10 10 0 0 1 20 0V-3" fill="none" stroke="#eefeff" stroke-width="5"/>
+        <rect x="-16" y="-5" width="32" height="25" rx="5" fill="#eaffff"/>
+        <path d="M0 5v6" stroke="#155386" stroke-width="5" stroke-linecap="round"/>
+      </g>
+      <path class="check" d="M-14 1L-4 11L15-10" fill="none" stroke="#a0ffdf" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </svg>
+  <div class="names"><span>实习系统</span><span id="target">一起论文</span></div>
+  <div role="status" aria-live="polite" aria-atomic="true">
+    <h1><span id="phase">正在建立安全连接</span><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></h1>
+    <p>授权完成后将自动进入</p>
+  </div>
+</main>
+</body>
+</html>

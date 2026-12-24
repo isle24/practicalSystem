@@ -32,8 +32,13 @@ const facts = computed(() => [
   ['组织形式', fields.value.organization_mode || defaults.value.organization_mode],
 ]);
 const years = computed(() => [...new Set([fields.value.academic_year,...(props.options?.academic_years || [])].filter(Boolean))].sort().reverse());
-const holidayLabels = { winter: '寒假', summer: '暑假' };
-const holiday = computed(() => ({ 1: 'winter', 2: 'summer' })[fields.value.semester]);
+const monthNotice = computed(() => {
+  const { semester, month } = fields.value;
+  if (!semester || !month) return '';
+  const first = Number(semester) === 1;
+  if (first === (month >= 9 || month === 1)) return '';
+  return `${first ? '第一学期通常为 9 月至次年 1 月' : '第二学期通常为 2 至 8 月'}。已选 ${month} 月，请核对实际实施月份，确认无误可直接提交。`;
+});
 const proposalLength = computed(() => Array.from(String(props.form.content || '').replace(/\s/gu, '')).length);
 const columns = [['profession','专业'],['grade','年级'],['week','周次'],['weekday','星期'],['location','地点'],['time','时间'],['leader','带队']];
 const totalStudents = computed(() => isPersonal.value ? 1 : (fields.value.arrangements?.reduce((n, row) => n + (Number(row.count) || 0), 0) || fields.value.total_students || props.project?.capacity));
@@ -53,7 +58,7 @@ watch(() => [props.form, props.form.project_id, props.options?.current_academic_
   f.academic_year ||= priorYear ? priorYear[1]+'-'+priorYear[2] : raw ? '' : current.academic_year || '';
   if (projectYear.value) f.academic_year = projectYear.value;
   f.semester ||= priorTerm ? (['1','一','秋'].includes(priorTerm[1]||priorTerm[2])?'1':'2') : raw ? '' : current.semester || '';
-  f.holiday ||= '';
+  f.month ??= '';
   form.attachments ||= [];
 }, { immediate: true });
 function addArrangement() {
@@ -108,7 +113,7 @@ async function addFiles(event) {
         <div class="impl-grid impl-academic">
           <template v-if="readonly">
             <label class="impl-field"><FormFieldLabel>学年学期</FormFieldLabel><output>{{ fields.academic_term || defaults.academic_term || '—' }}</output></label>
-            <label class="impl-field"><FormFieldLabel>寒暑假</FormFieldLabel><output>{{ holidayLabels[fields.holiday] || '—' }}</output></label>
+            <label class="impl-field"><FormFieldLabel>月份</FormFieldLabel><output>{{ fields.month ? fields.month + '月' : '—' }}</output></label>
           </template>
           <template v-else>
             <label class="impl-field">
@@ -118,11 +123,11 @@ async function addFiles(event) {
             </label>
             <label class="impl-field">
               <FormFieldLabel required>学期</FormFieldLabel>
-              <span class="impl-select"><select v-model="fields.semester" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined" @change="fields.holiday = ''"><option disabled value="">请选择学期</option><option value="1">第一学期</option><option value="2">第二学期</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
+              <span class="impl-select"><select v-model="fields.semester" required :aria-describedby="legacyTerm ? id + '-term-help' : undefined"><option disabled value="">请选择学期</option><option value="1">第一学期</option><option value="2">第二学期</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
             </label>
             <label class="impl-field">
-              <FormFieldLabel :required="false">寒暑假</FormFieldLabel>
-              <span class="impl-select"><select v-model="fields.holiday" :disabled="!holiday"><option value="">{{ holiday ? '请选择' : '请先选择学期' }}</option><option v-if="holiday" :value="holiday">{{ holidayLabels[holiday] }}</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
+              <FormFieldLabel :required="false">月份</FormFieldLabel>
+              <span class="impl-select"><select v-model="fields.month" :aria-describedby="monthNotice ? id + '-month-help' : undefined"><option value="">请选择实际月份</option><option v-for="month in 12" :key="month" :value="month">{{ month }}月</option></select><ChevronDown :size="16" aria-hidden="true" /></span>
             </label>
             <p v-if="legacyTerm" :id="id + '-term-help'" class="impl-wide impl-note">原学年学期为“{{ legacyTerm }}”，请选择对应的学年和学期。</p>
           </template>
@@ -134,6 +139,7 @@ async function addFiles(event) {
             <FormFieldLabel :required="readonly ? undefined : false">实习方式</FormFieldLabel>
             <output v-if="readonly">{{ fields.practice_method || '—' }}</output><input v-else v-model="fields.practice_method" maxlength="100" placeholder="如现场实习">
           </label>
+          <p v-if="!readonly && monthNotice" :id="id + '-month-help'" class="impl-wide impl-note" role="status">{{ monthNotice }}</p>
           <label class="impl-field impl-wide">
             <FormFieldLabel :required="readonly ? undefined : true">实施方案</FormFieldLabel>
             <output v-if="readonly" class="impl-prose">{{ form.content || '—' }}</output>

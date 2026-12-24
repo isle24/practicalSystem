@@ -127,7 +127,7 @@
           </header>
           <div class="operation-form">
             <label><FormFieldLabel required>预算学年</FormFieldLabel><select v-model="sheet.academic_year" :disabled="!canEditSheet"><option v-for="y in budgetYears" :key="y">{{y}}</option></select></label>
-            <EducationCoursePicker purpose="budget" v-if="canEditSheet && !detail.budget?.course_key" v-model="sheet.education_course_key" label="经费关联课程（申请经费时必填）" :selected="selectedBudgetCourse" :dep-id="detail.budget?.dep_id" :fetch-courses="fetchBudgetCourses" @select="selectedBudgetCourse=$event" />
+            <EducationCoursePicker purpose="budget" v-if="canEditSheet && !detail.budget?.course_key" v-model="sheet.education_course_key" label="关联教务课程" :selected="selectedBudgetCourse" :dep-id="detail.budget?.dep_id" :fetch-courses="fetchBudgetCourses" @select="selectedBudgetCourse=$event" />
           </div>
           <PracticeImplementationBudget :request="request" :arrangement-id="task.id" :entity-id="sheet.id" :academic-year="sheet.academic_year" :course-key="canEditSheet && !detail.budget?.course_key ? sheet.education_course_key : ''" :amount="canEditSheet ? totalAmount : 0" @blocked="budgetBlock=$event" />
           <div v-if="expenses.length" class="dynamic-row-list">

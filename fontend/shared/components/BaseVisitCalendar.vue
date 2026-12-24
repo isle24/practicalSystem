@@ -79,7 +79,7 @@
               <button type="button" @click="act('detail', row)">查看详情</button>
               <button v-if="canManage && row.can_assign" type="button" @click="act('assign', row)">修改安排</button>
               <button v-if="row.can_schedule" type="button" :class="{ emphasized: calendar.pending }" @click="act('schedule', row)">填写时间</button>
-              <button v-if="row.can_record" type="button" class="emphasized" @click="act('record', row)">{{ row.status === 'completed' ? '修改记录' : '填写记录' }}</button>
+              <button v-if="row.can_record" type="button" class="emphasized" @click="act('record', row)">{{ row.record_status === 'draft' ? '继续草稿' : row.record_status ? '修改记录' : '填写记录' }}</button>
               <button v-if="canManage && row.can_cancel" type="button" class="danger" @click="act('cancel', row)">取消安排</button>
             </div>
           </article>

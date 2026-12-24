@@ -5,7 +5,7 @@ import { Check, ChevronDown } from '@lucide/vue';
 const props = defineProps({
   id: String, label: { type: String, required: true }, modelValue: [String, Number], selectedLabel: String,
   options: { type: Array, default: () => [] }, placeholder: { type: String, default: '输入关键词搜索或选择' },
-  disabled: Boolean, required: Boolean, loading: Boolean, error: String, validationErrorId: String, hasMore: Boolean,
+  disabled: Boolean, required: Boolean, loading: Boolean, error: String, validationErrorId: String, hasMore: Boolean, filterable: Boolean,
   emptyText: { type: String, default: '没有匹配的选项' }, moreText: { type: String, default: '加载更多' },
 });
 const emit = defineEmits(['update:modelValue', 'search', 'more', 'retry', 'close']);
@@ -14,7 +14,11 @@ const input = ref(null), panel = ref(null), list = ref(null), portal = shallowRe
 const open = ref(false), query = ref(''), active = ref(null), append = ref(false), invalid = ref(false);
 const hasValue = computed(() => props.modelValue != null && props.modelValue !== '');
 const valueLabel = computed(() => hasValue.value ? props.selectedLabel || props.options.find(o => o.value === props.modelValue)?.label || String(props.modelValue) : '');
-const rows = computed(() => props.loading && !append.value ? [] : props.options);
+const rows = computed(() => {
+  if (props.loading && !append.value) return [];
+  const term = props.filterable ? query.value.trim().toLowerCase() : '';
+  return term ? props.options.filter(row => [row.label, row.detail].some(text => String(text || '').toLowerCase().includes(term))) : props.options;
+});
 const activeIndex = computed(() => rows.value.findIndex(o => o.value === active.value && !o.disabled));
 const nativePopover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
 
@@ -53,6 +57,12 @@ function requestPage() {
   input.value.focus({ preventScroll: true });
   emit(props.error ? 'retry' : 'more');
 }
+watch(() => props.options.length, (count, previous) => {
+  if (!append.value || !list.value || count <= previous) return;
+  const firstNew = list.value.children[previous];
+  if (firstNew) list.value.scrollTop += firstNew.getBoundingClientRect().top - list.value.getBoundingClientRect().top;
+  append.value = false;
+}, { flush: 'post' });
 function navigate(event) {
   if (event.isComposing || event.keyCode === 229) { event.stopPropagation(); return; }
   if (event.key === 'Escape' && open.value) {
