@@ -264,7 +264,7 @@
                   </label>
                   <div class="profile-mobile-binding">
                     <span>手机号</span>
-                    <MobileBinding :mobile="profileState.form.mobile" @verified="data => { profileState.form.mobile = data.user.mobile; loadSwitchableAccounts(); }" />
+                    <MobileBinding :mobile="profileState.form.mobile" :verified="profileState.form.mobile_verified" @verified="onMobileVerified" />
                   </div>
                 </div>
               </section>
@@ -6444,7 +6444,7 @@ const moduleSearchKeywords = {
   departmentManage: '学院 院系 部门',
   professionManage: '专业',
   classManage: '班级',
-  companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 走访核验 问题清单 三类清单 合作单位 企业',
+  companyManage: '基地管理 基地列表 基地统计 基地申报 基地审批 走访检查 走访记录 问题清单 三类清单 合作单位 企业',
   teachingPlanCenter: '教学计划 开课计划 导入 分类 学院 分配 补齐 来源 变更',
   eduData: '教务数据 学生 教师 开课计划 开课情况 导入 模板 差异 候选',
   educationSync: '教务数据同步 行政班 学生 教职工 教学班 开课情况 课表 学期 来源记录 执行计划课程 实习计划 网关 接口 任务 诊断',
@@ -7068,7 +7068,7 @@ function baseProfileColumns(application) {
       key, label, filterType: ['money', 'count'].includes(type) ? 'number' : '', minWidth: type === 'multiline' || key === 'company_name' ? 196 : 128, defaultVisible: defaults.includes(key),
       formatter: row => {
         const profile = application ? row.profile_json : row.profile;
-        if (profile && Object.hasOwn(profile, key)) return profile[key] ?? '—';
+        if (profile && Object.hasOwn(profile, key)) return key === 'visit_participants' ? profileValue(profile[key]) : profile[key] ?? '—';
         if (!application) return row[aliases[key] || key] ?? '—';
         if (key === 'base_level') return baseFlowDetailText(row);
         return key === 'planned_content' ? contentSummary(row.content) : '—';
@@ -10097,6 +10097,7 @@ function emptyProfile() {
     name: '',
     avatar: '',
     mobile: '',
+    mobile_verified: false,
     email: '',
     notify: {
       system: true,
@@ -18175,10 +18176,17 @@ function applyWallpaperSelection(data) {
   if (schoolChanged) loadLoginPageSettings();
 }
 
+function onMobileVerified({ user }) {
+  profileState.form.mobile = user.mobile;
+  profileState.form.mobile_verified = user.mobile_verified;
+  loadSwitchableAccounts();
+}
+
 function applyProfileData(data) {
   profileState.form.name = data.user?.name || '';
   profileState.form.avatar = data.user?.avatar || '';
   profileState.form.mobile = data.user?.mobile || '';
+  profileState.form.mobile_verified = data.user?.mobile_verified === true;
   profileState.form.email = data.user?.email || '';
   applyWallpaperSelection(data.desktop || {});
   profileState.form.notify.system = data.notify?.system !== false;

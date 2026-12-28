@@ -44,7 +44,10 @@
         <el-button :disabled="busy" @click="openDialog('detail', row)">查看详情</el-button>
         <el-button v-if="canAct('assign', row)" :disabled="busy" @click="openDialog('assign', row)">修改安排</el-button>
         <el-button v-if="canAct('schedule', row)" :disabled="busy" type="primary" @click="openDialog('schedule', row)">填写时间</el-button>
-        <el-button v-if="canAct('record', row)" :disabled="busy" type="primary" @click="openDialog('record', row)">{{ row.record_status === 'draft' ? '继续填写草稿' : row.record_status ? '修改走访记录' : '填写走访记录' }}</el-button>
+        <template v-if="row.can_record || row.record_status">
+          <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="row.can_record && !partSubmitted(row, part) ? 'primary' : 'default'"
+            @click="openDialog('record', row, part)">{{ partAction(row, part) }}</el-button>
+        </template>
         <el-button v-if="canAct('cancel', row)" :disabled="busy" type="danger" plain @click="openDialog('cancel', row)">取消安排</el-button>
         <el-button v-if="canAct('delete', row)" :disabled="busy" type="danger" @click="openDialog('delete', row)">删除</el-button>
       </template>
@@ -82,16 +85,17 @@
             <template v-if="state.detail.item.cancel_reason"><dt>取消原因</dt><dd>{{ state.detail.item.cancel_reason }}</dd></template>
           </dl>
           <section v-if="state.detail.record" class="base-visit-record-detail">
-            <h3>走访记录</h3>
+            <h3>走访记录 · {{ recordLabel(state.detail.record) }}</h3>
             <dl class="base-visit-facts">
+              <template v-for="(label, part) in visitParts" :key="part">
+                <dt>{{ label }}</dt><dd>{{ partSummary(state.detail.record, part) }}</dd>
+              </template>
               <dt>实际走访时间</dt><dd>{{ state.detail.record.actual_at || '—' }}</dd>
-              <dt>参加人员</dt><dd>{{ state.detail.record.participants || '—' }}</dd>
-              <dt>接待人员</dt><dd>{{ state.detail.record.contact_person || '—' }}</dd>
+              <dt>总体结论</dt><dd>{{ state.detail.record.verification?.conclusion || '待核验' }}</dd>
+              <template v-if="state.detail.record.verification?.conclusion === '不达标'">
+                <dt>不达标处理</dt><dd>{{ state.detail.record.survey?.decision || '未选择' }}</dd>
+              </template>
             </dl>
-            <div>
-              <el-button @click="viewRecord(0)">查看记录 · {{ recordLabel(state.detail.record) }}</el-button>
-              <el-button @click="viewRecord(2)">走访核验</el-button>
-            </div>
           </section>
           <el-empty v-else description="尚未填写走访记录" :image-size="64" />
         </template>
@@ -125,8 +129,8 @@
               </dl>
               <small>{{ state.detail?.record ? '已有走访记录，不能更换基地。' : '' }}如需修改基地资料，请到「基地列表」或「基地申报」。</small>
             </div>
-            <label><FormFieldLabel :required="true">走访人员</FormFieldLabel>
-              <el-select v-model="state.form.participant_ids" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
+            <label><FormFieldLabel :required="true" help="选择基地后带入可用的走访参加人员，可按本场安排调整。">走访人员</FormFieldLabel>
+              <el-select v-model="state.form.participant_ids" :disabled="!state.form.base_id || loadingPeople" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
                 <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
             </label>
@@ -157,7 +161,10 @@
         <template v-if="state.dialogMode === 'detail' && state.detail && !state.detailLoading">
           <el-button v-if="canAct('assign', state.detail.item, state.detail.permissions)" :disabled="busy" @click="openDialog('assign', state.detail.item)">修改安排</el-button>
           <el-button v-if="canAct('schedule', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('schedule', state.detail.item)">填写时间</el-button>
-          <el-button v-if="canAct('record', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('record', state.detail.item)">{{ state.detail.record?.record_status === 'draft' ? '继续填写草稿' : state.detail.record ? '修改走访记录' : '填写走访记录' }}</el-button>
+          <template v-if="state.detail.permissions.can_record || state.detail.record">
+            <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="state.detail.item.can_record && !partSubmitted(state.detail.item, part) ? 'primary' : 'default'"
+              @click="openDialog('record', state.detail.item, part)">{{ partAction(state.detail.item, part) }}</el-button>
+          </template>
           <el-button v-if="canAct('cancel', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" plain @click="openDialog('cancel', state.detail.item)">取消安排</el-button>
           <el-button v-if="canAct('delete', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" @click="openDialog('delete', state.detail.item)">删除</el-button>
         </template>
@@ -170,7 +177,7 @@
 <script setup>
 import { needsVisitTime, supervisorChoices, supervisorFields, supervisorKey } from '../../../shared/baseVisitSchedule';
 import VisitRecordWindow from '../../../shared/components/base-visit/VisitRecordWindow.vue';
-import { recordLabel, visitRecordVersion } from '../../../shared/baseVisitRecords';
+import { partAction, partSubmitted, partSummary, recordLabel, visitParts, visitRecordVersion } from '../../../shared/baseVisitRecords';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BaseVisitCalendar from '../../../shared/components/BaseVisitCalendar.vue';
 import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from '../../../shared/baseVisitCalendar';
@@ -195,6 +202,7 @@ const state = reactive(initialState());
 const selectedBase = ref(null);
 const timeRequired = computed(() => needsVisitTime(state.form, state.dialogMode));
 const recordWindow = ref(null);
+const loadingPeople = ref(false);
 const busy = computed(() => state.saving);
 const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
 const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
@@ -346,7 +354,7 @@ function changeDepartment() {
   optionVersions.base = (optionVersions.base || 0) + 1;
   state.form.base_id = null;
   state.options.bases = [];
-  selectedBase.value = null;
+  selectBase(null);
   loadOptions('base');
 }
 const searchParticipants = keyword => queueSearch('participant', keyword);
@@ -393,8 +401,24 @@ function refresh() {
   loadList(state.pagination.page);
 }
 
-function selectBase(id) {
+async function selectBase(id) {
   selectedBase.value = baseOptions.value.find(item => Number(item.id) === Number(id)) || null;
+  state.form.participant_ids = [];
+  stopRequest('base-people');
+  loadingPeople.value = Boolean(id);
+  if (!id) return;
+  const ticket = beginRequest('base-people');
+  state.dialogError = '';
+  try {
+    const data = await fetchBaseVisitOptions({ kind: 'base_people', base_id: id }, { signal: ticket.controller.signal });
+    if (!isCurrent('base-people', ticket)) return;
+    state.form.participant_ids = data.participants.map(personId);
+    state.options.participants = mergeOptions(data.participants, state.options.participants);
+  } catch (error) {
+    if (isCurrent('base-people', ticket)) state.dialogError = error.message;
+  } finally {
+    if (isCurrent('base-people', ticket)) { loadingPeople.value = false; pending.delete('base-people'); }
+  }
 }
 
 function selectContact(id) {
@@ -404,6 +428,8 @@ function selectContact(id) {
 }
 
 function cancelSearches() {
+  stopRequest('base-people');
+  loadingPeople.value = false;
   for (const kind of ['', 'base', 'teacher', 'participant', 'supervisor', 'contact']) {
     window.clearTimeout(searchTimers[kind]);
     stopRequest(`options:${kind}`);
@@ -439,13 +465,7 @@ function openCreate(date = '') {
   loadOptions();
 }
 
-function viewRecord(tab) {
-  const data = state.detail;
-  closeDialog();
-  recordWindow.value.openPlan(data, tab === 2 && data.record.can_edit, tab);
-}
-
-async function openDialog(mode, item) {
+async function openDialog(mode, item, part) {
   if (busy.value) return;
   if (mode === 'delete' && directListDelete.value) return saveDialog(mode, item);
   closeDialog();
@@ -456,13 +476,13 @@ async function openDialog(mode, item) {
     const data = await fetchBaseVisitDetail(item.id, { signal: ticket.controller.signal });
     if (!isCurrent('detail', ticket)) return;
     state.detail = data;
-    if (mode !== 'detail' && !canAct(mode, data.item, data.permissions)) {
+    if (mode !== 'detail' && !(mode === 'record' && data.record) && !canAct(mode, data.item, data.permissions)) {
       state.dialogError = '当前安排已变更或没有此项操作权限，请查看最新详情。';
       return;
     }
     if (mode === 'record') {
       closeDialog();
-      recordWindow.value.openPlan(data);
+      recordWindow.value.openPlan(data, part, data.permissions.can_record && !partSubmitted(data.item, part));
       return;
     }
     state.form = formFor(mode, data);
@@ -490,6 +510,7 @@ function formFor(mode, detail) {
 }
 
 function formError(mode, form) {
+  if (mode === 'assign' && loadingPeople.value) return '正在读取基地走访人员，请稍候。';
   if (mode === 'assign' && (!form.dep_id || !form.base_id || !(form.participant_ids || []).length)) return '请选择学院、实习基地和至少一名走访人员。';
   if (mode === 'assign' && form.project_year !== '' && !/^[1-9][0-9]{3}$/.test(String(form.project_year))) return '立项年份应为四位年份。';
   if (needsVisitTime(form, mode)) {

@@ -12,8 +12,12 @@ const groups = [
   { name: '企业微信代理', fields: [
     { key: 'wechat_proxy_hosts', label: '允许的代理主机', type: 'list', help: '每行一个主机名。实际代理地址在本校企业微信设置中填写，留空会停用所有代理。' },
   ] },
+  { name: '手机号绑定短信（本校）', school: true, fields: [
+    { key: 'tpi_sms_account', label: 'TPI 调用账号', required: true, help: '填写一网通办分配的调用账号，最多 500 字节，不能含空白、英文句点或控制字符。' },
+    { key: 'tpi_sms_secret', label: 'TPI 签名密钥', type: 'password', help: '首次启用时必填。留空保留已有密钥，最多 2048 字节，不能含空格或控制字符。清除后恢复使用共用验证码网关。' },
+  ] },
   { name: '验证码短信', fields: [
-    { key: 'sms_url', label: '验证码网关地址', type: 'url', help: '用于手机号验证和企业评价。填写 HTTPS 地址，可含服务路径，最多 500 字节。留空停用。' },
+    { key: 'sms_url', label: '验证码网关地址', type: 'url', help: '共用网关用于企业评价和未单独配置的手机号绑定。填写 HTTPS 地址，最多 500 字节。留空停用。锦城学院一网通办请在「手机号绑定短信（本校）」中配置。' },
     { key: 'sms_token', label: '验证码网关凭据', type: 'password' },
   ] },
   { name: '客户端发布', fields: [
@@ -27,6 +31,7 @@ const groups = [
 ];
 
 const form = reactive({});
+const schoolName = ref('');
 const issuers = reactive({});
 const domains = ref({});
 const selectedDomains = ref([]);
@@ -43,6 +48,10 @@ const domainOptions = computed(() => {
     return { host, label: (info?.school ? info.school + ' · ' : '') + host + (reason ? '（' + reason + '）' : ''), reason };
   });
 });
+
+function isRequired(field) {
+  return field.required === true || (field.key === 'tpi_sms_secret' && !form.tpi_sms_secret_configured);
+}
 
 function fill(fields, data) {
   for (const field of fields) {
@@ -65,6 +74,7 @@ async function load() {
   failure.value = '';
   try {
     const data = await request('/config/integrations');
+    schoolName.value = data.tpi_sms_school;
     for (const group of groups) fill(group.fields, data);
     ready.value = true;
   } catch (error) { failure.value = error.message; }
@@ -101,7 +111,9 @@ async function save(group) {
       method: 'POST', headers: { 'X-CSRF-Token': csrf_token }, body: JSON.stringify(payload),
     });
     fill(group.fields, data);
-    saved.value = group.name + '设置已保存';
+    saved.value = group.school
+      ? (data.tpi_sms_secret_configured ? '本校手机号绑定短信设置已保存。请在个人设置中获取验证码。' : '已清除本校签名密钥，将使用共用验证码网关。')
+      : group.name + '设置已保存';
   } catch (error) { failure.value = error.message; }
   finally { busy.value = ''; }
 }
@@ -112,22 +124,23 @@ onMounted(load);
 <template>
   <section class="integration-settings" aria-label="平台集成">
     <h3>平台集成</h3>
-    <p>超级管理员维护，设置对共用此主库的所有学校生效。</p>
+    <p>由超级管理员维护。标注「本校」的设置仅在当前学校生效，其余设置由同一主库的学校共用。</p>
     <p v-if="!ready && busy" role="status">正在读取平台设置</p>
     <el-collapse v-if="ready">
       <el-collapse-item v-for="group in groups" :key="group.name" :name="group.name" :title="group.name">
         <el-form class="integration-form" label-position="top" :disabled="Boolean(busy)" @submit.prevent="save(group)">
+          <p v-if="group.school">{{ schoolName }} · 仅用于个人手机号绑定。通过锦城学院一网通办的互亿短信渠道发送 6 位验证码，有效期 5 分钟。企业评价和审批通知沿用原设置。</p>
           <template v-for="field in group.fields" :key="field.key">
             <el-form-item :for="field.key">
               <template #label>
-                <FormFieldLabel :required="field.required === true" :help="field.help || '最多 2048 字节，不能含空格或控制字符。留空保留当前凭据。'">{{ field.label }}</FormFieldLabel>
+                <FormFieldLabel :required="isRequired(field)" :help="field.help || '最多 2048 字节，不能含空格或控制字符。留空保留当前凭据。'">{{ field.label }}</FormFieldLabel>
               </template>
               <el-input v-if="field.type === 'list'" :id="field.key" v-model="form[field.key]" type="textarea" :rows="3" autocapitalize="off" :spellcheck="false" />
               <el-select v-else-if="field.type === 'domains'" :id="field.key" :model-value="selectedDomains" multiple filterable clearable
                 placeholder="选择学校域名" @change="selectDomains">
                 <el-option v-for="domain in domainOptions" :key="domain.host" :label="domain.label" :value="domain.host" :disabled="Boolean(domain.reason)" />
               </el-select>
-              <el-input v-else :id="field.key" v-model="form[field.key]" :type="field.type || 'text'" :required="field.required"
+              <el-input v-else :id="field.key" v-model="form[field.key]" :type="field.type || 'text'" :required="isRequired(field)"
                 :disabled="field.type === 'password' && form['clear_' + field.key]" :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
                 :maxlength="field.type === 'password' ? 2048 : field.key === 'desktop_repository' ? 160 : 500"
                 :placeholder="field.type === 'password' ? (form[field.key + '_configured'] ? '已配置' : '尚未配置') : ''" />

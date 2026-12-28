@@ -51,7 +51,8 @@
           <label v-for="key in current" :key="key" :class="{ 'span-2': fields[key][1] === 'multiline', third: key.startsWith('received_') || key.startsWith('specifies_') }">
             <FormFieldLabel :required="submitted ? key === 'base_name' || !!submitted.required_fields?.includes(key) : (!base.id || direct) && !application && key === 'base_name'" :submit-required="application" :help="fields[key][3] || help[key] || ''"
               :error="attempted && missing.includes(key) && (application || key === 'base_name') ? '请补充此项' : ''">{{ label(key) }}</FormFieldLabel>
-            <input v-if="direct && key === 'dep_id'" :value="base.dep_name || '未登记'" readonly>
+            <BaseVisitParticipants v-if="key === 'visit_participants'" v-model="model[key]" :request="request" :disabled="loading" />
+            <input v-else-if="direct && key === 'dep_id'" :value="base.dep_name || '未登记'" readonly>
             <el-select-v2 v-else-if="key === 'dep_id'" v-model="model.dep_id" clearable filterable
               :disabled="!!submitted || (application && !!base.dep_id)" :options="options.departments" :props="{ label: 'dep_name', value: 'dep_id' }"
               placeholder="请选择依托学院" @change="clearProfessions" />
@@ -96,6 +97,8 @@
 import { computed, ref, watch } from 'vue';
 import { ElSelectV2 } from 'element-plus';
 import TextTabs from './TextTabs.vue';
+import { request } from '../api/client';
+import BaseVisitParticipants from '../../../shared/components/base-visit/BaseVisitParticipants.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { baseProfileSections, profileValue, receptionFields, visitProfileGroups } from '../../../shared/baseProfile';
 
@@ -114,8 +117,8 @@ const active = ref('main');
 const attempted = ref(false);
 const fields = computed(() => props.options.base_profile_fields || {});
 const groups = {
-  main: ['基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year', 'base_state', 'manager_name', 'manager_phone', 'district', 'address', 'has_signboard', 'has_agreement', 'remark']],
-  company: ['合作单位', ['company_name', 'unit_type', 'enterprise_level', 'industry_cobuilt', 'company_contact_name', 'company_contact_phone']],
+  main: ['基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year', 'base_state', 'manager_name', 'manager_phone', 'visit_participants', 'district', 'address', 'has_signboard', 'has_agreement', 'remark']],
+  company: ['合作单位', ['company_name', 'unit_type', 'enterprise_level', 'industry_cobuilt', 'company_contact_name', 'company_contact_position', 'company_contact_phone']],
   teaching: ['教学安排', ['service_profession_count', 'curriculum_in_plan', 'profession_text', 'service_courses', 'teacher_count', 'external_teacher_count', 'expected_student_visits', 'expected_student_days', 'planned_content']],
 };
 const help = {
@@ -142,7 +145,8 @@ const total = computed(() => {
 const tabs = computed(() => {
   const sections = Object.entries(groups).map(([key, [label, keys]]) => [key, label, keys]);
   sections.push(...visitProfileGroups(fields.value), ['budget', '经费与立项', Object.keys(fields.value).filter(k => fields.value[k][1] === 'money' || k === 'project_time')]);
-  const items = sections.map(([key, label, names]) => {
+  const items = sections.map(([key, label, keys]) => {
+    const names = keys.filter(id => fields.value[id] && !(props.direct && id === 'visit_participants'));
     const count = names.filter(k => missing.value.includes(k)).length;
     return { key, label, names, count: props.application && count ? '缺 ' + count : null };
   });

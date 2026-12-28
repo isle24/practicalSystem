@@ -1,11 +1,5 @@
 <template>
   <div class="visit-body">
-    <label v-if="editable" class="visit-news">
-      <FormFieldLabel :required="false" help="仅限 http 或 https 链接，最多 500 字">新闻链接</FormFieldLabel>
-      <input v-model.trim="record.news_url" type="url" maxlength="500" placeholder="https://">
-    </label>
-    <div v-else-if="news" class="visit-news"><strong>新闻链接</strong><a :href="news" rel="noopener noreferrer" target="_blank">{{ news }}</a></div>
-    <slot name="before-content" />
     <section v-for="(field, i) in fields" :key="field.key" class="visit-section">
       <div class="visit-label">
         <FormFieldLabel v-if="editable" :required="false" :submit-required="required.includes(field.key)">{{ field.title }}</FormFieldLabel>
@@ -20,6 +14,12 @@
         <span v-else>—</span>
       </div>
     </section>
+    <slot name="after-content" />
+    <label v-if="editable" class="visit-news">
+      <FormFieldLabel :required="false" help="仅限 http 或 https 链接，最多 500 字">新闻链接</FormFieldLabel>
+      <input v-model.trim="record.news_url" type="url" maxlength="500" placeholder="https://">
+    </label>
+    <div v-else-if="news" class="visit-news"><strong>新闻链接</strong><a :href="news" rel="noopener noreferrer" target="_blank">{{ news }}</a></div>
     <Teleport to="body">
       <dialog ref="fullscreen" class="visit-paper" aria-label="走访记录 A4 排版" @close="opened = false" @keydown.esc.stop>
         <template v-if="opened">
@@ -47,15 +47,11 @@ import WordTools from './word/WordTools.vue';
 
 const props = defineProps({ record: { type: Object, required: true }, editable: Boolean });
 const required = ['content'];
-const fields = computed(() => [
-  { key: 'content', title: '走访内容', max: 20000 },
-  { key: 'problems', title: '问题描述', max: 10000 },
-  { key: 'follow_up', title: '后续措施', max: 10000 },
-].filter(field => field.key === 'content' || (!props.editable && props.record[field.key])));
-const layout = computed(() => ({
+const fields = [{ key: 'content', title: '走访内容', max: 20000 }];
+const layout = {
   name: '走访记录', version: 1, kind: 'visit', margins: { top: 25, bottom: 25, left: 28, right: 28 },
-  blocks: fields.value.map(field => ({ ...field, level: 2, font: '宋体', size: 12, line: 1.65, indent: 2 })),
-}));
+  blocks: fields.map(field => ({ ...field, level: 2, font: '宋体', size: 12, line: 1.65, indent: 2 })),
+};
 const news = computed(() => /^https?:\/\//i.test(props.record.news_url) ? props.record.news_url : '');
 const inputs = shallowReactive([]), input = shallowRef(null);
 const fullscreen = ref(null), paper = ref(null), opened = ref(false), active = ref(0);

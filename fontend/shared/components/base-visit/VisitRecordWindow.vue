@@ -1,10 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
-import { missingVisitFields, visitChecks, visitContext, visitForm, visitPayload, visitRecordVersion } from '../../baseVisitRecords';
+import {
+  hasVisitVerification, partAction, partSubmitted, partSummary, visitAssessment, visitChecks, visitContext,
+  visitDecisions, visitForm, visitParts, visitPayload, visitRecordVersion, visitSlot,
+} from '../../baseVisitRecords';
 import FormFieldLabel from '../FormFieldLabel.vue';
 import PublicRecordShare from '../PublicRecordShare.vue';
-import VisitBasics from './VisitBasics.vue';
-import SurveyFields from './SurveyFields.vue';
+import PagedChoice from '../PagedChoice.vue';
 import VisitVerification from './VisitVerification.vue';
 import VisitConclusion from './VisitConclusion.vue';
 import VisitMediaPicker from './VisitMediaPicker.vue';
@@ -12,38 +14,45 @@ import './visit.css';
 
 const props = defineProps({ dialog: Object, api: Object, sessionKey: String, mobile: Boolean });
 const emit = defineEmits(['saved']);
-const tabs = ['基本信息', '挂牌与建设', '走访核验', '问题与结论'];
 const visible = ref(false), editable = ref(false), loading = ref(false), saving = ref(false), uploading = ref(false);
-const form = ref(null), definition = shallowRef(null), active = ref(0), error = ref(''), message = ref('');
-const incomplete = ref(-1), returning = ref(false), reason = ref(''), body = ref(null);
-const mediaPicker = ref(null);
-const busy = computed(() => saving.value || uploading.value || mediaPicker.value?.opened);
-const title = computed(() => returning.value ? '退回走访记录' : !editable.value ? '走访记录详情' : form.value?.id ? '修改走访记录' : '新增走访记录');
-const missing = computed(() => form.value && editable.value ? missingVisitFields(form.value, definition.value) : []);
+const form = ref(null), definition = shallowRef(null), error = ref(''), message = ref('');
+const returning = ref(false), reason = ref(''), body = ref(null), mediaPicker = ref(null);
+const part = ref('verification'), date = ref(''), choosing = ref(false), unlinked = shallowRef(null);
+const calendarName = props.mobile ? '基地走访' : '基地巡查';
+const label = computed(() => visitParts[part.value]);
+const other = computed(() => part.value === 'verification' ? 'situation' : 'verification');
+const savedPart = computed(() => form.value?.parts?.[part.value]);
+const submitted = computed(() => form.value && partSubmitted(form.value, part.value));
+const updatedChecklist = shallowRef(null), decisionDialog = ref(null), pendingAction = ref('');
+const assessment = computed(() => form.value && visitAssessment(form.value, definition.value.checklist, editable.value));
+const busy = computed(() => saving.value || uploading.value || mediaPicker.value?.opened || Boolean(pendingAction.value));
+const title = computed(() => returning.value ? '退回' + label.value : choosing.value ? (unlinked.value ? '关联巡查安排' : '新增' + label.value)
+  : editable.value && form.value ? partAction(form.value, part.value, true) : label.value + '详情');
 const status = computed(() => {
-  if (!form.value) return '';
-  if (form.value.record_status === 'submitted') return '已提交并锁定 · ' + form.value.submitted_at + '。如需修改，请由校级管理员退回。';
-  if (form.value.record_status === 'legacy') return '历史记录尚未汇总。转为草稿或提交后原分享链接将失效。';
-  if (!form.value.base_id) return '请先选择实习基地，选择后可保存草稿。';
-  const returned = form.value.returned_at ? '已退回草稿' + (form.value.return_reason ? ' · ' + form.value.return_reason : '') : '草稿';
-  return returned + (editable.value ? '。可随时保存，提交后锁定并按条件汇总。' : '。补全并提交后按条件汇总。');
+  const row = form.value;
+  if (!row) return '';
+  if (row.record_status === 'submitted') return '两项已提交，走访已完成。需要修改时请由校级管理员退回对应部分。';
+  if (row.submit_blocker) return row.submit_blocker;
+  if (submitted.value) return label.value + '已锁定，等待提交' + visitParts[other.value] + '。';
+  if (savedPart.value?.returned_at) return '已退回，请修改后重新提交。' + (savedPart.value.return_reason || '');
+  if (partSubmitted(row, other.value)) return visitParts[other.value] + '已提交。提交本项后本次走访自动完成。';
+  return '走访检查和走访记录分别保存、提交。两项都提交后，本次走访自动完成。';
 });
 let controller, initial = '';
-provide(visitContext, { api: props.api, mobile: props.mobile, form, definition, editable, uploading, error, mediaPicker });
+provide(visitContext, { api: props.api, mobile: props.mobile, form, definition, editable, uploading, error, mediaPicker, assessment });
 function reset() {
   controller?.abort();
-  visible.value = loading.value = uploading.value = saving.value = returning.value = editable.value = false;
-  form.value = null;
-  active.value = 0;
-  incomplete.value = -1;
-  reason.value = message.value = error.value = initial = '';
+  visible.value = loading.value = uploading.value = saving.value = returning.value = editable.value = choosing.value = false;
+  form.value = unlinked.value = updatedChecklist.value = null;
+  pendingAction.value = reason.value = message.value = error.value = date.value = initial = '';
 }
 function canLeave() {
   if (busy.value) return false;
-  return !editable.value || !form.value || JSON.stringify(visitPayload(form.value, 'draft')) === initial
-    || window.confirm('走访记录尚未保存，确定放弃修改？');
+  return !editable.value || !form.value || JSON.stringify(visitPayload(form.value, part.value, 'draft')) === initial
+    || window.confirm(label.value + '尚未保存，确定放弃修改？');
 }
 function close() {
+  if (pendingAction.value) return finishDecision();
   if (mediaPicker.value?.opened) return mediaPicker.value.cancel();
   if (canLeave()) reset();
 }
@@ -53,89 +62,143 @@ function scrollTop() {
     if (container) container.scrollTop = 0;
   });
 }
-function switchTab(index) {
-  active.value = index;
-  if (incomplete.value !== index) incomplete.value = -1;
-  if (index === 2 && editable.value && !Object.keys(form.value.verification).length) {
-    form.value.verification = visitChecks(definition.value);
-  }
+function promptDecision(action = 'choose') {
+  pendingAction.value = action;
+  decisionDialog.value.showModal();
+}
+function finishDecision(choice) {
+  const action = pendingAction.value;
+  pendingAction.value = '';
+  decisionDialog.value.close();
+  if (!choice) return;
+  form.value.survey.decision = choice;
+  if (action === 'submit') save('submit');
+}
+watch(() => assessment.value?.overall, overall => {
+  if (editable.value && form.value && overall !== '不达标') form.value.survey.decision = '';
+});
+function useUpdatedChecklist() {
+  if (!window.confirm('加载新版会清除未保存的核验勾选、照片、支撑材料和不达标处理方式。确定继续？')) return;
+  definition.value = { ...definition.value, checklist: updatedChecklist.value };
+  form.value.check_version = updatedChecklist.value.version;
+  form.value.no_matches = false;
+  form.value.survey.decision = '';
+  form.value.verification = visitChecks(definition.value);
+  updatedChecklist.value = null;
+  error.value = '';
   scrollTop();
 }
-function display(data, edit, index, plan = null) {
-  incomplete.value = -1;
+function display(data, edit, plan = null) {
+  choosing.value = false;
+  updatedChecklist.value = null;
   definition.value = data.definition;
-  const allowed = plan ? data.permissions.can_record : !data.item?.id || data.item.can_edit;
-  const unavailable = (plan || data.item?.id) && allowed && !data.defaults?.maintained;
-  editable.value = edit && allowed && !unavailable;
+  const allowed = plan ? data.permissions.can_record : data.item.can_edit && !partSubmitted(data.item, part.value);
+  editable.value = Boolean(edit && allowed && data.defaults?.base_id);
   form.value = visitForm(data, editable.value, plan);
-  initial = JSON.stringify(visitPayload(form.value, 'draft'));
-  if (unavailable) {
+  initial = JSON.stringify(visitPayload(form.value, part.value, 'draft'));
+  if (edit && allowed && !data.defaults?.base_id) {
     form.value.can_edit = false;
     error.value = '基地已停用或不在可选范围内，请先核对「基地列表」。';
-  } else if (edit && !allowed) error.value = '该记录已锁定或无修改权限，当前仅可查看。';
-  switchTab(index);
+  } else if (edit && !allowed && !submitted.value) error.value = form.value.submit_blocker || '当前仅可查看。';
+  scrollTop();
 }
-async function open(id, edit = false, index = 0) {
+async function open(id, key = 'verification', edit = false) {
   reset();
-  visible.value = loading.value = true;
-  const { signal } = controller = new AbortController();
-  try {
-    const data = id ? await props.api.get('record-detail', { id }, signal) : await props.api.get('options', { kind: 'survey' }, signal);
-    if (!signal.aborted) display(data, edit, index);
-  } catch (e) { if (!signal.aborted) error.value = e.message; }
-  finally { if (!signal.aborted) loading.value = false; }
-}
-function openPlan(data, edit = true, index = 0) {
-  reset();
+  part.value = key;
   visible.value = true;
-  if (data.record) display({ ...data, item: data.record }, edit, index);
-  else display(data, edit, index, data.item);
-}
-async function selectBase(row) {
-  if (row && Number(row.id) === Number(form.value.base_id)) return;
-  if (form.value.base_id && !window.confirm('更换基地会清空当前未保存的走访信息，确定继续？')) return;
-  error.value = '';
-  if (!row) { display({ definition: definition.value }, true, 0); return; }
-  controller?.abort();
+  if (!id) { choosing.value = true; return; }
   const { signal } = controller = new AbortController();
   loading.value = true;
   try {
-    const data = await props.api.get('options', { kind: 'survey', base_id: row.id }, signal);
+    const data = await props.api.get('record-detail', { id }, signal);
     if (signal.aborted) return;
-    display(data, true, 0);
-    form.value.base_id = Number(row.id);
-    initial = '';
+    if (edit && data.item.can_edit && !data.item.visit_id) {
+      unlinked.value = data;
+      choosing.value = true;
+    } else display(data, edit);
+  } catch (e) { if (!signal.aborted) error.value = e.message; }
+  finally { if (!signal.aborted) loading.value = false; }
+}
+async function refreshProgress() {
+  const { id, revision } = form.value;
+  await open(id, part.value);
+  if (form.value?.id === id && form.value.revision !== revision) {
+    visitRecordVersion.value++;
+    emit('saved', form.value);
+  }
+}
+function openPlan(data, key, edit = true) {
+  reset();
+  part.value = key;
+  visible.value = true;
+  if (data.record) display({ ...data, item: data.record }, edit);
+  else display(data, edit, data.item);
+}
+function loadPlans(params, signal) {
+  return props.api.get('list', { ...params, record_eligible: 1, visit_date: date.value, base_id: unlinked.value?.item.base_id }, signal);
+}
+function planOption(row) {
+  const reason = !row.base_available ? '基地已停用或不可用' : partSubmitted(row, part.value) ? label.value + '已提交'
+    : !row.can_record ? '无填写权限或安排不可用' : '';
+  return {
+    value: row.id, label: row.base_name,
+    detail: [visitSlot(row), row.base_department, row.teacher_name, !reason && row.record_status && partSummary(row, part.value)].filter(Boolean).join(' · '),
+    disabled: Boolean(reason), reason,
+  };
+}
+async function selectPlan(row) {
+  if (!row) return;
+  controller?.abort();
+  const { signal } = controller = new AbortController();
+  error.value = '';
+  loading.value = true;
+  try {
+    const data = await props.api.get('detail', { id: row.id }, signal);
+    if (signal.aborted) return;
+    if (!data.permissions.can_record || !data.defaults?.base_id || data.item.revision !== Number(row.revision)) {
+      error.value = '该场次已变更或不可填写，请重新选择。';
+      return;
+    }
+    if (unlinked.value) {
+      if (data.record || data.item.base_id !== unlinked.value.item.base_id) {
+        error.value = '请选择同一基地尚未填写的巡查安排。';
+        return;
+      }
+      const { id: visit_id, revision: visit_revision, visit_date, start_time, end_time } = data.item;
+      display({ ...unlinked.value, item: { ...unlinked.value.item, visit_id, visit_revision, visit_date, start_time, end_time } }, true);
+      initial = '';
+    } else openPlan(data, part.value);
   } catch (e) { if (!signal.aborted) error.value = e.message; }
   finally { if (!signal.aborted) loading.value = false; }
 }
 async function save(action) {
   if (!form.value || busy.value || loading.value) return;
   error.value = message.value = '';
-  incomplete.value = -1;
   if (action === 'submit') {
-    if (form.value.submit_blocker || form.value.missingBase.length) return;
-    const index = missing.value.findIndex(fields => fields.length);
-    if (index !== -1) {
-      incomplete.value = index;
-      switchTab(index);
-      return;
-    }
-    if (!window.confirm('提交后记录将锁定并按处理意见汇总，只有校级管理员可以退回。确定提交？')) return;
+    if (part.value === 'verification') {
+      if (!hasVisitVerification(form.value)) { error.value = '请勾选符合的要点，或确认全部不符合。'; return; }
+      if (assessment.value.overall === '不达标' && !form.value.survey.decision) return promptDecision('submit');
+    } else if (!form.value.content?.trim()) { error.value = '请填写走访内容。'; return; }
+    if (!window.confirm('提交后将锁定' + label.value + '，校级管理员可单独退回。本次走访在两项都提交后自动完成。确定提交？')) return;
   }
   const current = form.value;
   saving.value = true;
   try {
     const data = action === 'return'
-      ? await props.api.post('record-return', { id: current.id, revision: current.revision, reason: reason.value })
-      : await props.api.post('record-save', visitPayload(current, action));
+      ? await props.api.post('record-return', { id: current.id, revision: current.revision, part: part.value, reason: reason.value })
+      : await props.api.post('record-save', visitPayload(current, part.value, action));
     if (form.value !== current) return;
     returning.value = false;
-    display(data, false, active.value);
-    message.value = { draft: '草稿已保存', submit: '走访记录已提交', return: '已退回草稿并移出清单' }[action];
+    display(data, action === 'draft');
+    message.value = action === 'return' ? label.value + '已退回，另一项保持原状态。'
+      : action === 'draft' ? label.value + '草稿已保存' : data.item.record_status === 'submitted' ? '两项已提交，走访已完成' : label.value + '已提交';
     visitRecordVersion.value++;
     emit('saved', data.item);
   } catch (e) {
-    if (form.value === current) error.value = e.message;
+    if (form.value === current) {
+      error.value = e.message;
+      updatedChecklist.value = e.payload?.data?.checklist;
+    }
   } finally { if (visible.value) saving.value = false; }
 }
 const share = payload => props.api.post('record-share', payload);
@@ -146,66 +209,86 @@ defineExpose({ open, openPlan, canLeave });
 
 <template>
   <component :is="dialog" v-if="visible" :title="title"
-    v-bind="mobile ? { modelValue: true, closeOnOverlay: false } : { visible: true, busy, dialogClass: 'visit-sheet' }"
+    v-bind="mobile ? { modelValue: true, closeOnOverlay: false } : { visible: true, busy, dialogClass: choosing ? 'visit-picker' : 'visit-sheet' }"
     @close="close" @update:model-value="!$event && close()">
     <div ref="body" class="visit-ui visit-body-scroll" :class="{ mobile }">
-      <div v-if="loading && !form" role="status">正在读取走访信息…</div>
-      <section v-if="returning" class="visit-block">
-        <h3>{{ form.base_name }}</h3>
-        <p class="visit-help">退回后可继续修改，记录立即移出两张清单，原分享链接失效。重新提交后按新内容汇总。</p>
+      <section v-if="choosing" class="visit-block">
+        <strong v-if="unlinked">{{ unlinked.item.base_name }} · 原记录须先关联同一基地的巡查安排</strong>
+        <p class="visit-help">两人请选择同一场次。若无安排，请先在电脑端「基地巡查」新增安排，填写日期和起止时间。<template v-if="mobile">已有安排可在「基地走访」补填时间。</template></p>
+        <label class="visit-field">
+          <FormFieldLabel :required="false" help="留空可查询全部日期">安排日期</FormFieldLabel>
+          <input v-model="date" class="visit-input" type="date" min="2000-01-01" max="2999-12-31" :disabled="loading">
+        </label>
+        <div class="visit-field">
+          <FormFieldLabel required>巡查安排</FormFieldLabel>
+          <PagedChoice :key="date" required label="巡查安排" :disabled="loading" :load-page="loadPlans" :to-option="planOption"
+            placeholder="搜索基地、学院或走访教师" :empty-text="'没有可填写的场次，请核对日期或先到「' + calendarName + '」安排时间。'" @select="selectPlan" />
+        </div>
+      </section>
+      <div v-else-if="loading && !form" role="status">正在读取走访信息…</div>
+      <section v-else-if="returning" class="visit-block">
+        <h3>{{ form.base_name }} · {{ visitSlot(form) }}</h3>
+        <p class="visit-help">只退回{{ label }}，另一项保持原状态。已完成的走访将移出清单，原分享链接失效。重新提交后再汇总。</p>
         <label class="visit-field"><FormFieldLabel :required="false" help="最多 500 字">退回原因</FormFieldLabel>
           <textarea v-model="reason" rows="4" maxlength="500" class="visit-input" :disabled="saving" />
         </label>
       </section>
       <template v-else-if="form">
         <div class="visit-summary">
-          <strong v-if="form.base_name && active !== 0">{{ form.base_name }}</strong>
-          <span>{{ status }}</span>
-          <span v-if="form.submit_blocker" class="danger">{{ form.submit_blocker }}</span>
-          <details v-if="editable && form.missingBase.length" class="base-incomplete">
-            <summary>基地资料缺 {{ form.missingBase.length }} 项，暂不能提交。可先保存草稿，到「基地列表」或「基地申报」补齐后重新打开。</summary>
-            {{ form.missingBase.join('、') }}
-          </details>
-          <small v-if="form.id && !editable">最近修改　{{ form.updated_at }}</small>
+          <div class="visit-target">
+            <strong>{{ form.base_name }}</strong>
+            <button v-if="!editable && form.id && form.record_status === 'draft'" type="button" class="visit-link" :disabled="busy || loading" @click="refreshProgress">刷新进度</button>
+            <button v-if="editable && !form.id" type="button" class="visit-link" :disabled="busy || loading" @click="canLeave() && open(null, part)">更换场次</button>
+          </div>
+          <span>{{ [visitSlot(form), form.base_department, form.base_address].filter(Boolean).join(' · ') }}</span>
+          <div class="visit-progress">
+            <span v-for="(name, key) in visitParts" :key="key" :class="{ done: partSubmitted(form, key) }">
+              <b>{{ name }}</b>　{{ partSummary(form, key) }}
+              <small v-if="form.parts?.[key]?.updated_at">{{ form.parts[key].updated_at }}</small>
+            </span>
+          </div>
+          <span :class="{ danger: form.submit_blocker }">{{ status }}</span>
           <PublicRecordShare v-if="!editable && form.can_share" :key="form.id" :record="form" :save="share" />
         </div>
-        <nav class="visit-tabs" aria-label="走访记录栏目">
-          <button v-for="(tab, i) in tabs" :key="tab" type="button" :aria-pressed="i === active"
-            :disabled="busy || loading || (i !== 0 && !form.base_id)" @click="switchTab(i)">{{ tab }}
-            <small v-if="editable && form.base_id">{{ missing[i].length ? '待填 ' + missing[i].length : '已填写' }}</small>
-          </button>
-        </nav>
         <VisitMediaPicker v-if="editable" ref="mediaPicker" />
-        <div class="visit-fields" :inert="busy || loading">
-          <template v-if="active === 0">
-            <VisitBasics @select="selectBase" />
-            <SurveyFields v-if="form.base_id" :index="1" />
-          </template>
-          <template v-else-if="active === 1"><SurveyFields :index="2" /><SurveyFields :index="3" /></template>
-          <VisitVerification v-else-if="active === 2" />
-          <VisitConclusion v-else />
-          <div v-if="form.base_id" class="visit-actions">
-            <button v-if="active > 0" class="visit-btn" type="button" @click="switchTab(active-1)">上一项</button>
-            <button v-if="active < tabs.length - 1" class="visit-btn" type="button" @click="switchTab(active+1)">下一项 · {{ tabs[active+1] }}</button>
+        <dialog v-if="editable && part === 'verification'" ref="decisionDialog" class="visit-decision" aria-label="选择不达标处理方式"
+          @cancel.prevent="finishDecision()" @keydown.esc.stop>
+          <h3>本次走访不达标</h3>
+          <p>{{ form.base_name }}</p>
+          <p>有 {{ assessment.failed }} 项不达标。请选择处理方式，走访完成后将列入对应清单。</p>
+          <div class="decision-choices">
+            <button v-for="choice in visitDecisions" :key="choice" class="visit-btn" type="button"
+              :aria-pressed="form.survey.decision === choice" @click="finishDecision(choice)">{{ choice }}</button>
           </div>
+          <button class="visit-link" type="button" @click="finishDecision()">取消</button>
+        </dialog>
+        <div :key="part" class="visit-fields" :inert="busy || loading">
+          <VisitVerification v-if="part === 'verification'" @choose="promptDecision()" />
+          <VisitConclusion v-else />
         </div>
       </template>
     </div>
     <template #footer>
       <div class="visit-ui visit-footer" :class="{ mobile }">
         <div v-if="error" class="danger" role="alert">{{ error }}</div>
-        <div v-else-if="incomplete >= 0 && missing[incomplete]?.length" class="danger" role="alert">「{{ tabs[incomplete] }}」待补充　{{ missing[incomplete].join('、') }}</div>
         <div v-else-if="uploading || saving || loading || message" class="visit-notice" role="status">{{ uploading ? '正在上传文件…' : saving ? '正在保存…' : loading ? '正在读取…' : message }}</div>
         <div class="visit-actions">
           <button v-if="returning" type="button" class="visit-btn" :disabled="busy" @click="returning = false; error = ''">取消</button>
           <button v-else type="button" class="visit-btn" :disabled="busy" @click="close">关闭</button>
           <button v-if="returning" type="button" class="visit-btn danger" :disabled="busy" @click="save('return')">确认退回</button>
+          <button v-else-if="editable && updatedChecklist" type="button" class="visit-btn primary" :disabled="busy || loading"
+            @click="useUpdatedChecklist">加载检查表 V{{ updatedChecklist.version }}</button>
           <template v-else-if="editable">
-            <button type="button" class="visit-btn" :disabled="busy || loading || !form.base_id" @click="save('draft')">保存草稿</button>
-            <button type="button" class="visit-btn primary" :disabled="busy || loading || !form.base_id || Boolean(form.submit_blocker) || form.missingBase.length > 0" @click="save('submit')">提交记录</button>
+            <button type="button" class="visit-btn" :disabled="busy || loading" @click="save('draft')">保存草稿</button>
+            <button type="button" class="visit-btn primary" :disabled="busy || loading" @click="save('submit')">提交{{ label }}</button>
           </template>
-          <button v-else-if="form?.can_return" type="button" class="visit-btn danger" :disabled="busy" @click="returning = true; error = message = ''; scrollTop()">退回草稿</button>
-          <button v-else-if="form?.can_edit" type="button" class="visit-btn primary" :disabled="busy" @click="open(form.id, true, active)">{{ form.record_status === 'draft' ? '继续填写' : '修改记录' }}</button>
+          <template v-else-if="form?.id">
+            <button type="button" class="visit-btn" :disabled="busy" @click="open(form.id, other)">查看{{ visitParts[other] }}</button>
+            <button v-if="form.can_return && submitted" type="button" class="visit-btn danger" :disabled="busy"
+              @click="returning = true; error = message = ''; scrollTop()">退回{{ label }}</button>
+            <button v-else-if="form.can_edit && !submitted" type="button" class="visit-btn primary" :disabled="busy"
+              @click="open(form.id, part, true)">{{ partAction(form, part) }}</button>
+          </template>
         </div>
       </div>
     </template>
@@ -219,16 +302,19 @@ defineExpose({ open, openPlan, canLeave });
 .visit-summary { display:grid; gap:5px; padding:14px 0 8px; overflow-wrap:anywhere; }
 .visit-summary strong { font-size:16px; }
 .visit-summary span { color:var(--visit-muted); font-size:13px; }
-.base-incomplete { color:var(--visit-danger); font-size:13px; }
-.base-incomplete summary { cursor:pointer; }
-.visit-tabs { position:sticky; top:0; z-index:3; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:4px; gap:3px; border:1px solid var(--visit-line); border-radius:var(--app-radius,12px); background:var(--visit-surface); }
-.visit-tabs button { border:0; border-radius:var(--app-radius-sm,8px); background:none; padding:7px 0; color:inherit; font:inherit; cursor:pointer; }
-.visit-tabs button[aria-pressed=true] { color:var(--visit-accent); background:color-mix(in srgb,var(--visit-accent) 10%,var(--visit-surface)); font-weight:600; }
-.visit-tabs button[aria-pressed=true] small { color:inherit; }
-.visit-tabs button:disabled { opacity:.5; cursor:default; }
-.visit-tabs small { display:block; font-weight:400; line-height:1.45; }
+.visit-target { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+.visit-target button { flex:none; }
+.visit-progress { display:flex; flex-wrap:wrap; gap:6px 24px; padding:10px 0; border-block:1px solid var(--visit-line); margin:5px 0; }
+.visit-progress span { flex:1 1 240px; }
+.visit-progress small { display:inline-block; margin-left:8px; }
+.visit-progress .done { color:var(--success,var(--app-success,#138057)); }
 .visit-fields { display:grid; gap:20px; margin-top:16px; grid-template-columns:minmax(0,1fr); }
-.visit-fields .visit-block + .visit-block { padding-top:16px; border-top:1px solid var(--visit-line); }
-.mobile .visit-tabs { font-size:13px; }
-@media (max-width:355px) { .mobile .visit-tabs { font-size:12px; } }
+.visit-decision { width:min(380px,calc(100vw - 36px)); padding:22px; border:1px solid var(--visit-line); border-radius:var(--app-radius,14px); color:inherit; background:var(--visit-surface); box-sizing:border-box; text-align:center; }
+.visit-decision::backdrop { background:rgba(10,24,45,.42); }
+.visit-decision h3 { margin:0; font-size:18px; }
+.visit-decision p { margin:8px 0 0; }
+.visit-decision p + p { font-size:13px; color:var(--visit-muted); }
+.decision-choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:20px 0 8px; }
+.decision-choices .visit-btn { color:var(--visit-accent); min-height:44px; font-size:15px; font-weight:600; }
+.decision-choices .visit-btn[aria-pressed=true] { border-color:var(--visit-accent); background:var(--visit-tint); }
 </style>

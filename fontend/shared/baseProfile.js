@@ -9,10 +9,10 @@ export function visitProfileGroups(fields) {
 
 export function baseProfileGroups(fields) {
   return [
-    ['profile', '基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year']],
+    ['profile', '基地资料', ['dep_id', 'base_name', 'base_category', 'base_level', 'declaration_year', 'visit_participants']],
     ['budget', '经费与立项', [...Object.keys(fields).filter(id => id.startsWith('budget_')), 'approved_amount', 'project_time']],
     ['teaching', '专业与课程', ['industry_cobuilt', 'service_profession_count', 'profession_text', 'service_courses', 'curriculum_in_plan', 'manager_name', 'manager_phone']],
-    ['company', '合作单位', ['company_name', 'unit_type', 'enterprise_level', 'district', 'address', 'company_contact_name', 'company_contact_phone']],
+    ['company', '合作单位', ['company_name', 'unit_type', 'enterprise_level', 'district', 'address', 'company_contact_name', 'company_contact_position', 'company_contact_phone']],
     ['training', '实习安排', ['teacher_count', 'external_teacher_count', 'planned_content', 'expected_student_visits', 'expected_student_days']],
     ...visitProfileGroups(fields),
     ['reception', '年度接纳人数'],
@@ -21,7 +21,10 @@ export function baseProfileGroups(fields) {
   ];
 }
 
-export const profileValue = value => value == null || String(value).trim() === '' ? '—' : String(value);
+export function profileValue(value) {
+  if (value && typeof value === 'object') return Object.values(value).join('、') || '—';
+  return value == null || String(value).trim() === '' ? '—' : String(value);
+}
 
 export function receptionYears(years) {
   return [...new Set(['2023', '2024', '2025', '2026', ...years])].sort();

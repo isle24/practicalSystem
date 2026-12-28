@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import FormFieldLabel from './FormFieldLabel.vue';
 import PagedChoice from './PagedChoice.vue';
+import BaseVisitParticipants from './base-visit/BaseVisitParticipants.vue';
 import { baseProfileGroups } from '../baseProfile';
 import { previewFile } from '../filePreview';
 
@@ -39,7 +40,9 @@ const submittedKeys = ref([]);
 const required = key => key === 'base_name' || (direct ? submittedKeys.value.includes(key) : String(original.value[key] ?? '').trim() !== '');
 const managerIds = computed(() => managers.value.map(person => Number(person.id)));
 const changed = computed(() => status.value !== originalStatus.value || managerIds.value.join(',') !== initialIds.value.join(',')
-  || Object.keys(fields.value).some(key => String(profile.value[key] ?? '').trim() !== String(original.value[key] ?? '').trim()));
+  || Object.keys(fields.value).some(key => key === 'visit_participants'
+    ? JSON.stringify(profile.value[key] ?? null) !== JSON.stringify(original.value[key] ?? null)
+    : String(profile.value[key] ?? '').trim() !== String(original.value[key] ?? '').trim()));
 const hint = computed(() => {
   if (recall) return '';
   if (!change) return flow.value?.exempt || files.value.length ? '' : '请上传撤销申请附件';
@@ -180,7 +183,8 @@ async function submit() {
               </label>
               <label v-for="key in group.keys" :key="key" :class="{ wide: fields[key][1] === 'multiline' }">
                 <FormFieldLabel :required="required(key)" :help="fields[key][3] || help[fields[key][1]] || ''">{{ fields[key][0] }}</FormFieldLabel>
-                <select v-if="fields[key][1] === 'choice'" v-model="profile[key]" :required="required(key)"><option value="">请选择</option><option v-for="value in fields[key][4] || ['是', '否']" :key="value">{{ value }}</option></select>
+                <BaseVisitParticipants v-if="key === 'visit_participants'" v-model="profile[key]" :request="request" :required="required(key)" :disabled="busy" />
+                <select v-else-if="fields[key][1] === 'choice'" v-model="profile[key]" :required="required(key)"><option value="">请选择</option><option v-for="value in fields[key][4] || ['是', '否']" :key="value">{{ value }}</option></select>
                 <textarea v-else-if="fields[key][1] === 'multiline'" v-model="profile[key]" rows="3" :maxlength="fields[key][2] || 10000" :required="required(key)" />
                 <input v-else-if="fields[key][1] === 'date'" v-model="profile[key]" type="date" :required="required(key)"
                   :min="key === 'valid_to' ? profile.valid_from : undefined" :max="key === 'valid_from' ? profile.valid_to : undefined">

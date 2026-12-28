@@ -62,7 +62,9 @@
           </div>
         </header>
         <div ref="stream" class="agenda-stream">
-          <p v-if="calendar.pending && pending.length" class="hint">未指定走访日期，填写时间后显示在对应日期。</p>
+          <p v-if="calendar.pending && pending.length" class="hint">
+            {{ pending.some(row => row.can_schedule) ? '打开「查看详情」可补填走访日期和起止时间。' : '确定走访时间后，安排将显示在对应日期。' }}
+          </p>
           <p v-if="!calendar.loading && !calendar.error && !agenda.length" class="hint">
             {{ calendar.pending ? '暂无待填时间的安排' : '当天暂无走访安排' }}
           </p>
@@ -75,13 +77,15 @@
               <span v-if="activeId === row.id && row.participant_names?.length" class="fact"><UsersRound :size="15" />走访人员　{{ row.participant_names.join('、') }}</span>
               <span v-if="row.conflict_count" class="fact warning"><TriangleAlert :size="15" />{{ row.conflict_count }} 项人员时间冲突，请调整时间</span>
             </button>
-            <div class="agenda-actions">
+            <footer class="agenda-actions">
               <button type="button" @click="act('detail', row)">查看详情</button>
               <button v-if="canManage && row.can_assign" type="button" @click="act('assign', row)">修改安排</button>
-              <button v-if="row.can_schedule" type="button" :class="{ emphasized: calendar.pending }" @click="act('schedule', row)">填写时间</button>
-              <button v-if="row.can_record" type="button" class="emphasized" @click="act('record', row)">{{ row.record_status === 'draft' ? '继续草稿' : row.record_status ? '修改记录' : '填写记录' }}</button>
+              <template v-if="row.can_record || row.record_status">
+                <button v-for="(name, part) in visitParts" :key="part" type="button" :title="partAction(row, part)"
+                  :class="{ emphasized: row.can_record && !partSubmitted(row, part) }" @click="act('record', row, part)">{{ name }}</button>
+              </template>
               <button v-if="canManage && row.can_cancel" type="button" class="danger" @click="act('cancel', row)">取消安排</button>
-            </div>
+            </footer>
           </article>
         </div>
       </section>
@@ -92,6 +96,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { ChevronDown, ChevronLeft, ChevronRight, Clock3, MapPin, TriangleAlert, UserRound, UsersRound, X } from '@lucide/vue';
+import { partAction, partSubmitted, visitParts } from '../baseVisitRecords';
 import { localDate, visitStatuses } from '../baseVisitCalendar';
 
 const props = defineProps({
@@ -161,9 +166,9 @@ function choose(row) {
   emit('locate', row);
 }
 
-function act(action, row) {
+function act(action, row, part) {
   choose(row);
-  emit('action', action, row);
+  emit('action', action, row, part);
 }
 
 function pick(date) {
@@ -297,12 +302,13 @@ article.active { background: color-mix(in srgb, var(--tone) 6%, var(--vc-bg)); }
 .fact { color: var(--vc-muted); align-items: flex-start; }
 .fact svg { margin-top: 2px; }
 .warning { color: var(--vc-alert); }
-.agenda-actions { border-top: 1px solid var(--vc-line); flex-wrap: wrap; gap: 4px 12px; padding: 6px 0; margin: 0 12px; }
-.agenda-actions:has(:nth-child(5)) { justify-content: space-between; column-gap: 4px; }
-.agenda-actions button { font-size: 12px; min-height: 28px; border-radius: 4px; }
+.agenda-actions { border-top: 1px solid var(--vc-line); gap: 12px; padding: 6px 0; margin: 0 12px; overflow-x: auto; }
+.agenda-actions:has(> :nth-child(5)) { justify-content: space-between; gap: 4px; margin-inline: 7px; }
+.agenda-actions button { flex: none; white-space: nowrap; font-size: 12px; min-height: 28px; border-radius: 4px; }
 .agenda-actions button:hover { background: var(--vc-raised); text-decoration: underline; }
 .emphasized { color: var(--vc-ink); font-weight: 600; }
 .danger { color: var(--vc-danger); }
+.danger:not(:nth-child(5)) { margin-left: auto; }
 @container (min-width: 851px) {
   .month-grid { overflow: auto; min-height: 0; scrollbar-width: thin; }
   .weekday { position: sticky; top: 0; z-index: 1; }
@@ -316,7 +322,7 @@ article.active { background: color-mix(in srgb, var(--tone) 6%, var(--vc-bg)); }
   .agenda-actions button { font-size: 13px; }
 }
 @container (max-width: 980px) {
-  .workspace-grid { grid-template-columns: minmax(0, 1fr) 298px; gap: 10px; }
+  .workspace-grid { grid-template-columns: minmax(0, 1fr) 306px; gap: 10px; }
   .agenda { padding-left: 10px; }
   .day { padding-inline: 3px; }
   .event { padding-inline: 2px; gap: 3px; border-left-width: 2px; }
@@ -344,7 +350,7 @@ article.active { background: color-mix(in srgb, var(--tone) 6%, var(--vc-bg)); }
   .day-heading svg { position: absolute; right: 1px; top: 2px; width: 11px; }
   .dots { display: flex; gap: 3px; min-height: 6px; }
   .dots i { width: 5px; height: 5px; }
-  .agenda-actions { gap: 4px 10px; }
+  .agenda-actions { gap: 10px; }
   .agenda-actions button { font-size: 13px; min-height: 32px; }
 }
 @container (max-width: 460px) {

@@ -12,7 +12,7 @@ const loading = ref(false), exporting = ref(false), preview = ref(false), error 
 const recordWindow = ref(null), pageSize = ref(20);
 const issues = computed(() => props.kind === 'issues');
 const title = computed(() => issues.value ? '在册基地问题清单' : '拟立项、拟撤销、待整改三类清单');
-const description = computed(() => (issues.value ? '每次走访一行，仅汇总已提交且选有问题类别的记录。' : '按第 33 项汇总已提交记录，已达标的记录不列入。') + '可按实际走访年度筛选。');
+const description = computed(() => (issues.value ? '每次走访一行，按检查表列出未达标的检查项目和未勾选的要点。' : '已提交的待整改记录直接列入。不达标记录按所选的拟立项或拟撤销归类，已达标不列入。') + '可按实际走访年度筛选。');
 const changed = computed(() => Object.keys(query.value).some(key => query.value[key] !== applied.value[key]));
 const disabled = computed(() => loading.value || exporting.value || changed.value || !data.value?.items.length);
 const formats = [{ key: 'docx', label: '导出 Word' }, { key: 'xlsx', label: '导出 Excel' }];

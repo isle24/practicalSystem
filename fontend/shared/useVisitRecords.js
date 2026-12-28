@@ -4,7 +4,7 @@ import { visitRecordVersion } from './baseVisitRecords';
 const filters = () => ({ keyword: '', record_status: '', actual_date: '' });
 const initial = () => ({
   rows: [], filters: filters(), pagination: { page: 1, page_size: 20, total: 0 },
-  canWrite: false, loading: false, deleting: false, message: '',
+  canWrite: false, canManageChecks: false, loading: false, deleting: false, message: '',
 });
 
 export function useVisitRecords(api, session, mobile = false) {
@@ -21,6 +21,7 @@ export function useVisitRecords(api, session, mobile = false) {
       if (signal.aborted) return;
       state.pagination = data.pagination;
       state.canWrite = data.can_write_record;
+      state.canManageChecks = data.can_manage_checks;
       const last = Math.max(1, Math.ceil(state.pagination.total / state.pagination.page_size));
       if (page > last) return loadList(append ? 1 : last);
       state.rows = append ? [...state.rows, ...data.items] : data.items;
