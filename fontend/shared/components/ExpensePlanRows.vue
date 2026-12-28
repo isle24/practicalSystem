@@ -5,7 +5,7 @@ import { formatBudgetAmount } from '../expenseBudget';
 
 const props = defineProps({
   rows: { type: Array, required: true }, editable: Boolean, execution: Boolean, storageKey: { type: String, required: true },
-  emptyText: { type: String, default: '该学院本学年暂无课程费用明细。' },
+  emptyText: { type: String, default: '该学院本年度暂无课程费用明细。' },
 });
 const rowIdentity = computed(()=>props.execution ? 'source_key' : props.rows.every(r=>r.draftKey) ? 'draftKey' : props.rows.every(r=>Number(r.id)>0) ? 'id' : '');
 const columns = computed(() => [

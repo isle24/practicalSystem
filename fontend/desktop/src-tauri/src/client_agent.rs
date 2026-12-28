@@ -90,6 +90,17 @@ pub fn cancel_owner(owner: &str) {
     }
 }
 
+pub fn lock_owner(app: &AppHandle, owner: &str) {
+    close_view(owner);
+    if let Some(run) = running(owner) {
+        run.cancel.cancel();
+    }
+    let label = crate::windows::school_window_label("agent", owner, "main");
+    if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.destroy();
+    }
+}
+
 pub(crate) fn view(owner: &str, window: &WebviewWindow) -> Result<Arc<View>, String> {
     let mut owners = owners().lock().map_err(|_| "Agent 状态不可用")?;
     Ok(owners
@@ -307,7 +318,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
     if value["busy"] == true {
         value["tool_connection"] = value["run"]["tool_connection"].clone();
     } else if let Ok(mut state) = tools.try_lock() {
-        state.bind(&scope);
+        state.bind(&scope, connection);
         state.connection["can_manage_cli"] = json!(business_tools::can_manage_cli(connection));
         state.apply_policy(&value["tool_policy"]);
         let enabled = agent_workspace::school_skill_enabled(&value["workspace"]);
@@ -326,12 +337,7 @@ async fn bootstrap(app: &AppHandle, connection: &Connection, owner: &str) -> Res
                 .await
                 .is_err()
                 {
-                    let stage = state.connection["stage"]
-                        .as_str()
-                        .unwrap_or("session")
-                        .to_owned();
-                    let manage = state.connection["can_manage_cli"].clone();
-                    state.connection = json!({"state":"error","stage":stage,"error":"auto_connect_timeout","message":"自动连接学校业务工具超时；本机模型可继续使用，请点击重试以完成连接","action":"retry","can_manage_cli":manage});
+                    state.timeout();
                 }
             }
         }
@@ -617,6 +623,19 @@ pub async fn action(
         if action == "cancel" {
             run.cancel.cancel();
         }
+        if action == "poll" && input["model_round"].is_u64() {
+            let state = run.state.lock().map_err(|_| "Agent 状态不可用")?;
+            if state["status"] == "running" && state["model_round"] == input["model_round"] {
+                if input["stream_revision"] == state["stream_revision"] {
+                    return Ok(json!({"stream_only":true,"unchanged":true}));
+                }
+                return Ok(
+                    json!({"stream_only":true,"stream_revision":state["stream_revision"],
+                    "activity":state["activity"],"text":state["text"],"tool_status":state["tool_status"],
+                    "thought_preview":state["thought_preview"],"stream_usage":state["stream_usage"]}),
+                );
+            }
+        }
         return run.visible_state();
     }
     #[cfg(target_os = "macos")]
@@ -678,7 +697,7 @@ pub async fn action(
             .tools
             .clone();
         let mut state = tools.lock().await;
-        state.bind(&scope);
+        state.bind(&scope, connection);
         state.connection["can_manage_cli"] = json!(business_tools::can_manage_cli(connection));
         let fresh_task = action == "restart-business-task";
         if fresh_task && state.blocked {
@@ -713,14 +732,12 @@ pub async fn action(
         let client = connection.client.clone();
         let result = tokio::time::timeout(
             Duration::from_secs(20),
-            business_tools::connect(connection, &scope, &mut state, &client, true, true),
+            business_tools::connect(connection, &scope, &mut state, &client, fresh_task, true),
         )
         .await;
         let ok = matches!(result, Ok(Ok(_)));
         if result.is_err() {
-            let stage = state.connection["stage"].clone();
-            let manage = state.connection["can_manage_cli"].clone();
-            state.connection = json!({"state":"error","stage":stage,"error":"connect_timeout","message":"学校业务连接超时，请检查网络或稍后重试；无需提供数据库地址或密码","action":"retry","can_manage_cli":manage});
+            state.timeout();
         }
         return Ok(json!({"ok":ok,"tool_connection":state.status()}));
     }
@@ -1664,6 +1681,9 @@ impl Run {
             }
         }
         let mut message = json!({"role":"assistant","text":text,"activity":activity,"activity_scope":self.scope,"activity_run_id":self.id});
+        if status != Some("steered") && state["usage"].is_object() {
+            message["usage"] = state["usage"].clone();
+        }
         if let Some(status) = status {
             message["run_status"] = json!(status);
         }
@@ -1671,11 +1691,18 @@ impl Run {
     }
 
     fn model_progress(&self, round: usize, part: agent_models::Progress<'_>, secrets: &[&str]) {
+        let mut state = self.state.lock().unwrap();
+        state["stream_revision"] = json!(state["stream_revision"].as_u64().unwrap_or(0) + 1);
         let (kind, text, summary, complete) = match part {
             agent_models::Progress::Buffered => {
-                update(self, json!({"tool_status":"等待完整回复"}));
+                state["tool_status"] = json!("等待完整回复");
                 return;
             }
+            agent_models::Progress::Usage(usage) => {
+                state["stream_usage"] = usage.clone();
+                return;
+            }
+            agent_models::Progress::Preview(text) => ("preview", text, false, false),
             agent_models::Progress::Text(text, complete) => ("text", text, false, complete),
             agent_models::Progress::Thinking(text, summary, complete) => {
                 ("thinking", text, summary, complete)
@@ -1690,15 +1717,22 @@ impl Run {
         if text.is_empty() {
             return;
         }
-        let stream = format!("model-{round}-{kind}-{summary}");
-        let mut state = self.state.lock().unwrap();
-        let limit = if kind == "thinking" { 16000 } else { 120000 };
+        let limit = if kind == "text" { 120000 } else { 16000 };
         let text = &text[..text.floor_char_boundary(limit.min(text.len()))];
+        if kind == "preview" {
+            state["thought_preview"] = json!(text);
+            state["tool_status"] = json!("正在思考");
+            return;
+        }
+        state["thought_preview"] = Value::Null;
+        let stream = format!("model-{round}-{kind}-{summary}");
         if kind == "text" {
             state["text"] = json!(text);
             if state["tool_status"] != "等待完整回复" {
                 state["tool_status"] = json!("正在生成回复");
             }
+        } else if !complete && state["text"].as_str().is_none_or(str::is_empty) {
+            state["tool_status"] = json!("正在思考");
         }
         let items = state["activity"].as_array_mut().unwrap();
         if let Some(item) = items.iter_mut().find(|item| item["stream"] == stream) {
@@ -2691,6 +2725,10 @@ async fn execute(
     };
     let client = connection.client.clone();
     let mut session = tools_state.lock().await;
+    session.bind(&run.scope, connection);
+    if run.view.is_some() && run.options["scheduled"] != true {
+        session.begin_turn();
+    }
     let mut task_catalog = None;
     let builtin_enabled = !computer && agent_workspace::school_skill_enabled(&resources);
     let school_enabled = agent_workspace::school_skill_enabled(&stored);
@@ -2915,7 +2953,7 @@ async fn execute(
                 state["text"] = json!("");
                 state["activity"] = json!([]);
             }
-            "usage" => update(run, json!({"usage":value["usage"]})),
+            "usage" => update(run, json!({"usage":value["usage"],"stream_usage":null})),
             "subtasks" => {
                 let tasks = value["subtasks"]
                     .as_array_mut()
@@ -3006,7 +3044,9 @@ async fn execute(
                     let streaming = mode == "personal" || model["streaming"] == true;
                     update(
                         run,
-                        json!({"tool_status":if streaming {"正在推理"}else{"等待完整回复"}}),
+                        json!({"tool_status":if streaming {"等待模型响应"}else{"等待完整回复"},
+                            "model_round":(streaming && !in_subtask).then_some(rpc_count),
+                            "stream_revision":0,"thought_preview":null,"stream_usage":null}),
                     );
                     let progress = |part: agent_models::Progress<'_>| {
                         if !in_subtask {
@@ -3090,6 +3130,10 @@ async fn execute(
                     } else {
                         inference.await
                     };
+                    update(
+                        run,
+                        json!({"model_round":null,"thought_preview":null,"stream_usage":null}),
+                    );
                     reply["id"] = value["id"].clone();
                     send(&mut stdin, &reply).await?;
                     continue;
@@ -3113,7 +3157,7 @@ async fn execute(
                 }
                 let result = match value["method"].as_str().unwrap_or("") {
                     "project_guide" if builtin_enabled => {
-                        crate::project_guides::query(&value["params"])
+                        crate::project_guides::query(&value["params"], &catalog, in_subtask)
                     }
                     "confirm_mcp" if !in_subtask && !run.read_only() => {
                         approve_mcp_call(run, &resources["plugins"], &value["params"]).await
@@ -3332,7 +3376,7 @@ async fn call_tool(
             session.paused();
             run.cancel.cancel();
         } else {
-            session.connection = json!({"state":"error","stage":"call","error":"business_read_failed","message":result.as_ref().err(),"action":"retry","can_manage_cli":session.connection["can_manage_cli"]});
+            session.connection = json!({"state":"idle","stage":"call","error":"business_read_failed","message":"上次查询未完成，将自动核对连接。","action":"retry","can_manage_cli":session.connection["can_manage_cli"]});
         }
         update(run, json!({"tool_connection":session.status()}));
     }

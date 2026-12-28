@@ -1299,7 +1299,7 @@
 
                     >
                       <template #toolbar>
-                        <span v-if="win.panel === 'baseFlows'">年度接纳人数按预算学年起始年统计，有已通过的实施表时以审批合计为准。</span>
+                        <span v-if="win.panel === 'baseFlows'">年度接纳人数按关联学年起始年统计，有已通过的实施表时以审批合计为准。</span>
                         <el-switch v-if="win.panel === 'baseCatalog' && isDirectSchoolAdmin && canManageConfig"
                           :model-value="internshipState.teacherBaseDirectEdit === true" active-text="允许教师直接修改负责的基地"
                           :disabled="internshipState.loading || internshipState.teacherBaseDirectEdit == null" :loading="savingTeacherBaseEdit"
@@ -2884,7 +2884,7 @@
                   </div>
                   <el-table :width-storage-key="`app:archiveStateForWindow-win-items:${win.module.id}:${win.panel}`" :data="archiveTypeForWindow(win) === 'department' ? orderedDepartments : archiveStateForWindow(win).items" :list-sort="archiveStateForWindow(win).filters" @list-sort="sort => sortArchive(archiveTypeForWindow(win), sort)" :row-key="archiveTypeForWindow(win) === 'department' ? 'dep_id' : undefined" :delete-resource="'archive.' + archiveTypeForWindow(win)" @records-deleted="loadArchiveItems(archiveTypeForWindow(win), 1)" height="100%" stripe highlight-current-row @row-click="archiveStateForWindow(win).message = ''">
                     <DepartmentOrderColumn
-                      v-if="archiveTypeForWindow(win) === 'department' && canOrderDepartments && !archiveStates.department.pagination.filtered && !archiveStates.department.filters.sort_by && !archiveStates.department.filters.list_filters"
+                      v-if="archiveTypeForWindow(win) === 'department' && canManageDepartments && !archiveStates.department.pagination.filtered && !archiveStates.department.filters.sort_by && !archiveStates.department.filters.list_filters"
                       :items="archiveStates.department.items"
                       :loading="archiveStates.department.loading"
                       @move="moveDepartmentRow"
@@ -2899,20 +2899,27 @@
                       :min-width="field.minWidth || 120"
                     >
                       <template #default="{ row }">
-                        {{ archiveFieldText(field, row[field.key]) }}
+                        <el-switch
+                          v-if="archiveTypeForWindow(win) === 'department' && field.key === 'flag' && row.dep_id && canManageDepartments"
+                          :model-value="row.flag === 'on'" inline-prompt active-text="启用" inactive-text="停用" :width="56"
+                          :aria-label="`${row.dep_name}启用状态`" :loading="savingDepartments.has(row.dep_id)"
+                          :disabled="archiveStates.department.loading || archiveStates.department.dialogVisible"
+                          :before-change="() => changeDepartmentStatus(row)" @click.stop
+                        />
+                        <template v-else>{{ archiveFieldText(field, row[field.key]) }}</template>
                       </template>
                     </el-table-column>
                     <el-table-column row-actions label="操作">
                       <template #default="{ row }">
-                        <el-button link type="primary" :loading="archiveEditorLoading(win)" @click="openArchiveDialog(win, row)">编辑</el-button>
-                        <el-button link type="danger" :disabled="archiveStateForWindow(win).loading" @click="deleteArchiveConfig(archiveTypeForWindow(win), row)">删除</el-button>
+                        <el-button link type="primary" :loading="archiveEditorLoading(win)" :disabled="archiveTypeForWindow(win) === 'department' && savingDepartments.has(row.dep_id)" @click="openArchiveDialog(win, row)">编辑</el-button>
+                        <el-button link type="danger" :disabled="archiveStateForWindow(win).loading || (archiveTypeForWindow(win) === 'department' && savingDepartments.has(row.dep_id))" @click="deleteArchiveConfig(archiveTypeForWindow(win), row)">删除</el-button>
                       </template>
                     </el-table-column>
                   </el-table>
                   <div class="archive-pagination data-list-pagination">
                     <span>共 {{ archiveStateForWindow(win).pagination.total || 0 }} 条</span>
                     <template v-if="archiveTypeForWindow(win) === 'department'">
-                      <template v-if="canOrderDepartments">
+                      <template v-if="canManageDepartments">
                         <el-button v-if="archiveStates.department.pagination.filtered" link type="primary" :disabled="archiveStates.department.loading" @click="resetArchiveFilters('department')">显示全部并排序</el-button>
                         <span v-else-if="archiveStates.department.filters.sort_by || archiveStates.department.filters.list_filters">取消表头排序和筛选后，可拖动序号保存学院顺序</span>
                         <span v-else-if="archiveStates.department.items.length > 1">拖动序号旁的手柄调整顺序，松开即保存</span>
@@ -4955,6 +4962,7 @@ import {
   reviewPracticeItem,
   saveArchiveItem,
   moveDepartment,
+  setDepartmentStatus,
   saveAdminAccount,
   saveInternshipArrangement,
   saveInternshipArrangementChange,
@@ -5997,7 +6005,7 @@ const archiveDefinitions = [
       { key: 'dep_code', label: '学院代码', required: false, minWidth: 104 },
       { key: 'is_teaching_unit', label: '是否为教学单位', options: 'boolean', required: false, help: '新增默认否。启用的教学单位会出现在普通列表的学院筛选中。' },
       { key: 'sort', label: '排序', inputType: 'number', required: false },
-      { key: 'flag', label: '状态', options: 'flag', required: false, minWidth: 76 },
+      { key: 'flag', label: '状态', options: 'flag', required: false, minWidth: 102 },
     ],
   },
   {
@@ -6222,6 +6230,7 @@ const baseFlowTypes = [
 const archiveStates = reactive(Object.fromEntries(
   archiveDefinitions.map(definition => [definition.type, createArchiveState(definition.type)]),
 ));
+const savingDepartments = reactive(new Set());
 const professionImportVisible = ref(false);
 
 const fileState = reactive({
@@ -6633,7 +6642,7 @@ const taskbarWindows = computed(() => openWindows.filter(win => win.module.id !=
   && !(desktopStyleMode.value === 'mac' && visibleDesktopModules.value.some(module => module.id === win.module.id))));
 const canManageConfig = computed(() => hasPermission('config:manage') && ['super_admin', 'school_admin'].includes(permissionState.context.role_type));
 provideTableFilters(tableWidthScope, canManageConfig);
-const canOrderDepartments = computed(() => isDirectSchoolAdmin.value && canManageConfig.value && hasPermission('config:department'));
+const canManageDepartments = computed(() => isDirectSchoolAdmin.value && canManageConfig.value && hasPermission('config:department'));
 const canManageWorkflows = computed(() => ['super_admin', 'school_admin'].includes(currentRoleType.value) && (hasPermission('workflow:manage') || hasPermission('config:manage')));
 const cliSessionKey = computed(() => isLoggedIn.value && !workspaceFrozen.value && !wechatBlocked.value && !desktopIsLocked.value
   ? JSON.stringify([workspaceContextKey.value, permissionState.permissions, permissionState.dataScope, permissionState.context.organization_scopes, permissionState.context.module_access, permissionState.context.module_scopes]) : '');
@@ -11427,9 +11436,35 @@ function invalidateDepartmentFilters() {
   practiceOptionsLoader.clear();
 }
 
+async function changeDepartmentStatus(row) {
+  const state = archiveStates.department;
+  const id = row.dep_id;
+  if (!canManageDepartments.value || state.loading || savingDepartments.has(id)) return false;
+  const scope = workspaceContextKey.value;
+  savingDepartments.add(id);
+  try {
+    const { flag } = await setDepartmentStatus(id, row.flag === 'on' ? 'off' : 'on');
+    if (scope !== workspaceContextKey.value) return false;
+    const item = state.items.find(entry => entry.dep_id === id);
+    if (item) item.flag = flag;
+    if (state.filters.filter_flag !== 'all' && state.filters.filter_flag !== flag) {
+      state.items = state.items.filter(entry => entry.dep_id !== id);
+      state.pagination.total = state.items.length;
+    }
+    invalidateDepartmentFilters();
+    ElMessage.success(`${row.dep_name}已${flag === 'on' ? '启用' : '停用'}`);
+    void loadAdminFoundation(true);
+  } catch (error) {
+    if (scope === workspaceContextKey.value) ElMessage.error(error.message);
+  } finally {
+    savingDepartments.delete(id);
+  }
+  return false;
+}
+
 async function moveDepartmentRow({ id, target, done }) {
   const state = archiveStates.department;
-  if (state.loading || !canOrderDepartments.value) return;
+  if (state.loading || !canManageDepartments.value) return;
   state.loading = true;
   state.message = '';
   try {

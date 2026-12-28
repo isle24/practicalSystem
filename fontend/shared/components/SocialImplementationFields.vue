@@ -55,6 +55,7 @@ watch(() => [props.form, props.form.project_id, props.options?.current_academic_
   const priorTerm = raw.replace(/.*?\d{4}\s*[-—–至]\s*\d{4}/u, '').match(/(?:第?\s*([12一二])(?:学期)?|([春秋])季?(?:学期)?)/u);
   legacyTerm.value = raw && (!priorYear || !priorTerm) ? raw : '';
   const current = props.options?.current_academic_term || {};
+  form.budget_year ||= current.budget_year || '';
   f.academic_year ||= priorYear ? priorYear[1]+'-'+priorYear[2] : raw ? '' : current.academic_year || '';
   if (projectYear.value) f.academic_year = projectYear.value;
   f.semester ||= priorTerm ? (['1','一','秋'].includes(priorTerm[1]||priorTerm[2])?'1':'2') : raw ? '' : current.semester || '';
@@ -176,7 +177,8 @@ async function addFiles(event) {
 
       <section class="impl-section">
         <div class="impl-heading"><h3>实习经费</h3><span v-if="readonly" class="impl-total">总金额 <strong>{{ totalBudget }}</strong> 元</span></div>
-        <PracticeImplementationBudget v-if="!readonly" :request="request" :project-id="form.project_id" :entity-id="form.id" :academic-year="fields.academic_year" :amount="totalBudget" :invalid-amount="invalidAmount" :line-count="fields.expenses?.length || 0" @blocked="emit('budget-blocked', $event)" />
+        <p v-if="readonly" class="impl-note">预算年度　{{ form.budget_year ? form.budget_year + ' 年' : '未记录' }}</p>
+        <PracticeImplementationBudget v-else v-model:budget-year="form.budget_year" :request="request" :project-id="form.project_id" :entity-id="form.id" :academic-year="fields.academic_year" :amount="totalBudget" :invalid-amount="invalidAmount" :line-count="fields.expenses?.length || 0" @blocked="emit('budget-blocked', $event)" />
         <table v-if="fields.expenses?.length" class="impl-table impl-expenses" aria-label="实习经费明细">
           <thead><tr><th scope="col">费用名称</th><th scope="col">金额（元）</th><th v-if="!readonly" scope="col" class="impl-action-col">操作</th></tr></thead>
           <tbody>

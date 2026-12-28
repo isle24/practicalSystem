@@ -231,7 +231,7 @@ defineExpose({ reload });
       </details>
       <details v-if="entityType === 'practice_expense_plan'" :open="!collapseSnapshots && instance.id === current?.id">
         <summary>查看本轮经费使用计划</summary>
-        <p>{{ workflowSnapshot(instance).dep_name }} · {{ workflowSnapshot(instance).academic_year }} 学年 · 第 {{ workflowSnapshot(instance).version_no }} 版 · 合计 {{ formatBudgetAmount(workflowSnapshot(instance).total_cents) }} 元</p>
+        <p>{{ workflowSnapshot(instance).dep_name }} · {{ workflowSnapshot(instance).budget_year || workflowSnapshot(instance).academic_year?.slice(0,4) }} 年预算 · 关联 {{ workflowSnapshot(instance).academic_year }} 学年 · 第 {{ workflowSnapshot(instance).version_no }} 版 · 合计 {{ formatBudgetAmount(workflowSnapshot(instance).total_cents) }} 元</p>
         <ExpensePlanRows :rows="workflowSnapshot(instance).rows || []" storage-key="expense-workflow-plan-lines" />
       </details>
       <details v-if="entityType === 'social_practice_implementation'" :open="!collapseSnapshots && instance.id === current?.id">

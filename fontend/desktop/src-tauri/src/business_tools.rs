@@ -5,20 +5,22 @@ use crate::{
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use zeroize::Zeroizing;
 
 pub struct Tools {
     pub access: Zeroizing<String>,
-    pub refresh: Zeroizing<String>,
-    pub expires: Option<Instant>,
+    refresh: Zeroizing<String>,
+    expires: Option<SystemTime>,
+    refresh_expires: Option<SystemTime>,
     pub task: String,
-    pub task_expires: Option<Instant>,
+    task_expires: Option<SystemTime>,
     pub blocked: bool,
     scope: Value,
     pub connection: Value,
     capabilities: Vec<Value>,
+    policy_revision: Option<u64>,
     checked: Option<Instant>,
     retry_at: Option<Instant>,
 }
@@ -28,11 +30,13 @@ impl Default for Tools {
             access: Zeroizing::new(String::new()),
             refresh: Zeroizing::new(String::new()),
             expires: None,
+            refresh_expires: None,
             task: String::new(),
             task_expires: None,
             blocked: false,
             scope: Value::Null,
             capabilities: vec![],
+            policy_revision: None,
             connection: json!({"state":"idle","message":"登录后自动连接学校业务工具","capability_count":0,"action":"connect"}),
             checked: None,
             retry_at: None,
@@ -40,10 +44,47 @@ impl Default for Tools {
     }
 }
 impl Tools {
-    pub fn bind(&mut self, scope: &Value) {
-        if self.scope != *scope {
+    pub fn bind(&mut self, scope: &Value, connection: &Connection) {
+        let context = connection
+            .operation_context
+            .as_ref()
+            .unwrap_or(&Value::Null);
+        let identity = json!([scope, context["role_id"], context["device_jti"]]);
+        if self.scope != identity {
             *self = Self::default();
-            self.scope = scope.clone();
+            self.scope = identity;
+        }
+    }
+    fn clear_session(&mut self) {
+        self.access = Zeroizing::default();
+        self.refresh = Zeroizing::default();
+        self.expires = None;
+        self.refresh_expires = None;
+        self.task.clear();
+        self.task_expires = None;
+        self.capabilities.clear();
+        self.checked = None;
+    }
+    pub fn timeout(&mut self) {
+        let stage = self.connection["stage"]
+            .as_str()
+            .unwrap_or("session")
+            .to_owned();
+        self.failure(
+            &stage,
+            ApiFailure::new(0, "connect_timeout", "学校业务服务响应超时"),
+        );
+    }
+    pub fn begin_turn(&mut self) {
+        if !self.blocked
+            && self.connection["state"] != "task_budget_exhausted"
+            && self.task_expires.is_some_and(|at| at <= SystemTime::now())
+        {
+            self.task.clear();
+            self.task_expires = None;
+            if self.connection["state"] == "task_expired" {
+                self.resume(false);
+            }
         }
     }
     pub fn status(&self) -> Value {
@@ -65,12 +106,21 @@ impl Tools {
         }
         let manage = policy["can_manage_cli"] == true;
         self.connection["can_manage_cli"] = json!(manage);
-        if self.blocked {
+        if self.blocked || self.connection["state"] == "task_budget_exhausted" {
             return;
         }
         if policy["state"] == "error" {
-            self.connection = json!({"state":"error","stage":"capabilities","error":policy["error"],"message":policy["message"],"capability_count":0,"action":"retry","can_manage_cli":manage});
+            self.connection = json!({"state":"error","stage":"policy","error":policy["error"],"message":policy["message"],"action":"retry","can_manage_cli":manage});
         } else if let Some(reason) = policy["reason"].as_str() {
+            if policy["revision"]
+                .as_u64()
+                .is_some_and(|revision| Some(revision) != self.policy_revision)
+                || policy["available_count"]
+                    .as_u64()
+                    .is_some_and(|count| count != self.capabilities.len() as u64)
+            {
+                self.checked = None;
+            }
             match reason {
                 "school_disabled" | "no_school_capabilities" | "account_no_capabilities" => {
                     self.capabilities.clear();
@@ -80,8 +130,7 @@ impl Tools {
                 "ready"
                     if ["disabled", "no_capabilities", "binding_required"]
                         .contains(&self.connection["state"].as_str().unwrap_or(""))
-                        || self.connection["stage"] == "capabilities"
-                            && self.connection["error"] == "invalid_policy" =>
+                        || self.connection["stage"] == "policy" =>
                 {
                     self.connection = json!({"state":"idle","message":"学校业务授权已更新，正在自动连接","action":"connect","can_manage_cli":manage});
                 }
@@ -90,12 +139,8 @@ impl Tools {
         }
     }
     pub fn resume(&mut self, fresh_task: bool) {
-        if ["authorization_required"].contains(&self.connection["state"].as_str().unwrap_or("")) {
-            self.access = Zeroizing::new(String::new());
-            self.refresh = Zeroizing::new(String::new());
-            self.expires = None;
-            self.task.clear();
-            self.task_expires = None;
+        if self.connection["state"] == "authorization_required" {
+            self.clear_session();
         }
         if fresh_task {
             self.task.clear();
@@ -136,9 +181,24 @@ impl Tools {
             "task" => "准备业务任务",
             _ => "读取业务能力",
         };
-        let message = format!("{label}未完成：{}", failure.message);
-        self.retry_at = Some(Instant::now() + Duration::from_secs(failure.retry_after.max(5)));
-        self.connection = json!({"state":state,"stage":stage,"error":failure.code,"message":message,"http_status":failure.status,"action":action,"can_manage_cli":manage});
+        let transient = action == "retry"
+            && (matches!(failure.status, 408 | 429 | 500..=599)
+                || matches!(
+                    failure.code.as_str(),
+                    "network_error" | "connect_timeout" | "response_read_failed"
+                ));
+        let message = format!(
+            "{label}未完成：{}{}",
+            failure.message,
+            if transient {
+                "，将自动重试连接"
+            } else {
+                ""
+            }
+        );
+        self.retry_at = (transient || failure.retry_after > 0)
+            .then(|| Instant::now() + Duration::from_secs(failure.retry_after.clamp(5, 86400)));
+        self.connection = json!({"state":state,"stage":stage,"error":failure.code,"message":message,"http_status":failure.status,"action":action,"auto_retry":transient,"can_manage_cli":manage});
         self.checked = Some(Instant::now());
         message
     }
@@ -173,7 +233,12 @@ async fn api(
         )
         .header("x-cli-operation-version", "1")
         .timeout(Duration::from_secs(20));
-    if path != "api/cli/token/refresh" {
+    if path == "api/cli/token/refresh" {
+        request = request.header(
+            reqwest::header::ORIGIN,
+            connection.origin.origin().ascii_serialization(),
+        );
+    } else {
         request = request.bearer_auth(state.access.as_str());
     }
     if method == "POST" {
@@ -196,6 +261,63 @@ fn token(value: &Value, field: &str, prefix: &str) -> Result<Zeroizing<String>, 
     Ok(Zeroizing::new(value.into()))
 }
 
+async fn ensure_session(
+    connection: &Connection,
+    scope: &Value,
+    state: &mut Tools,
+    client: &reqwest::Client,
+) -> Result<(), ApiFailure> {
+    let now = SystemTime::now();
+    if state.refresh_expires.is_some_and(|at| at <= now) {
+        state.clear_session();
+    }
+    let value = if state.access.is_empty() {
+        school_api::client_agent_session(connection, &uuid::Uuid::new_v4().to_string()).await?
+    } else if state
+        .expires
+        .is_none_or(|at| at <= now + Duration::from_secs(30))
+    {
+        api(
+            client,
+            connection,
+            state,
+            "POST",
+            "api/cli/token/refresh",
+            &json!({"refresh_token":state.refresh.as_str()}),
+        )
+        .await?
+    } else {
+        return Ok(());
+    };
+    let role = connection
+        .operation_context
+        .as_ref()
+        .and_then(|context| context["role_id"].as_u64());
+    if value["account"]["id"] != scope["account_id"]
+        || value["school"]["id"] != scope["school_id"]
+        || role.is_some_and(|id| value["account"]["role_id"] != id)
+    {
+        return Err(ApiFailure::new(
+            403,
+            "account_mismatch",
+            "授权结果与当前学校账号或角色不匹配",
+        ));
+    }
+    let access = token(&value, "access_token", "cli_at_")?;
+    let refresh = token(&value, "refresh_token", "cli_rt_")?;
+    let ttl = value["expires_in"]
+        .as_u64()
+        .filter(|v| *v > 0 && *v <= 86400)
+        .ok_or_else(|| ApiFailure::new(0, "invalid_response", "学校会话有效期不正确"))?;
+    state.access = access;
+    state.refresh = refresh;
+    state.expires = Some(now + Duration::from_secs(ttl));
+    state.refresh_expires = value["refresh_expires_in"]
+        .as_u64()
+        .and_then(|ttl| now.checked_add(Duration::from_secs(ttl)));
+    Ok(())
+}
+
 pub async fn connect(
     connection: &Connection,
     scope: &Value,
@@ -204,7 +326,7 @@ pub async fn connect(
     need_task: bool,
     explicit: bool,
 ) -> Result<Value, String> {
-    state.bind(scope);
+    state.bind(scope, connection);
     if state.blocked {
         state.paused();
         return Err(state.connection["message"]
@@ -212,7 +334,10 @@ pub async fn connect(
             .unwrap_or("业务调用已暂停")
             .into());
     }
+    let retry = state.connection["auto_retry"] == true
+        && state.retry_at.is_some_and(|at| at <= Instant::now());
     if !explicit
+        && !retry
         && !["idle", "ready", "connecting"]
             .contains(&state.connection["state"].as_str().unwrap_or(""))
     {
@@ -225,6 +350,9 @@ pub async fn connect(
         && !explicit
         && state.connection["state"] == "ready"
         && state
+            .expires
+            .is_some_and(|at| at > SystemTime::now() + Duration::from_secs(30))
+        && state
             .checked
             .is_some_and(|at| at.elapsed() < Duration::from_secs(30))
     {
@@ -233,73 +361,44 @@ pub async fn connect(
     state.connection["state"] = json!("connecting");
     state.connection["stage"] = json!("session");
     let result = async {
-        if state.access.is_empty() {
-            let value =
-                school_api::client_agent_session(connection, &uuid::Uuid::new_v4().to_string())
-                    .await
-                    .map_err(|e| ("session", e))?;
-            if value["account"]["id"] != scope["account_id"]
-                || value["school"]["id"] != scope["school_id"]
-            {
-                return Err((
-                    "session",
-                    ApiFailure::new(403, "account_mismatch", "授权结果与当前学校账号不匹配"),
-                ));
-            }
-            let access = token(&value, "access_token", "cli_at_").map_err(|e| ("session", e))?;
-            let refresh = token(&value, "refresh_token", "cli_rt_").map_err(|e| ("session", e))?;
-            let ttl = value["expires_in"]
-                .as_u64()
-                .filter(|v| *v > 0 && *v <= 86400)
-                .ok_or_else(|| {
-                    (
-                        "session",
-                        ApiFailure::new(0, "invalid_response", "学校会话有效期不正确"),
-                    )
-                })?;
-            state.access = access;
-            state.refresh = refresh;
-            state.expires = Some(Instant::now() + Duration::from_secs(ttl));
-        } else if state
+        let reused = state
             .expires
-            .is_none_or(|at| at <= Instant::now() + Duration::from_secs(30))
-        {
-            let value = api(
-                client,
-                connection,
-                state,
-                "POST",
-                "api/cli/token/refresh",
-                &json!({"refresh_token":state.refresh.as_str()}),
-            )
+            .is_some_and(|at| at > SystemTime::now() + Duration::from_secs(30));
+        ensure_session(connection, scope, state, client)
             .await
             .map_err(|e| ("session", e))?;
-            let access = token(&value, "access_token", "cli_at_").map_err(|e| ("session", e))?;
-            let refresh = token(&value, "refresh_token", "cli_rt_").map_err(|e| ("session", e))?;
-            let ttl = value["expires_in"]
-                .as_u64()
-                .filter(|v| *v > 0 && *v <= 86400)
-                .ok_or_else(|| {
-                    (
-                        "session",
-                        ApiFailure::new(0, "invalid_response", "学校续期有效期不正确"),
-                    )
-                })?;
-            state.access = access;
-            state.refresh = refresh;
-            state.expires = Some(Instant::now() + Duration::from_secs(ttl));
-        }
         state.connection["stage"] = json!("capabilities");
-        let catalog = api(
+        let mut catalog = api(
             client,
             connection,
             state,
             "GET",
             "api/cli/capabilities",
-            &json!({}),
+            &Value::Null,
         )
-        .await
-        .map_err(|e| ("capabilities", e))?;
+        .await;
+        if reused
+            && catalog
+                .as_ref()
+                .is_err_and(|e| e.status == 401 && e.code == "invalid_token")
+        {
+            state.expires = None;
+            state.connection["stage"] = json!("session");
+            ensure_session(connection, scope, state, client)
+                .await
+                .map_err(|e| ("session", e))?;
+            state.connection["stage"] = json!("capabilities");
+            catalog = api(
+                client,
+                connection,
+                state,
+                "GET",
+                "api/cli/capabilities",
+                &Value::Null,
+            )
+            .await;
+        }
+        let catalog = catalog.map_err(|e| ("capabilities", e))?;
         let items = catalog["items"]
             .as_array()
             .filter(|items| items.len() <= 1000)
@@ -337,6 +436,7 @@ pub async fn connect(
             }
         }
         state.capabilities = items.clone();
+        state.policy_revision = catalog["policy_revision"].as_u64();
         if items.is_empty() {
             return Err((
                 "capabilities",
@@ -350,7 +450,7 @@ pub async fn connect(
         if need_task {
             state.connection["stage"] = json!("task");
             if !state.task.is_empty() {
-                if state.task_expires.is_none_or(|at| at <= Instant::now()) {
+                if state.task_expires.is_none_or(|at| at <= SystemTime::now()) {
                     return Err((
                         "task",
                         ApiFailure::new(
@@ -414,7 +514,7 @@ pub async fn connect(
                         )
                     })?;
                 state.task = id.into();
-                state.task_expires = Some(Instant::now() + Duration::from_secs(ttl));
+                state.task_expires = Some(SystemTime::now() + Duration::from_secs(ttl));
             }
         }
         Ok(json!(state.capabilities))

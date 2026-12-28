@@ -1,8 +1,25 @@
-use super::{http_failure, Failure, Progress, ReplyFormat};
+use super::{http_failure, usage_counts, Failure, Progress, ReplyFormat};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const LIMIT: usize = 4 * 1024 * 1024;
+const LIMIT: usize = 8 * 1024 * 1024;
+
+fn pending_thought(text: &str) -> &str {
+    let text = text.trim_start();
+    if "<think>".starts_with(text)
+        || "<tool_call>".starts_with(text)
+        || text.starts_with("<tool_call>")
+    {
+        return "";
+    }
+    let raw = text.strip_prefix("<think>").unwrap_or(text);
+    for i in (1.."</think>".len()).rev() {
+        if let Some(prefix) = raw.strip_suffix(&"</think>"[..i]) {
+            return prefix;
+        }
+    }
+    raw
+}
 
 #[derive(Default)]
 struct ToolCall {
@@ -65,16 +82,11 @@ impl Parts {
                 return (answer.trim_start_matches(['\r', '\n']), reasoning);
             }
             if !implicit || text.starts_with("<think>") || finish == Some("length") {
-                let mut thought = raw;
-                if finish.is_none() {
-                    for i in (1.."</think>".len()).rev() {
-                        if let Some(prefix) = raw.strip_suffix(&"</think>"[..i]) {
-                            thought = prefix;
-                            break;
-                        }
-                    }
-                }
-                reasoning.push_str(thought);
+                reasoning.push_str(if finish.is_none() {
+                    pending_thought(text)
+                } else {
+                    raw
+                });
                 return ("", reasoning);
             }
             if finish.is_none() {
@@ -98,6 +110,7 @@ impl Parts {
 #[derive(Default)]
 struct Completion {
     parts: Parts,
+    preview: String,
     format: ReplyFormat,
     calls: BTreeMap<usize, ToolCall>,
     usage: Value,
@@ -143,11 +156,15 @@ impl Completion {
         if frame["error"].is_object() {
             let failure = http_failure(400, &frame, false);
             return Err(
-                if (!self.parts.text.is_empty()
+                if (!self.preview.is_empty()
+                    || self.usage.is_object()
+                    || self.buffered.is_some()
+                    || !self.parts.text.is_empty()
                     || !self.parts.reasoning.is_empty()
                     || !self.parts.summary.is_empty()
                     || !self.calls.is_empty())
-                    && failure.unsupported_stream()
+                    && (failure.unsupported_stream()
+                        || failure.code == "stream_options_unsupported")
                 {
                     Failure::new("stream_interrupted")
                 } else {
@@ -159,8 +176,23 @@ impl Completion {
             progress(Progress::Buffered);
             return Ok(false);
         }
+        if let Some(prefix) = frame["agent_prefix"]
+            .as_str()
+            .filter(|_| key.is_empty() && self.format.qwen)
+        {
+            self.preview.push_str(prefix);
+            progress(Progress::Preview(pending_thought(&self.preview)));
+        }
         if frame["usage"].is_object() {
-            self.usage = frame["usage"].clone();
+            let counts = usage_counts(&frame["usage"]);
+            if let Value::Object(fields) = counts {
+                for (key, count) in fields {
+                    self.usage[key] = count;
+                }
+            }
+            if self.usage.is_object() {
+                progress(Progress::Usage(&self.usage));
+            }
         }
         let choice = &frame["choices"][0];
         if choice["message"].is_object() {
@@ -176,7 +208,20 @@ impl Completion {
         self.parts.append(delta);
         if self.parts.text.len() != before.0 || self.parts.reasoning.len() != before.1 {
             let (text, reasoning) = self.parts.split(self.format, None);
-            if !reasoning.is_empty() && (text.is_empty() || self.parts.reasoning.len() != before.1)
+            let close = self.parts.text.find("</think>");
+            if self.format.qwen
+                && self.format.thinking
+                && text.is_empty()
+                && reasoning.is_empty()
+                && close.is_none()
+            {
+                let pending = pending_thought(&self.parts.text);
+                progress(Progress::Preview(&public_text(pending, key, false)));
+            }
+            if !reasoning.is_empty()
+                && (text.is_empty()
+                    || self.parts.reasoning.len() != before.1
+                    || close.is_some_and(|offset| offset + "</think>".len() > before.0))
             {
                 progress(Progress::Thinking(
                     &public_text(&reasoning, key, false),
@@ -242,7 +287,10 @@ impl Completion {
     }
 
     fn finish(self) -> Result<Value, Failure> {
-        if let Some(buffered) = self.buffered {
+        if let Some(mut buffered) = self.buffered {
+            if self.usage.is_object() {
+                buffered["usage"] = self.usage;
+            }
             return Ok(buffered);
         }
         let mut reason = self

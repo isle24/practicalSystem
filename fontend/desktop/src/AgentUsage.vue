@@ -2,7 +2,8 @@
   <details class="agent-usage" @keydown.esc.stop="closeDetails" @focusout="closeWhenFocusLeaves">
     <summary title="展开 Token 用量详情">
       <Gauge :size="14" aria-hidden="true" />
-      <span>{{ contextPercent ? '上下文 ' + contextPercent : totalLabel }}</span>
+      <span aria-live="off">{{ totalLabel }}</span>
+      <span v-if="contextPercent" class="usage-context">· 上下文 {{ contextPercent }}</span>
       <ChevronUp :size="13" class="usage-chevron" aria-hidden="true" />
     </summary>
     <div v-if="turn || totals" class="usage-details">
@@ -11,9 +12,10 @@
         <span v-if="Number.isSafeInteger(turn.tool_calls)">{{ format(turn.tool_calls) }} 次工具调用</span>
         <span v-if="outputRate !== null">{{ rate.format(outputRate) }} Token/s</span>
         <span v-if="cacheRate !== null">缓存命中 {{ rate.format(cacheRate) }}%</span>
+        <span v-if="turn.reasoning?.tokens">输出中含 {{ count(turn, 'reasoning') }} 个思考 Token</span>
       </p>
       <table>
-        <thead><tr><th>统计范围</th><th>输入</th><th>输出</th><th>合计</th></tr></thead>
+        <thead><tr><th scope="col">统计范围</th><th scope="col">输入</th><th scope="col">输出</th><th scope="col">合计</th></tr></thead>
         <tbody>
           <tr v-if="turn">
             <th scope="row">本次运行</th>
@@ -59,10 +61,14 @@ const cumulative = computed(() => {
   return values;
 });
 const totalLabel = computed(() => {
-  const total = cumulative.value?.total;
-  if (!total?.reports) return cumulative.value?.calls ? 'Token 用量未报告' : 'Token 用量';
+  const data = props.turn || cumulative.value;
+  const total = data?.total;
+  if (!total?.reports) {
+    if (props.running && !props.turn) return '等待 Token 用量';
+    return data?.calls ? 'Token 用量未报告' : 'Token 用量';
+  }
   const amount = total.tokens >= 10000 ? compact.format(total.tokens) : format(total.tokens);
-  return `会话 ${amount} Token${total.reports < cumulative.value.calls ? '（部分）' : ''}`;
+  return `${props.turn ? '本轮' : '会话'} ${amount} Token${total.reports < data.calls ? '（部分）' : ''}`;
 });
 const outputRate = computed(() => Number.isFinite(props.turn?.output_rate) ? props.turn.output_rate : null);
 const cacheRate = computed(() => Number.isFinite(props.turn?.cache_hit_percent) ? props.turn.cache_hit_percent : null);
@@ -104,6 +110,7 @@ function closeWhenFocusLeaves(event) {
 .agent-usage summary::-webkit-details-marker { display: none; }
 .usage-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .agent-usage summary svg { flex: none; }
+@media (max-width: 1120px) { .usage-context { display: none; } }
 .agent-usage[open] .usage-chevron { transform: rotate(180deg); }
 .usage-details {
   position: absolute;

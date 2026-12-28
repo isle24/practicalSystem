@@ -31,7 +31,10 @@ const manifest = (base, paths) => JSON.stringify({
 const menus = JSON.parse(readFileSync(menusPath, 'utf8'));
 if (!Array.isArray(menus) || !menus.length || new Set(menus.map(item => item.key)).size !== menus.length) throw Error('Invalid operation guide catalog');
 const lines = ['# 菜单操作说明', '', '先按菜单名称或 key 定位说明；页面功能不等于 CLI 已开放能力。实际按钮、状态及权限以当前学校页面和实时能力目录为准。说明本身不授予权限。', '', '## 菜单索引', ''];
-for (const item of menus) lines.push(`- ${item.title}：\`${item.key}\``);
+for (const item of menus) {
+  const aliases = item.aliases?.length ? `（${item.aliases.join('、')}）` : '';
+  lines.push(`- ${item.title}${aliases}：\`${item.key}\``);
+}
 for (const item of menus) {
   if (!item.key || !item.title || !item.purpose || !Array.isArray(item.steps) || !item.steps.length || item.steps.some(step => !step.action || !step.expected || !step.next)) throw Error(`Incomplete operation guide: ${item.key}`);
   lines.push('', `## ${item.title}`, '', `菜单 key：\`${item.key}\``, '', `用途：${item.purpose}`, '', '开始前：', ...item.prerequisites.map(value => `- ${value}`), '', '操作步骤：');
@@ -45,8 +48,14 @@ const workflowTarget = join(desktop, 'references/workflows.md');
 const sourcesAvailable = existsSync(workflowSource);
 if (!sourcesAvailable && !check) throw Error('CLI Skill source is required to generate resources');
 const workflow = sourcesAvailable ? canonicalText(readFileSync(workflowSource)) : null;
-const workflowBytes = check ? readFileSync(workflowTarget).length : workflow.length;
-if (readFileSync(join(desktop, 'SKILL.md')).length + workflowBytes + 128 > 32768) throw Error('Built-in Skill exceeds 32 KiB context budget');
+const sections = (workflow || canonicalText(readFileSync(workflowTarget))).toString().split('\n## ').slice(1);
+const titles = sections.map(s => s.split('\n', 1)[0].trim());
+if (titles[0] !== '每次任务的顺序' || titles.length < 2 || new Set(titles).size !== titles.length
+  || sections.some((s, i) => !titles[i] || Buffer.byteLength(titles[i]) > 240 || Buffer.byteLength(s) > 64 * 1024)) {
+  throw Error('Invalid workflow sections');
+}
+const promptBytes = Buffer.byteLength(sections[0] + titles.slice(1).join('、'));
+if (readFileSync(join(desktop, 'SKILL.md')).length + promptBytes + 128 > 32768) throw Error('Built-in Skill exceeds 32 KiB context budget');
 const schoolResources = ['SKILL.md', 'references/workflows.md', 'references/menu-guides.json'];
 if (sourcesAvailable) {
   write(join(skill, 'references/menu-guides.md'), menuMarkdown);

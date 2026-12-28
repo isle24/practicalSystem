@@ -14,7 +14,7 @@
       <section v-for="section in sections" :key="section.key" class="profile-section">
         <h3>{{ section.name }}
           <small v-if="section.key === 'budget' && total != null">七项预算合计 {{ total }} 元</small>
-          <small v-if="section.key === 'reception'">按预算学年起始年统计，已通过的实施表合计优先于历史人数。</small>
+          <small v-if="section.key === 'reception'">按关联学年起始年统计，已通过的实施表合计优先于历史人数。</small>
         </h3>
         <dl class="profile-values">
           <div v-for="field in section.items" :key="field.label" :class="{ wide: field.wide }">
@@ -31,7 +31,7 @@
     <div v-else :key="active" class="internship-detail-scroll">
       <section v-if="active === 'records'" class="profile-records">
         <strong>年度接纳人数（只读）</strong>
-        <p>按实施表预算学年起始年统计。该年度有已通过的实施表时，使用审批合计。</p>
+        <p>按实施表关联学年起始年统计。该年度有已通过的实施表时，使用审批合计。</p>
         <div class="profile-values">
           <article v-for="field in receptionFields(statistics)" :key="field.label">
             <span>{{ field.label }}</span><b>{{ field.value }}</b>

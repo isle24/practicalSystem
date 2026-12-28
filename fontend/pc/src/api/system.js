@@ -536,6 +536,13 @@ export function moveDepartment(depId, targetId) {
   });
 }
 
+export function setDepartmentStatus(depId, flag) {
+  return request('/archive/set-department-status', {
+    method: 'POST',
+    body: JSON.stringify({ dep_id: depId, flag }),
+  });
+}
+
 export function deleteArchiveItem(payload) {
   return request('/archive/delete', {
     method: 'POST',

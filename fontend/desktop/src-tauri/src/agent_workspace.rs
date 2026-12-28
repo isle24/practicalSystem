@@ -32,14 +32,14 @@ struct BuiltinSkill {
 const SCHOOL_SKILL: BuiltinSkill = BuiltinSkill {
     id: "builtin-practical-system",
     name: "实习实践系统",
-    description: "本项目内置流程、逐菜单操作说明与已授权工具。",
+    description: "查找菜单、操作步骤与业务流程，使用当前学校账号已授权的工具。",
     extensions: &[],
     content: include_str!("../../agent/skills/practical-system/SKILL.md"),
     resources: &[
         SkillResource {
             path: "references/workflows.md",
-            content: include_str!("../../agent/skills/practical-system/references/workflows.md"),
-            in_prompt: true,
+            content: crate::project_guides::WORKFLOWS,
+            in_prompt: false,
         },
         SkillResource {
             path: "references/menu-guides.json",
@@ -281,6 +281,7 @@ pub fn history_for_scope(history: &Value, scope: &Value) -> Value {
         let owner = message.remove("activity_scope");
         if owner.as_ref() != Some(scope) {
             message.remove("activity");
+            message.remove("usage");
             message.remove("activity_run_id");
             message.remove("activity_contains_reply");
             if owner.is_some() && message.contains_key("run_status") {
@@ -420,7 +421,7 @@ pub fn write_project_file(
 
 pub fn record_usage(conversation: &mut Value, usage: &Value) {
     let totals = &mut conversation["usage_total"];
-    for field in ["input", "output", "total"] {
+    for field in ["input", "output", "total", "reasoning"] {
         for key in ["tokens", "reports"] {
             totals[field][key] = json!(
                 totals[field][key].as_u64().unwrap_or(0) + usage[field][key].as_u64().unwrap_or(0)
@@ -920,7 +921,11 @@ pub fn context(data: &Value) -> Value {
     }
     let builtin_enabled = school_skill_enabled(data);
     let builtin_skill = if builtin_enabled {
-        SCHOOL_SKILL.instructions()
+        format!(
+            "{}\n\n{}",
+            SCHOOL_SKILL.instructions(),
+            crate::project_guides::instructions()
+        )
     } else {
         String::new()
     };

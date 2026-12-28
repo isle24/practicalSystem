@@ -1818,7 +1818,7 @@ async fn lock_session(state: &GatewayState, manual: bool) -> Result<serde_json::
             let _ = window.set_focus();
         }
     }
-    crate::client_agent::cancel_owner(&state.owner);
+    crate::client_agent::lock_owner(&state.app, &state.owner);
     {
         let mut cancel = state.authorization_cancel.lock().await;
         cancel.cancel();

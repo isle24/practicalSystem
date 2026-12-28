@@ -37,15 +37,15 @@ watch(() => props.collegeDetails, visible => {
 async function load(y=year.value, id=department.value) {
   const ticket = ++revision; busy.value = true; message.value = '';
   const params = new URLSearchParams();
-  if (y) params.set('academic_year',y);
+  if (y) params.set('budget_year',y);
   if (id) params.set('dep_id',id);
   try {
     const data = await props.request('/practice-budget/matrix?'+params);
     if (ticket!==revision) return;
     const choices = listDepartments(data, 'expense');
-    if (id && !choices.some(d => Number(d.dep_id) === id)) return load(data.academic_year, 0);
+    if (id && !choices.some(d => Number(d.dep_id) === id)) return load(data.budget_year, 0);
     matrix.value = data;
-    year.value = data.academic_year;
+    year.value = data.budget_year;
     department.value = Number(id || (data.departments.length === 1 && choices.length ? choices[0].dep_id : 0));
     const target = !props.collegeDetails && department.value ? department.value : openDepartment.value;
     openDepartment.value = choices.some(c => Number(c.dep_id) === target) ? target : Number(choices[0]?.dep_id || 0);
@@ -64,7 +64,7 @@ onMounted(()=>load()); onBeforeUnmount(()=>revision++);
     <p v-if="busy && !matrix" class="expense-ledger-status">正在读取经费使用计划…</p>
     <template v-if="matrix">
       <div v-if="!collegeDetails || !selected" class="expense-ledger-toolbar expense-plan-filters">
-        <label class="expense-ledger-filter">预算学年<select :value="year" :disabled="busy || locked" @change="load($event.target.value, 0)"><option v-for="y in matrix.years" :key="y">{{ y }}</option></select></label>
+        <label class="expense-ledger-filter">预算年度（自然年）<select :value="year" :disabled="busy || locked" @change="load($event.target.value, 0)"><option v-for="y in matrix.budget_years" :key="y" :value="y">{{ y }} 年</option></select></label>
         <label v-if="!collegeDetails" class="expense-ledger-filter">学院范围<select :value="department" :disabled="busy || locked" @change="selectDepartment(Number($event.target.value))">
           <option v-if="matrix.departments.length !== 1 || !departmentOptions.length" :value="0">全部可见学院</option>
           <option v-for="dep in departmentOptions" :key="dep.dep_id" :value="dep.dep_id">{{ dep.dep_name }}</option>
@@ -72,8 +72,8 @@ onMounted(()=>load()); onBeforeUnmount(()=>revision++);
       </div>
       <div v-if="!collegeDetails" class="expense-ledger-block">
         <header class="expense-ledger-head"><div><h3>经费汇总</h3><span>附件 3 · {{ matrix.colleges.length }} 个学院 · {{ matrix.columns.length }} 门课程 · 金额单位为元</span><span>此处汇总课程计划。点击学院名称查看实施占用和可用余额。</span></div></header>
-        <p v-if="!matrix.configured" class="expense-ledger-status">本学年尚未核定。学院额度按计算人数试算，请先在「实践经费预算」核定。</p>
-        <ExpenseExcelTools kind="plan" :request="request" :filters="{academic_year:year,dep_id:department}" :can-import="canManage && matrix.configured" :disabled="busy || locked" @imported="refresh" />
+        <p v-if="!matrix.configured" class="expense-ledger-status">本年度尚未核定。学院额度按计算人数试算，请先在「实践经费预算」核定。</p>
+        <ExpenseExcelTools kind="plan" :request="request" :filters="{budget_year:year,dep_id:department}" :can-import="canManage && matrix.configured" :disabled="busy || locked" @imported="refresh" />
         <ExpenseLedgerTable storage-key="expense-plan-matrix" :columns="columns" :rows="matrix.colleges" row-key="dep_id" empty-text="当前范围没有可见学院。">
           <template #dep_name="{row}"><button type="button" class="expense-ledger-link" :disabled="busy || locked" :title="'查看' + row.dep_name + '经费明细'"
             @click="openDepartment=Number(row.dep_id); emit('open-college')">{{ row.dep_name }}</button></template>
@@ -88,10 +88,10 @@ onMounted(()=>load()); onBeforeUnmount(()=>revision++);
       </div>
       <p v-if="collegeDetails && !selected" class="expense-ledger-status">当前范围没有可见学院。</p>
       <ExpensePlanSheet v-if="selected && (collegeDetails || locked)" v-show="collegeDetails" ref="sheet" :key="year+':'+selected.dep_id" :request="request" :account-id="accountId" :backend-url="backendUrl" :college="selected"
-        :year="year" :years="matrix.years" :loading="busy" @locked="locked=$event" @changed="load()">
+        :year="year" :academic-year="matrix.academic_year" :years="matrix.years" :loading="busy" @locked="locked=$event" @changed="load()">
         <template #filters>
-          <label class="expense-ledger-filter">预算学年<select :value="year" :disabled="busy || locked" @change="load($event.target.value, 0)">
-            <option v-for="y in matrix.years" :key="y" :value="y">{{ y }}</option>
+          <label class="expense-ledger-filter">预算年度（自然年）<select :value="year" :disabled="busy || locked" @change="load($event.target.value, 0)">
+            <option v-for="y in matrix.budget_years" :key="y" :value="y">{{ y }} 年</option>
           </select></label>
           <label class="expense-ledger-filter">学院<select v-model.number="openDepartment" :disabled="busy || locked">
             <option v-if="!departmentOptions.includes(selected)" hidden :value="openDepartment">{{ selected.dep_name }}</option>

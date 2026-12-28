@@ -3,7 +3,7 @@ const samplesKey = Symbol('usageSamples');
 export function createUsage(model, capacity) {
   const metric = () => ({ tokens: 0, reports: 0 });
   return {
-    model, calls: 0, tool_calls: 0, input: metric(), output: metric(), total: metric(),
+    model, calls: 0, tool_calls: 0, input: metric(), output: metric(), total: metric(), reasoning: metric(),
     output_rate: null, cache_hit_percent: null, context_tokens: null, context_window: capacity,
     [samplesKey]: { outputTokens: 0, elapsedMs: 0, outputReports: 0, cacheHits: 0, cacheInput: 0, cacheReports: 0 },
   };
@@ -11,11 +11,13 @@ export function createUsage(model, capacity) {
 
 export function recordUsage(usage, response, elapsedMs) {
   const tokens = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
-  const input = tokens(response?.prompt_tokens);
-  const output = tokens(response?.completion_tokens);
+  const input = tokens(response?.prompt_tokens) ?? tokens(response?.input_tokens);
+  const output = tokens(response?.completion_tokens) ?? tokens(response?.output_tokens);
+  const reasoning = tokens(response?.reasoning_tokens) ?? tokens(response?.completion_tokens_details?.reasoning_tokens)
+    ?? tokens(response?.output_tokens_details?.reasoning_tokens);
   const total = tokens(response?.total_tokens) ?? (input !== null && output !== null ? input + output : null);
   usage.calls++;
-  for (const [key, value] of Object.entries({ input, output, total })) {
+  for (const [key, value] of Object.entries({ input, output, total, reasoning })) {
     if (value === null) continue;
     usage[key].tokens += value;
     usage[key].reports++;
@@ -51,6 +53,22 @@ export function recordUsage(usage, response, elapsedMs) {
   usage.cache_hit_percent = samples.cacheReports === usage.calls && samples.cacheInput > 0
     ? samples.cacheHits * 100 / samples.cacheInput : null;
   return { input, output, total };
+}
+
+// 连续用量为当前请求的累计快照，只叠加已经完成的请求。
+export function usageWithProgress(completed, snapshot, model) {
+  if (!snapshot) return completed;
+  const view = createUsage(completed?.model || model, completed?.context_window);
+  recordUsage(view, snapshot, 0);
+  if (!completed) return view;
+  view.calls += completed.calls;
+  view.tool_calls = completed.tool_calls;
+  view.cache_hit_percent = null;
+  for (const key of ['input', 'output', 'total', 'reasoning']) {
+    view[key].tokens += completed[key]?.tokens || 0;
+    view[key].reports += completed[key]?.reports || 0;
+  }
+  return view;
 }
 
 export function goalProgressTool(countTool, onProgress) {

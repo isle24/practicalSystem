@@ -2,10 +2,10 @@ export const budgetTabs = [
   ['budget', '实践经费预算'], ['plan', '经费汇总'], ['college', '经费计划表'],
 ];
 export const budgetDescriptions = {
-  budget: '按学年核对学院计算人数、在读人数与包干经费',
+  budget: '按自然年核对学院计算人数、在读人数与包干经费',
   subjects: '附件 2 · 实践经费使用方向、预算科目与报销依据',
-  plan: '附件 3 · 按学年查看各学院的课程经费汇总',
-  college: '按学年、学院核对预算并编制课程经费计划',
+  plan: '附件 3 · 按自然年查看各学院的课程经费汇总',
+  college: '按自然年、学院核对预算并编制课程经费计划',
 };
 export const formatBudgetAmount = cents => (Number(cents) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const inputBudgetAmount = cents => (Number(cents) / 100).toFixed(2);

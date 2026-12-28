@@ -9,6 +9,8 @@ mod stream;
 
 pub enum Progress<'a> {
     Buffered,
+    Preview(&'a str),
+    Usage(&'a Value),
     Text(&'a str, bool),
     Thinking(&'a str, bool, bool),
 }
@@ -225,6 +227,10 @@ fn http_failure(status: u16, value: &Value, models: bool) -> Failure {
                     "tools" | "functions" => "tools_rejected",
                     "tool_choice" | "function_call" => "tool_choice_rejected",
                     "max_tokens" | "max_completion_tokens" => "output_tokens_rejected",
+                    "stream_options"
+                    | "stream_options.continuous_usage_stats"
+                    | "stream_options.include_usage"
+                    | "continuous_usage_stats" => "stream_options_unsupported",
                     "stream" => "stream_unsupported",
                     "messages" => "messages_rejected",
                     _ => "request_invalid",
@@ -424,7 +430,10 @@ pub async fn complete(
     }
     request["model"] = json!(model);
     request["stream"] = json!(true);
-    if matches!(
+    let qwen = qwen38(model, profile);
+    if qwen {
+        request["stream_options"] = json!({"include_usage":true,"continuous_usage_stats":true});
+    } else if matches!(
         target.host_str(),
         Some("api.openai.com" | "api.deepseek.com")
     ) {
@@ -445,10 +454,16 @@ pub async fn complete(
                 .await
                 .map_err(|reason| connection_failure(&reason, https))?;
             let format = ReplyFormat {
-                qwen: qwen38(model, profile),
+                qwen,
                 thinking: request["reasoning_effort"] != "none",
             };
             match receive(response, key, format, &mut progress).await {
+                Err(failure)
+                    if failure.code == "stream_options_unsupported"
+                        && request["stream_options"].is_object() =>
+                {
+                    request.as_object_mut().unwrap().remove("stream_options");
+                }
                 Err(failure)
                     if failure.code == "stream_unsupported" && request["stream"] == true =>
                 {
@@ -520,6 +535,35 @@ pub fn finish_reply(
     Ok(value)
 }
 
+fn usage_counts(usage: &Value) -> Value {
+    let mut counts = json!({});
+    for (field, source) in [
+        ("prompt_tokens", "input_tokens"),
+        ("completion_tokens", "output_tokens"),
+        ("total_tokens", "total_tokens"),
+        ("prompt_cache_hit_tokens", "prompt_cache_hit_tokens"),
+        ("prompt_cache_miss_tokens", "prompt_cache_miss_tokens"),
+    ] {
+        if let Some(count) = usage[field].as_u64().or_else(|| usage[source].as_u64()) {
+            counts[field] = json!(count);
+        }
+    }
+    if let Some(cached) = usage["prompt_tokens_details"]["cached_tokens"]
+        .as_u64()
+        .or_else(|| usage["input_tokens_details"]["cached_tokens"].as_u64())
+    {
+        counts["prompt_tokens_details"] = json!({"cached_tokens":cached});
+    }
+    if let Some(reasoning) = usage["completion_tokens_details"]["reasoning_tokens"]
+        .as_u64()
+        .or_else(|| usage["output_tokens_details"]["reasoning_tokens"].as_u64())
+        .or_else(|| usage["reasoning_tokens"].as_u64())
+    {
+        counts["reasoning_tokens"] = json!(reasoning);
+    }
+    counts
+}
+
 fn normalize_completion(
     response: &Value,
     key: &str,
@@ -544,26 +588,8 @@ fn normalize_completion(
         calls = json!([{"type":"function","function":message["function_call"]}]);
     }
     let mut value = json!({"choices":[{"message":{"role":"assistant","content":content,"tool_calls":calls,"reasoning_content":reasoning,"reasoning_summary":parts.summary},"finish_reason":choice["finish_reason"]}]});
-    if let Some(usage) = response["usage"].as_object() {
-        let mut counts = serde_json::Map::new();
-        for field in [
-            "prompt_tokens",
-            "completion_tokens",
-            "total_tokens",
-            "prompt_cache_hit_tokens",
-            "prompt_cache_miss_tokens",
-        ] {
-            if let Some(count) = usage.get(field).and_then(Value::as_u64) {
-                counts.insert(field.into(), json!(count));
-            }
-        }
-        if let Some(cached) = response["usage"]["prompt_tokens_details"]["cached_tokens"].as_u64() {
-            counts.insert(
-                "prompt_tokens_details".into(),
-                json!({"cached_tokens":cached}),
-            );
-        }
-        value["usage"] = Value::Object(counts);
+    if response["usage"].is_object() {
+        value["usage"] = usage_counts(&response["usage"]);
     }
     redact(&mut value["choices"][0]["message"]["content"], key);
     redact(

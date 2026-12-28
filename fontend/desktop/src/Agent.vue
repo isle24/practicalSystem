@@ -158,7 +158,8 @@
           >
             <h3 :class="{ 'sr-only': message.role === 'user' }">{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
             <AgentSubtasks :tasks="message.subtasks" />
-            <AgentActivity :entries="message.activity" :origin="scope?.origin" @open-link="openMarkdownLink" @receipt="openActivityReceipt" />
+            <AgentActivity v-model:expanded="expandedActivities[message.activity_run_id || index]" :entries="message.activity"
+              :origin="scope?.origin" @open-link="openMarkdownLink" @receipt="openActivityReceipt" />
             <template v-if="message.role === 'assistant'">
               <div v-if="message.text" class="agent-markdown" v-html="message.html"
                 @click="openMarkdownLink" @auxclick="openMarkdownLink"></div>
@@ -181,6 +182,11 @@
               :aria-label="copiedIndex === index ? '已复制' : '复制回复'" :title="copiedIndex === index ? '已复制' : '复制回复'" @click="copyReply(message.text, index)">
               <component :is="copiedIndex === index ? Check : Copy" :size="14" aria-hidden="true" />
             </button>
+            <small v-if="message.usage?.total?.reports" class="message-usage">
+              <span v-if="message.usage.input?.reports">输入 {{ tokenNumber.format(message.usage.input.tokens) }}</span>
+              <span v-if="message.usage.output?.reports">输出 {{ tokenNumber.format(message.usage.output.tokens) }}</span>
+              <span>合计 {{ tokenNumber.format(message.usage.total.tokens) }} Token{{ message.usage.total.reports < message.usage.calls ? '（部分）' : '' }}</span>
+            </small>
             <template v-if="index === renderedHistory.length - 1 && ['failed', 'cancelled'].includes(message.run_status) && !busy && !prompt && !attachments.length && !selectedResourceIds.length">
               <button type="button" :disabled="blocked" @click="resumeInterrupted">继续回复</button>
               <button v-if="failedDraft?.conversation === workspace.active_conversation_id" type="button" :disabled="blocked" @click="restoreInterrupted">重新编辑</button>
@@ -190,10 +196,10 @@
           <article v-if="busy || activeText" class="message assistant">
             <h3>
               Agent
-              <span v-if="busy" class="muted"> · {{ toolStatus || '处理中' }}</span>
+              <span v-if="busy" class="muted" role="status"> · {{ toolStatus || '处理中' }}</span>
             </h3>
             <AgentSubtasks :tasks="liveSubtasks" />
-            <AgentActivity :entries="liveSteps" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
+            <AgentActivity v-model:expanded="expandedActivities[runId]" :entries="liveSteps" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
               @open-link="openMarkdownLink" @receipt="openActivityReceipt" @confirm="focusApproval" />
             <div
               v-if="activeText"
@@ -409,7 +415,7 @@
                 </div>
               </div>
             </div>
-            <AgentUsage :key="workspace.active_conversation_id" :turn="busy ? liveUsage : activeConversation?.last_usage"
+            <AgentUsage :key="workspace.active_conversation_id" :turn="busy ? currentUsage : activeConversation?.last_usage"
               :totals="activeConversation?.usage_total" :running="busy" />
             <span v-if="prompt.length >= 11000" class="composer-limit">{{ prompt.length }} / 12000</span>
           </div>
@@ -1226,6 +1232,7 @@ import AgentUsage from './AgentUsage.vue';
 import AgentFilePreview from './AgentFilePreview.vue';
 import AgentActivity from './AgentActivity.vue';
 import { storedReply } from '../agent/reply.mjs';
+import { usageWithProgress } from '../agent/run-progress.mjs';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import {
   computed,
@@ -1288,6 +1295,9 @@ const pluginGroups = computed(() => [
   { type: 'mcp', label: 'MCP 服务', icon: Cable, items: workspace.plugins.filter(item => item.type === 'mcp') }
 ]);
 const workMode = ref('chat'), attachments = ref([]), liveUsage = ref(null), liveGoal = ref(null);
+const streamUsage = ref(null);
+const currentUsage = computed(() => usageWithProgress(liveUsage.value, streamUsage.value, model.value));
+const tokenNumber = new Intl.NumberFormat('zh-CN');
 const accessMode = ref('confirm');
 const openMenu = ref('');
 const attachmentPicker = ref(null);
@@ -1328,6 +1338,7 @@ const renderedHistory = computed(() => history.value.map(message => {
 const activeMarkdown = computed(() => renderAgentMarkdown(activeText.value, scope.value?.origin));
 const liveSubtasks = ref([]);
 const liveActivity = ref([]);
+const expandedActivities = ref({});
 const liveSteps = computed(() => withoutReply(liveActivity.value, activeText.value));
 function withoutReply(entries = [], reply) {
   if (!reply || !entries.length) return entries;
@@ -1357,13 +1368,13 @@ const toolConnection = ref(null),
 const toolConnectionStates = {
   idle: '业务工具尚未连接', connecting: '正在连接业务工具', ready: '业务工具已连接',
   disabled: '业务工具未启用', no_capabilities: '当前账号无可用业务能力',
-  authorization_required: '业务工具需要学校授权', binding_required: '业务工具需要账号绑定',
+  authorization_required: '业务会话已失效', binding_required: '业务工具需要账号绑定',
   rate_limited: '业务工具连接暂受限', error: '业务工具连接失败', paused: '业务工具已暂停',
   task_expired: '业务任务已过期', task_budget_exhausted: '业务任务调用额度已用完'
 };
-const toolConnectionStage = computed(() => ({ session: '学校授权', capabilities: '读取功能', task: '准备业务任务', call: '业务调用' })[toolConnection.value?.stage] || '未记录');
+const toolConnectionStage = computed(() => ({ policy: '学校工具配置', session: '学校授权', capabilities: '读取功能', task: '准备业务任务', call: '业务调用' })[toolConnection.value?.stage] || '未记录');
 const toolConnectionTitle = computed(() => toolConnection.value
-  ? `${toolConnectionStates[toolConnection.value.state]}${['ready', 'no_capabilities'].includes(toolConnection.value.state) ? ` · ${toolConnection.value.capability_count} 项能力` : ''}`
+  ? toolConnection.value.auto_retry ? '业务工具等待重连' : `${toolConnectionStates[toolConnection.value.state]}${['ready', 'no_capabilities'].includes(toolConnection.value.state) ? ` · ${toolConnection.value.capability_count} 项能力` : ''}`
   : loading.value ? '正在读取业务工具状态' : '业务工具状态暂不可用');
 const toolConnectionMessage = computed(() => {
   const connection = toolConnection.value;
@@ -1373,7 +1384,7 @@ const toolConnectionMessage = computed(() => {
     connecting: '正在加载当前账号的学校授权功能。',
     disabled: '请在插件中启用内置学校 Skill。',
     no_capabilities: '学校已连接，当前账号尚无可调用的业务能力。',
-    authorization_required: '当前账号尚未获得所需的学校 CLI 授权。',
+    authorization_required: '请核对当前登录账号后重新连接。',
     binding_required: '请完成当前账号绑定后重新连接。',
     rate_limited: '请等待后重试连接。', error: '未能加载学校业务工具，请重试连接。',
     paused: '请按当前提示恢复业务工具连接。',
@@ -1384,12 +1395,12 @@ const toolConnectionMessage = computed(() => {
     ? `${message} 请联系学校管理员开放当前账号的 CLI 能力。` : message;
 });
 const toolConnectionTone = computed(() => toolConnection.value?.state === 'ready'
-  ? 'ready' : toolConnection.value?.state === 'connecting' ? 'connecting'
+  ? 'ready' : toolConnection.value?.state === 'connecting' || toolConnection.value?.auto_retry ? 'connecting'
     : ['idle', 'disabled'].includes(toolConnection.value?.state) || !toolConnection.value ? '' : 'unavailable');
 const toolRetryAfter = computed(() => Math.max(0, Math.ceil((toolRetryAt.value - clockNow.value) / 1000)));
 const toolActionLabel = computed(() => {
   if (toolConnection.value?.action === 'authorize' && !toolConnection.value.can_manage_cli) return '';
-  return ({ connect: '连接业务工具', retry: '重试连接', authorize: '打开 CLI 授权', login: '重新登录业务工具',
+  return ({ connect: '连接业务工具', retry: '重试连接', authorize: '打开 CLI 授权', login: '使用当前账号重新连接',
     binding: '打开绑定设置', new_task: '新建业务任务', review_result: '核对结果后继续' })[toolConnection.value?.action] || '';
 });
 const toolActionBlocked = computed(() => blocked.value || bootstrapping || editorDialog.value?.open
@@ -1422,6 +1433,7 @@ let generation = 0,
   statusTimer,
   clockTimer;
 let mutationRevision = 0;
+let modelRound = null, streamRevision = null;
 let toolMetadataRunId = '';
 const channels = new Map(),
   promptDrafts = new Map();
@@ -1801,9 +1813,10 @@ function wipe() {
   accessMode.value = 'confirm';
   reasoningEffort.value = '';
   personalReasoning.value = null;
-  liveActivity.value = [];
+  expandedActivities.value = {};
   closeMenu();
   liveUsage.value = null;
+  resetStream();
   liveGoal.value = null;
   liveSubtasks.value = [];
   sentDraft = null;
@@ -1949,9 +1962,10 @@ function applyWorkspace(value, select = false) {
     const access = promptDrafts.get(nextId)?.access ?? activeConversation.value?.access_mode;
     accessMode.value = accessOptions.some(option => option.id === access) ? access : 'confirm';
     liveUsage.value = null;
+    resetStream();
     liveGoal.value = null;
     liveSubtasks.value = [];
-    liveActivity.value = [];
+    expandedActivities.value = {};
   }
   if (select || transitioned) {
     history.value = readHistory(activeConversation.value?.history);
@@ -2037,6 +2051,7 @@ function applyToolConnection(value) {
     message: text(connection.message).slice(0, 2048),
     capability_count: Number.isInteger(connection.capability_count) && connection.capability_count >= 0 ? connection.capability_count : 0,
     action: text(connection.action),
+    auto_retry: connection.auto_retry === true,
     can_manage_cli: connection.can_manage_cli === true
   };
   const retryAfter = Number(connection.retry_after);
@@ -2151,7 +2166,8 @@ function applyBootstrap(value) {
   steering.value = run?.steering || [];
   steerOpen.value = run?.steer_open === true;
   liveSubtasks.value = run?.subtasks || [];
-  liveActivity.value = run?.status === 'running' && Array.isArray(run.activity) ? run.activity : [];
+  if (run?.status === 'running') applyStream(run);
+  else resetStream();
   liveUsage.value = run?.usage || null;
   liveGoal.value = run?.goal || null;
   applyOperationState(run || value);
@@ -2875,9 +2891,9 @@ async function send(newGoal = false, queued = null) {
     steering.value = [];
     steerOpen.value = value.steer_open === true;
     liveUsage.value = null;
+    resetStream();
     liveGoal.value = null;
     liveSubtasks.value = [];
-    liveActivity.value = [];
     toolStatus.value = text(value.tools_status || value.tool_status);
     runId.value = value.run_id;
     pollError.value = '';
@@ -2891,7 +2907,23 @@ async function send(newGoal = false, queued = null) {
     if (version === generation) pending.value = false;
   }
 }
-function schedulePoll(delay = 600) {
+function resetStream() {
+  modelRound = streamRevision = null;
+  streamUsage.value = null;
+  liveActivity.value = [];
+}
+function applyStream(value) {
+  if (!value.stream_only) modelRound = value.model_round ?? null;
+  streamRevision = value.stream_revision ?? null;
+  streamUsage.value = value.stream_usage || null;
+  const entries = Array.isArray(value.activity) ? value.activity : [];
+  liveActivity.value = value.thought_preview
+    ? [...entries, { id: 'preview', kind: 'thinking', text: value.thought_preview }]
+    : entries;
+  activeText.value = text(value.text);
+  toolStatus.value = text(value.tools_status || value.tool_status);
+}
+function schedulePoll(delay = document.hidden ? 1000 : modelRound !== null ? 90 : 350) {
   clearTimeout(pollTimer);
   if (!disposed && busy.value && runId.value) pollTimer = setTimeout(poll, delay);
 }
@@ -2905,9 +2937,17 @@ async function poll() {
   const id = runId.value;
   const version = generation;
   try {
-    const value = await request('poll', { run_id: id });
+    const value = await request('poll', { run_id: id, model_round: modelRound, stream_revision: streamRevision });
     if (!value || id !== runId.value || version !== generation) return;
     pollError.value = '';
+    if (value.stream_only) {
+      if (!value.unchanged) {
+        applyStream(value);
+        scrollMessages();
+      }
+      schedulePoll();
+      return;
+    }
     applyToolConnection(value);
     applyToolMetadata(value, id);
     const refreshed = applyWorkspace(value);
@@ -2921,9 +2961,7 @@ async function poll() {
     liveUsage.value = value.usage || null;
     liveGoal.value = value.goal || null;
     liveSubtasks.value = value.subtasks || [];
-    liveActivity.value = Array.isArray(value.activity) ? value.activity : [];
-    activeText.value = text(value.text);
-    toolStatus.value = text(value.tools_status || value.tool_status);
+    applyStream(value);
     if (value.status === 'running') schedulePoll();
     else if (['done', 'error', 'cancelled'].includes(value.status)) {
       busy.value = false;
@@ -2935,7 +2973,7 @@ async function poll() {
           { role: 'assistant', text: activeText.value }
         ].slice(-60);
       activeText.value = '';
-      liveActivity.value = [];
+      resetStream();
       if (value.status === 'error')
         error.value = text(value.error) || '任务执行失败。';
       if (value.status === 'cancelled')
@@ -3115,6 +3153,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.message-usage { display: inline-flex; flex-wrap: wrap; gap: 3px 10px; margin-left: 6px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .file-preview-toggle { display: inline-flex; align-items: center; gap: 5px; border: 0; padding: 6px; color: var(--muted); background: transparent; }
 .file-preview-toggle[aria-expanded="true"] { color: inherit; background: var(--sidebar); }
 .file-preview-toggle small { font-variant-numeric: tabular-nums; }

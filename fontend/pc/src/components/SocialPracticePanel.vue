@@ -746,7 +746,7 @@ const implementationPlan = computed(() => state.options.project_plans.find(item 
 const canSubmitForm = computed(() => state.form.resource !== 'implementation' || (state.form.id ? state.form.can_submit_implementation : !implementationProject.value?.disabled));
 function changeImplementationProject() {
   const project = implementationProject.value;
-  Object.assign(state.form, { title: project ? project.title + '实施申请' : '', application_form: {}, content: '', budget_amount: 0, attachments: [] });
+  Object.assign(state.form, { title: project ? project.title + '实施申请' : '', application_form: {}, content: '', budget_year: '', budget_amount: 0, attachments: [] });
 }
 const editablePlans = computed(() => state.options.plans.filter(plan => !isHistoricalPractice(plan)));
 const projectPlans = computed(() => state.options.project_plans || []);
@@ -2079,7 +2079,7 @@ function emptyForm(resource) {
   const common = { resource, id: null };
   if (resource === 'plan') return { ...common, title: '', code: '', grade_id: null, organizer_dep_id: null, credit: 0, source_type: 'manual', participation_mode: 'mandatory', teacher_match_mode: 'mixed', teacher_confirm_hours: 48, max_reselect_count: 2, default_team_submit_mode: 'individual', register_start_at: '', register_end_at: '', practice_start_at: '', practice_end_at: '', result_deadline_at: '', score_deadline_at: '', description: '', scopes: [{ scope_type: 'school', dep_id: null, profession_id: null, class_id: null }], requirements: defaultRequirements(), score_rules: defaultScoreRules() };
   if (resource === 'project') return { ...common, plan_id: null, plan_change_blockers: [], practice_mode: 'centralized', insurance_enabled: 0, owner_student_id: null, owner_student_name: '', owner_student_num: '', teachers: [], organizer_dep_ids: [], enrollment_grade_ids: [], enrollment_profession_ids: [], enrollment_students: [], audience_mode: 'profession', academic_year: '', implementation_id: null, teacher_ids: [], organizer_dep_id: null, activity_type: '', enrollment_profession_id: null, leader_teacher_id: null, leader_teacher_name: '', leader_teacher_num: '', project_code: '', title: '', content: '', content_html: null, objective: '', location: '', start_at: '', end_at: '', capacity: null };
-  if (resource === 'implementation') return { ...common, project_id: null, title: '', content: '', budget_amount: 0, material_requirement: '', venue_requirement: '', application_form: {}, attachments: [], project_title: '', practice_mode: '', can_submit_implementation: false };
+  if (resource === 'implementation') return { ...common, project_id: null, title: '', content: '', budget_year: '', budget_amount: 0, material_requirement: '', venue_requirement: '', application_form: {}, attachments: [], project_title: '', practice_mode: '', can_submit_implementation: false };
   if (resource === 'declaration') return { ...common, plan_id: null, declaration_type: 'individual', team_submit_mode: 'individual', title: '', content: '', objective: '', expected_duration: '', expected_result: '', location: '', selected_teacher_id: null, assigned_teacher_id: null, assigned_teacher_name: '', member_student_ids: [] };
   if (resource === 'material') return { ...common, plan_id: null, project_id: null, declaration_id: null, student_id: state.options.students[0]?.student_id || null, material_type: '', submit_scope: 'student', title: '', content: '', content_html: null, file_ids: [], attachments: [] };
   if (resource === 'patch_sign') return { ...common, project_id: null, sign_date: '', reason: '', proof: '' };

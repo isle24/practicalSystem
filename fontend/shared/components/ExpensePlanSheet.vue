@@ -11,7 +11,7 @@ import WorkflowHistory from './WorkflowHistory.vue';
 
 const props = defineProps({
   request: {type:Function,required:true}, accountId: {type:[Number,String],required:true}, backendUrl: Function,
-  year: {type:String,required:true}, years: {type:Array,default:()=>[]}, college: {type:Object,required:true}, loading: Boolean,
+  year: {type:String,required:true}, academicYear: {type:String,required:true}, years: {type:Array,default:()=>[]}, college: {type:Object,required:true}, loading: Boolean,
 });
 const emit = defineEmits(['changed','locked']);
 const sheet = ref(null), subjects = ref([]), busy = ref(false), message = ref(''), editing = ref(false);
@@ -21,7 +21,7 @@ const search = ref(''), keyword = ref(''), historyOpen = ref(false);
 const showPlan = ref(false);
 const execution = computed(()=>!editing.value && !showPlan.value && sheet.value?.execution);
 let revision = 0, sequence = 0, submissionId = '';
-const filters = computed(()=>({academic_year:props.year,dep_id:props.college.dep_id}));
+const filters = computed(()=>({budget_year:props.year,dep_id:props.college.dep_id}));
 const version = computed(()=>sheet.value?.versions.find(v=>Number(v.id)===showVersion.value));
 const pending = computed(()=>sheet.value?.versions.find(v=>v.status==='wait'));
 const latest = computed(()=>sheet.value?.versions[0]);
@@ -44,7 +44,7 @@ const planNotice = computed(()=>{
 });
 const original = computed(()=>new Map((sheet.value?.rows || []).filter(r=>r.id).map(r=>[Number(r.id),r])));
 const subjectMap = computed(()=>new Map(subjects.value.map(s=>[Number(s.id),s])));
-const terms = computed(()=>[...new Set([form.value?.term,props.year+'-1',props.year+'-2',...props.years.flatMap(y=>[y+'-1',y+'-2'])].filter(Boolean))]);
+const terms = computed(()=>[...new Set([form.value?.term,props.academicYear+'-1',props.academicYear+'-2',...props.years.flatMap(y=>[y+'-1',y+'-2'])].filter(Boolean))]);
 const sourceRows = computed(()=>new Map(draft.value.filter(r=>r.source_key).map(r=>[r.source_key,r])));
 function previousCourse(source) {
   const row = sourceRows.value.get(source.source_key);
@@ -326,7 +326,7 @@ defineExpose({refresh:load});
           <strong v-if="overBudget">超支 {{ money(-remaining) }} 元</strong>
         </div>
       </section>
-      <p v-if="!sheet.configured" class="expense-ledger-status">该学年尚未核定学院预算，请由学校在「实践经费预算」核定后编制。</p>
+      <p v-if="!sheet.configured" class="expense-ledger-status">该预算年度尚未核定学院预算，请由学校在「实践经费预算」核定后编制。</p>
       <ExpenseExcelTools v-if="!editing" :key="showPlan" kind="lines" :request="request" :filters="{...filters,view:execution?'execution':'course'}" :can-import="sheet.can_edit" :disabled="busy || loading" @imported="reloadAfterChange">
         <template #summary>
           <div class="expense-plan-totals" role="status">
@@ -343,7 +343,7 @@ defineExpose({refresh:load});
       </div>
       <section v-if="sources" class="expense-ledger-block expense-sheet-sources">
         <header class="expense-ledger-head"><div><h4>选择实际来源</h4><span>已选 {{ picked.length }} 行</span></div></header>
-        <ExpenseLedgerTable storage-key="expense-plan-sources" :rows="sources" :columns="sourceColumns" row-key="source_key" :max-height="330" empty-text="该学年和学院没有可生成费用的计划或项目。">
+        <ExpenseLedgerTable storage-key="expense-plan-sources" :rows="sources" :columns="sourceColumns" row-key="source_key" :max-height="330" empty-text="该预算年度和学院没有可生成费用的计划或项目。">
           <template #pick="{row}"><label class="expense-source-check"><input v-model="picked" type="checkbox" :value="row.source_key" :disabled="!!sourceReason(row)" :aria-label="'选择'+row.source_label"></label></template>
           <template #source_label="{row}">{{ row.source_label }}<small v-if="row.binding_notice" class="expense-binding-note">{{ row.binding_notice }}</small></template>
           <template #method="{row}">

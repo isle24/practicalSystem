@@ -215,11 +215,11 @@ function buildTool(capabilities, countTool) {
 
 function projectGuideTool(countTool) {
   return {
-    name: 'project_guide', label: '本项目菜单操作说明',
-    description: '只读查询本项目内置菜单说明。先 list 按名称关键词查找 key，再 read 获取该菜单的用途、前置条件、每一步、下一步及问题处理。菜单可见不代表具备业务调用权限；执行仍使用实时 school_capability 目录。',
+    name: 'project_guide', label: '查询菜单与业务流程',
+    description: '只读查询。list 按关键词找菜单和命中步骤，read 按 key 读取完整说明和本轮可用工具。workflow 不传 key 列出业务流程章节，传章节原名读取办理顺序和注意事项。实际业务只能使用本轮 school_capability。',
     parameters: { type: 'object', properties: {
-      action: { type: 'string', enum: ['list', 'read'] }, key: { type: 'string', description: 'read 使用索引返回的菜单 key' },
-      keyword: { type: 'string', description: 'list 按菜单名称或用途搜索' }, module: { type: 'string', description: 'list 可选模块标识' },
+      action: { type: 'string', enum: ['list', 'read', 'workflow'] }, key: { type: 'string', description: 'read 使用菜单 key，workflow 使用章节原名' },
+      keyword: { type: 'string', description: 'list 查名称、用途、操作、问题、能力编号。可空格分隔多个词，例如「巡查 填写时间」' }, module: { type: 'string', description: 'list 可选模块标识' },
       offset: { type: 'integer', minimum: 0, description: 'list 下一页偏移，使用 next_offset' },
     }, required: ['action'], additionalProperties: false },
     executionMode: 'sequential',
@@ -464,9 +464,9 @@ function toolConnectionInstructions(connection, capabilityCount) {
   const message = typeof connection?.message === 'string' ? connection.message.slice(0, 1024) : '';
   const next = {
     connect: '请在插件页的内置 Skill 中点击“连接业务工具”。',
-    retry: '请在插件页的内置 Skill 中点击“重试连接”。',
+    retry: connection?.auto_retry ? '客户端会自动恢复连接，不会重发之前的业务操作。' : '请在插件页的内置 Skill 中点击“重试连接”。',
     authorize: connection?.can_manage_cli === true ? '请在插件页的内置 Skill 中点击“打开 CLI 授权”。' : '请联系学校管理员开放当前账号的 CLI 能力。',
-    login: '请在插件页的内置 Skill 中点击“重新登录业务工具”。',
+    login: '请核对当前账号后，在插件页的内置 Skill 中点击“使用当前账号重新连接”。',
     binding: '请在插件页的内置 Skill 中点击“打开绑定设置”。',
     new_task: '请在插件页的内置 Skill 中点击“新建业务任务”，由用户确认后继续。',
     review_result: '请先在聊天中查看回执并核对结果，再到插件页的内置 Skill 中点击“核对结果后继续”。',

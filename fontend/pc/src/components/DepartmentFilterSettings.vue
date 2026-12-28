@@ -91,7 +91,7 @@ async function save() {
           <el-select-v2 v-model="rule.dep_ids" multiple filterable clearable :options="departments" :disabled="busy"
             :aria-label="modules[key] + '指定学院'" placeholder="按学院名称或代码查找" />
         </label>
-        <p v-else-if="rule.mode === 'funded'">按所选学年已核定的学院预算额度筛选，额度须大于 0 元。</p>
+        <p v-else-if="rule.mode === 'funded'">按所选预算年度已核定的学院预算额度筛选，额度须大于 0 元。</p>
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
     </div>

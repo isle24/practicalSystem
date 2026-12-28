@@ -126,10 +126,10 @@
             <el-button v-if="canEditSheet" :icon="Plus" size="small" @click="addExpense">新增</el-button>
           </header>
           <div class="operation-form">
-            <label><FormFieldLabel required>预算学年</FormFieldLabel><select v-model="sheet.academic_year" :disabled="!canEditSheet"><option v-for="y in budgetYears" :key="y">{{y}}</option></select></label>
+            <label><FormFieldLabel required>关联学年</FormFieldLabel><select v-model="sheet.academic_year" :disabled="!canEditSheet"><option v-for="y in academicYears" :key="y">{{y}}</option></select></label>
             <EducationCoursePicker purpose="budget" v-if="canEditSheet && !detail.budget?.course_key" v-model="sheet.education_course_key" label="关联教务课程" :selected="selectedBudgetCourse" :dep-id="detail.budget?.dep_id" :fetch-courses="fetchBudgetCourses" @select="selectedBudgetCourse=$event" />
           </div>
-          <PracticeImplementationBudget :request="request" :arrangement-id="task.id" :entity-id="sheet.id" :academic-year="sheet.academic_year" :course-key="canEditSheet && !detail.budget?.course_key ? sheet.education_course_key : ''" :amount="canEditSheet ? totalAmount : 0" @blocked="budgetBlock=$event" />
+          <PracticeImplementationBudget v-model:budget-year="sheet.budget_year" :readonly="!canEditSheet" :request="request" :arrangement-id="task.id" :entity-id="sheet.id" :academic-year="sheet.academic_year" :course-key="canEditSheet && !detail.budget?.course_key ? sheet.education_course_key : ''" :amount="canEditSheet ? totalAmount : 0" @blocked="budgetBlock=$event" />
           <div v-if="expenses.length" class="dynamic-row-list">
             <div v-for="(item, index) in expenses" :key="`expense-${index}`" class="dynamic-form-row budget-row">
               <label><FormFieldLabel v-if="canEditSheet" :required="false" help="费用名称留空时，此行不保存">费用名称</FormFieldLabel><span v-else>费用名称</span><input v-model="item.item_name" :disabled="!canEditSheet"></label>
@@ -208,7 +208,7 @@ const visibleStudentsRows = computed(() => orderedRows(students.value, visibleSt
 const visibleStudents = computed(() => visibleStudentsRows.value.slice((studentPage.value - 1) * detailPageSize.value, studentPage.value * detailPageSize.value));
 const changes = computed(() => props.detail.changes || []);
 const selectedBudgetCourse = ref(null), budgetBlock = ref('');
-const budgetYears = computed(() => {
+const academicYears = computed(() => {
   const base = Number(String(props.detail.budget?.academic_year || '').slice(0,4));
   return [...new Set([sheet.academic_year,...(base ? Array.from({length:9},(_,i)=>(base+2-i)+'-'+(base+3-i)):[])].filter(Boolean))];
 });
@@ -271,6 +271,7 @@ function emptySheet(detail = {}) {
   const currentTask = detail.task || detail.item || {};
   return {
     id: item.id || null,
+    budget_year: item.budget_year || detail.budget?.budget_year || '',
     academic_year: item.budget_academic_year || detail.budget?.academic_year || '',
     education_course_key: detail.budget?.course_key || '',
     uuid: item.uuid || '',

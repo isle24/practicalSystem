@@ -120,6 +120,15 @@
 4. `internship.archive.requirements.save`（C）：学校级管理员传 practice_type 和完整 items（material_type/required/sort）。遗漏已有项会变非必需，不能只传改动项；预览原/新要求，执行后 requirements 回查。
 5. `internship.archive.materials` → `internship.archive.detail`（plan_id）/`internship.archive.history`（材料 id）：取分层档案/版本；实施资料用 `internship.implementation.detail`（arrangement_id）。材料上传/保存及归档写入未开放，查询不等于已归档。
 
+## 基地巡查与走访记录
+
+1. 查日历或安排用 `internship.base-visit.list`。按日期用 visit_date，按月用 visit_month，月历还可能返回待填时间的安排。按名称用 keyword。同一基地同一天可有多个场次，核对学院、日期和起止时间，场次不唯一时展示候选。
+2. 用 `internship.base-visit.detail` 传安排 id，查看该场次及允许读取的关联记录。走访检查（原走访核验）和走访记录（原走访情况）可分开保存、提交及退回。核对 parts 的 verification 和 situation，不能把一项提交当作整场完成。
+3. 用 `internship.base-visit.records` 查记录，actual_date 是实际走访日期。用 `internship.base-visit.record-detail` 传记录 id 核对分项状态、检查项目版本和结论。visit_id 才是安排 id。历史记录缺字段时不推测结果。
+4. 清单用 `internship.base-visit.reports`。附件 4 在册基地问题清单传 kind=issues，附件 5 三类清单传 kind=decisions。year 为实际走访年度。逐页核对范围内记录，不能仅凭当前页统计全部。
+
+以上查询分项授权。缺少权限时按菜单说明指路。排期、填写、提交、退回、发布检查项目和导出均在原页面操作。导出从下载中心领取。
+
 ## 实验与实训
 
 写入明确 `module_type=lab`（实验）或 `training`（实训），回查保持同模块；all 仅用于允许的汇总读取。
@@ -176,7 +185,7 @@
 ### 实施、申报、补签与成绩
 
 1. 用 `social-practice.list`、`social-practice.detail`、`social-practice.timeline` 定位已有的 implementation、declaration、patch_sign 或 score 记录。需要新增或修改草稿时使用原业务界面。
-2. 用 `social-practice.submit`（C）提交指定 draft 或 modify 记录。实施方案至少 200 字，非零经费在提交时预扣课程预算。集中项目无需预分配师生，个人分散项目由申请学生本人提交。预览会固定 request_id、已发布流程版本和审批节点，用户确认后执行。
+2. 用 `social-practice.submit`（C）提交指定 draft 或 modify 记录。实施方案至少 200 字。涉及经费时核对实施申请里的预算年度和金额，提交后预扣所选自然年的学院额度，通过后转为占用，退回或撤回后释放。集中项目无需预分配师生，个人分散项目由申请学生本人提交。预览会固定 request_id、已发布流程版本和审批节点，用户确认后执行。
 3. 用 `social-practice.review`（C）按用户决定提交 accept 或 modify 及意见。实施详情有 workflow 时，使用该轮 instance_id 和 revision，节点要求签名时提供本人的 signature_id。原人工流程仍按原节点办理。集中实施终审后开放符合条件的报名，个人分散实施终审后登记该生参加实践。
 4. 历史分散申报通过前须有教师确认，审批后可生成原申报的项目与配对。补签通过后生成或关联签到，成绩审核需要独立权限。执行后回查详情及流程记录。
 
