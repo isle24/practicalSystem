@@ -27,10 +27,16 @@
               </div>
               <label for="desktop-unlock-password">请输入<span v-if="account">“{{ account }}”的</span>{{ passwordType === 'local' ? '本机锁屏密码' : '账号密码' }}</label>
               <div class="desktop-lock-field">
-                <input id="desktop-unlock-password" ref="passwordInput" v-model="password" type="password" :autocomplete="passwordType === 'local' ? 'off' : 'current-password'" enterkeyhint="go" :disabled="lock.busy" :aria-describedby="message || lock.error ? 'desktop-lock-error' : undefined" required @input="trackCaret" @keyup="trackCaret" @click="trackCaret" @select="trackCaret">
+                <input id="desktop-unlock-password" ref="passwordInput" v-model="password" type="password" :autocomplete="passwordType === 'local' ? 'off' : 'current-password'" enterkeyhint="go" :disabled="lock.busy"
+                  :aria-describedby="message || lock.error ? 'desktop-lock-error' : passwordType === 'local' ? 'desktop-lock-hint' : undefined"
+                  required @input="onInput" @compositionstart="cancelAutoSubmit" @keyup="trackCaret" @click="trackCaret" @select="trackCaret">
                 <span v-for="slot in 4" :key="slot" class="desktop-lock-slot" :class="{ current: slot === Math.min(activeSlot, passwordLength + 1) }" aria-hidden="true">{{ slot <= passwordLength ? '∗' : '' }}</span>
               </div>
               <div class="desktop-lock-submit">
+                <template v-if="passwordType === 'local'">
+                  <span id="desktop-lock-hint">{{ manual || passwordLength > 4 ? '输入完整密码后按回车' : '输入 4 位后自动验证' }}</span>
+                  <button v-if="!lock.busy && passwordLength <= 4" type="button" @click="toggleManual">{{ manual ? '使用四位密码' : '使用长密码' }}</button>
+                </template>
                 <span v-if="passwordLength > 4">已输入 {{ passwordLength }} 个字符</span>
                 <button v-if="password || lock.busy" type="submit" :disabled="lock.busy || !password">{{ lock.busy ? '正在验证…' : '解锁' }}</button>
               </div>
@@ -78,6 +84,7 @@ const passwordLength = computed(() => [...password.value].length);
 const activeSlot = ref(1);
 const mode = ref('password');
 const passwordType = ref('account');
+const manual = ref(false);
 const account = computed(() => props.lock.context?.user_name || props.lock.context?.login_name);
 const title = computed(() => {
   if (!props.lock.initialized) return props.lock.error ? '无法读取锁定状态' : '正在读取锁定状态';
@@ -96,12 +103,29 @@ const seconds = computed(() => scan.value ? Math.max(0, Math.ceil((scan.value.ex
 let generation = 0;
 let disposed = false;
 let pollTimer = null;
+let autoTimer;
 let countdown = null;
 let previousFocus = null;
 let blocked = [];
 
 function trackCaret({ target }) {
   activeSlot.value = Math.min(4, [...target.value.slice(0, target.selectionStart)].length + 1);
+}
+function cancelAutoSubmit() { clearTimeout(autoTimer); }
+function toggleManual() {
+  cancelAutoSubmit();
+  manual.value = !manual.value;
+  passwordInput.value?.focus();
+}
+function onInput(event) {
+  trackCaret(event);
+  cancelAutoSubmit();
+  if (passwordType.value !== 'local' || manual.value || event.isComposing || event.target.composing
+    || event.inputType?.startsWith('delete') || [...event.target.value].length !== 4) return;
+  // 旧凭据没有长度标记，给继续输入长密码留出时间。
+  autoTimer = setTimeout(() => {
+    if (mode.value === 'password' && passwordType.value === 'local' && passwordLength.value === 4) unlock();
+  }, props.lock.localAutoSubmit === true ? 0 : 400);
 }
 async function windowAction(action) { try { await window.__PRACTICAL_DESKTOP__?.windowControls(action); } catch (error) { message.value = error.message; } }
 function trapFocus(event) {
@@ -125,6 +149,8 @@ async function cancelScan(notifySchool = true) {
 }
 async function selectMode(value, type = passwordType.value) {
   if (disposed || props.lock.busy || !props.lock.initialized || (value === mode.value && type === passwordType.value)) return;
+  cancelAutoSubmit();
+  manual.value = type === 'local' && props.lock.localAutoSubmit === false;
   const cancellation = cancelScan(); const version = generation;
   password.value = ''; activeSlot.value = 1; message.value = ''; props.lock.clearError(); passwordType.value = type; mode.value = value;
   await nextTick();
@@ -136,9 +162,10 @@ async function selectMode(value, type = passwordType.value) {
   if (value === 'wechat') await createScan();
 }
 async function unlock() {
-  if (disposed || props.lock.busy || !props.lock.initialized || !password.value) return;
+  cancelAutoSubmit();
+  if (disposed || exiting.value || props.lock.busy || !props.lock.initialized || !props.lock.locked || !password.value) return;
   message.value = '';
-  const value = password.value; password.value = '';
+  const value = password.value; password.value = ''; activeSlot.value = 1;
   try { await (passwordType.value === 'local' ? props.lock.unlockLocalPassword(value) : props.lock.unlockPassword(value)); } catch (error) { message.value = error.message; passwordInput.value?.focus(); }
 }
 async function createScan() {
@@ -200,6 +227,7 @@ async function poll(version) {
 }
 async function exit() {
   if (disposed || exiting.value) return;
+  cancelAutoSubmit();
   exiting.value = true;
   cancelScan(false); const version = generation; password.value = '';
   try { await props.lock.exitSession(); } catch (error) { if (!disposed && version === generation) message.value = error.message; }
@@ -215,7 +243,7 @@ onMounted(() => {
   countdown = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 onBeforeUnmount(() => {
-  disposed = true; password.value = ''; cancelScan(); clearInterval(countdown);
+  disposed = true; password.value = ''; cancelAutoSubmit(); cancelScan(); clearInterval(countdown);
   document.removeEventListener('focusin', ensureFocus);
   for (const item of blocked) item.element.inert = item.inert;
   if (previousFocus?.isConnected) previousFocus.focus();
@@ -289,7 +317,7 @@ button:focus-visible { outline: 2px solid var(--lock-focus); outline-offset: 2px
   cursor: text;
 }
 #desktop-unlock-password:focus ~ .current { outline: 1.5px solid var(--lock-focus); outline-offset: -2px; }
-.desktop-lock-submit { display: flex; align-items: center; gap: 6px; min-height: 46px; color: var(--muted, #627083); font-size: 13px; }
+.desktop-lock-submit { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; min-height: 46px; color: var(--muted, #627083); font-size: 13px; }
 .desktop-lock-submit button, .desktop-lock-footer button { padding: 6px 14px; color: var(--muted, #627083); font-size: 13px; }
 .desktop-lock-submit button:hover, .desktop-lock-footer button:hover { text-decoration: underline; }
 .desktop-lock-footer { flex: 0 0 32px; display: grid; place-items: center; }

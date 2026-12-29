@@ -33,6 +33,7 @@ pub fn summary(item: &Value) -> Value {
     json!({"id":item["id"],"name":item["name"],"endpoint":item["endpoint"],"model":item["model"],
         "transcription_model":item["transcription_model"],
         "reasoning_profile":item["reasoning_profile"],
+        "reasoning_levels":agent_models::profile_levels(item, item["model"].as_str().unwrap_or("")),
         "enabled":item["enabled"]==true,"has_key":item["api_key"].as_str().is_some_and(|key|!key.is_empty()),
         "revision":item["revision"],"cloud_revision":item["cloud_revision"],
         "pending_sync":item["revision"]!=item["synced_revision"]})

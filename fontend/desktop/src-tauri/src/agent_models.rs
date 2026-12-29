@@ -30,6 +30,15 @@ pub fn qwen38(model: &str, profile: &str) -> bool {
             }))
 }
 
+pub fn profile_levels(profile: &Value, model: &str) -> &'static [&'static str] {
+    let protocol = if profile["model"] == model {
+        profile["reasoning_profile"].as_str().unwrap_or("")
+    } else {
+        ""
+    };
+    reasoning_levels(profile["endpoint"].as_str().unwrap_or(""), model, protocol)
+}
+
 pub fn reasoning_levels(endpoint: &str, model: &str, profile: &str) -> &'static [&'static str] {
     if qwen38(model, profile) {
         return &["none", "low", "medium", "xhigh"];
@@ -529,13 +538,19 @@ pub fn finish_reply(
     let value = normalize_completion(response, key, format)?;
     let answer = &value["choices"][0]["message"];
     for (field, summary) in [("reasoning_content", false), ("reasoning_summary", true)] {
-        if let Some(text) = answer[field].as_str().filter(|text| !text.is_empty()) {
+        if let Some(text) = answer[field]
+            .as_str()
+            .map(|text| stream::display_part(text, true))
+            .filter(|text| !text.is_empty())
+        {
             progress(Progress::Thinking(text, summary, true));
         }
     }
-    if let Some(text) = answer["content"].as_str().filter(|text| {
-        !text.is_empty() && !(format.qwen && text.trim_start().starts_with("<tool_call>"))
-    }) {
+    if let Some(text) = answer["content"]
+        .as_str()
+        .map(|text| stream::display_part(text, true))
+        .filter(|text| !text.is_empty())
+    {
         progress(Progress::Text(text, true));
     }
     Ok(value)
@@ -770,7 +785,7 @@ pub async fn inspect(
         models.sort();
         models.dedup();
         Ok(
-            json!({"models":models.into_iter().map(|id| json!({"id":id})).collect::<Vec<_>>(),"message":"模型列表来自本机直接请求"}),
+            json!({"models":models.into_iter().map(|id| json!({"id":id,"reasoning_levels":profile_levels(config, &id)})).collect::<Vec<_>>(),"message":"模型列表来自本机直接请求"}),
         )
     };
     tokio::select! { biased;

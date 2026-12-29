@@ -861,16 +861,8 @@ pub async fn action(
             agent_profiles::Store::open(app, &scope)?
                 .resolve(input["profile_id"].as_str().unwrap_or(""), true)?,
         );
-        let endpoint = profile["endpoint"].as_str().unwrap_or("");
         let model = input["model"].as_str().unwrap_or("");
-        let protocol = if profile["model"] == model {
-            profile["reasoning_profile"].as_str().unwrap_or("")
-        } else {
-            ""
-        };
-        return Ok(
-            json!({"reasoning_levels":agent_models::reasoning_levels(endpoint, model, protocol)}),
-        );
+        return Ok(json!({"reasoning_levels":agent_models::profile_levels(&profile, model)}));
     }
     if matches!(action, "models" | "probe") {
         let supplied_key = input["api_key"].as_str().unwrap_or("");

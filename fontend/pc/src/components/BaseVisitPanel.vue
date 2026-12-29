@@ -5,6 +5,7 @@
       <el-segmented :model-value="calendar.mode" :options="visitModes" aria-label="巡查视图" :disabled="busy" @change="switchMode">
         <template #default="{ item }"><span class="visit-mode"><component :is="item.icon" :size="15" />{{ item.label }}</span></template>
       </el-segmented>
+      <el-button v-if="state.options.can_manage_reminders" :disabled="busy" @click="state.showReminders = true">提醒设置</el-button>
       <el-button :loading="state.loading || state.optionsLoading || calendar.loading" :disabled="busy" @click="refresh">刷新</el-button>
       <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate()">新增安排</el-button>
     </PageHeading>
@@ -53,6 +54,7 @@
       </template>
     </DataListPanel>
 
+    <BaseVisitReminderSettings v-if="state.options.can_manage_reminders" :visible="state.showReminders" @close="state.showReminders = false" />
     <VisitRecordWindow ref="recordWindow" :session-key="sessionKey" :api="visits" :dialog="OperationDialog" />
     <OperationDialog :visible="Boolean(state.dialogMode)" :title="dialogTitle" :busy="busy" dialog-class="base-visit-dialog" @close="closeDialog">
       <div class="base-visit-dialog-body" v-loading="state.detailLoading" :inert="busy">
@@ -129,7 +131,7 @@
               </dl>
               <small>{{ state.detail?.record ? '已有走访记录，不能更换基地。' : '' }}如需修改基地资料，请到「基地列表」或「基地申报」。</small>
             </div>
-            <label><FormFieldLabel :required="true" help="选择基地后带入可用的走访参加人员，可按本场安排调整。">走访人员</FormFieldLabel>
+            <label><FormFieldLabel :required="true" :help="state.detail ? '增减人员会清空走访时间，并立即通过企业微信通知新增和移出的人员。请重新填写时间。' : '选择基地后带入参加人员，可按本场调整。保存后立即通过企业微信通知所选人员。'">走访人员</FormFieldLabel>
               <el-select v-model="state.form.participant_ids" :disabled="!state.form.base_id || loadingPeople" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
                 <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
@@ -152,9 +154,9 @@
         </form>
 
         <form v-else-if="!state.detailLoading && state.dialogMode === 'cancel'" class="base-visit-form" @submit.prevent="saveDialog()">
-          <label class="base-visit-wide"><FormFieldLabel :required="true">取消原因</FormFieldLabel><el-input v-model="state.form.reason" type="textarea" :rows="4" maxlength="1000" placeholder="请输入取消原因" /></label>
+          <label class="base-visit-wide"><FormFieldLabel :required="true" help="取消后立即通知走访人员，并停止本场提醒。">取消原因</FormFieldLabel><el-input v-model="state.form.reason" type="textarea" :rows="4" maxlength="1000" placeholder="请输入取消原因" /></label>
         </form>
-        <el-alert v-else-if="!state.detailLoading && state.dialogMode === 'delete'" title="确认删除该巡查？" description="删除后不再显示该巡查，也不再占用走访时间。不再安排后续提醒；已发送或正在处理的提醒无法撤回。历史走访记录和附件将保留。" type="warning" :closable="false" show-icon />
+        <el-alert v-else-if="!state.detailLoading && state.dialogMode === 'delete'" title="确认删除该巡查？" description="删除后释放走访时段并停止后续提醒。删除待填时间或已排期的安排时，系统会通知走访人员本场已取消。已发送的消息无法撤回，历史记录和附件将保留。" type="warning" :closable="false" show-icon />
       </div>
       <template #footer>
         <el-button :disabled="busy" @click="closeDialog">关闭</el-button>
@@ -184,6 +186,7 @@ import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Plus } from '@lucide/vue';
+import BaseVisitReminderSettings from './BaseVisitReminderSettings.vue';
 import DataListPanel from './DataListPanel.vue';
 import OperationDialog from './OperationDialog.vue';
 import { visits, assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, scheduleBaseVisit } from '../api/baseVisits';
@@ -192,10 +195,10 @@ const { enabled: directListDelete } = useBusinessRecords('baseVisit.plan');
 const props = defineProps({ sessionKey: { type: String, required: true } });
 const emptyFilters = () => ({ keyword: '', status: '', dep_id: '', visit_date: '' });
 const initialState = () => ({
-  options: { can_assign: false, is_teacher: false, bases: [], teachers: [], participants: [], supervisors: [], contacts: [], departments: [] },
+  options: { can_assign: false, can_manage_reminders: false, is_teacher: false, bases: [], teachers: [], participants: [], supervisors: [], contacts: [], departments: [] },
   rows: [], pagination: { page: 1, page_size: 20, total: 0 }, filters: emptyFilters(),
   loading: false, optionsLoading: false, baseLoading: false, teacherLoading: false,
-  saving: false, detailLoading: false,
+  saving: false, detailLoading: false, showReminders: false,
   message: '', error: false, dialogError: '', dialogMode: '', detail: null, form: {},
 });
 const state = reactive(initialState());
@@ -332,7 +335,11 @@ async function loadOptions(kind = '', keyword = '') {
     if (applies('contact')) {
       state.options.contacts = mergeOptions(data.contacts || [], state.options.contacts.filter(item => Number(state.form.contact_account_id) === personId(item)));
     }
-    if (kind === 'meta') { state.options.departments = data.departments || []; state.options.operator = data.operator; }
+    if (kind === 'meta') {
+      state.options.departments = data.departments || [];
+      state.options.operator = data.operator;
+      state.options.can_manage_reminders = data.can_manage_reminders === true;
+    }
   } catch (error) {
     if (!isCurrent(key, ticket)) return;
     if (state.dialogMode) state.dialogError = error.message;

@@ -525,8 +525,6 @@ h3 {
   pointer-events: none;
 }
 .run-controls .full-access { color: var(--caution); }
-.composer .composer-model-trigger { width: max-content; max-inline-size: min(100%, 228px); }
-.composer-effort { max-width: 114px; }
 .composer .composer-microphone { flex: 0 0 34px; display: grid; place-items: center; padding: 0; }
 .composer .composer-microphone.recording { color: var(--error); background: var(--error-bg); }
 .agent-dictation-status { display: flex; align-items: center; gap: 10px; margin: 0 7px 5px; color: var(--muted); font-size: 12px; }
@@ -585,11 +583,6 @@ h3 {
 .composer-choice-list button > svg { flex: none; margin-top: 1px; }
 .composer-choice-list button[aria-pressed="true"] { background: var(--sidebar); }
 .composer-choice-list button small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.composer-model-picker { left: auto; right: 0; width: 266px; padding: 11px; gap: 6px; }
-.composer-model-picker label { color: var(--muted); font-size: 11px; }
-.composer-model-picker :is(select, input) { width: 100%; min-height: 34px; padding: 6px 8px; font-size: 12px; }
-.composer-model-actions { display: flex; justify-content: space-between; gap: 6px; margin-top: 2px; }
-.composer-model-actions button { padding: 6px 8px; }
 .message-files {
   display: flex;
   align-items: center;
@@ -977,9 +970,7 @@ h3 {
   .status-grid { grid-template-columns: 1fr; gap: 0; }
   .item-heading { align-items: flex-start; }
   .item-card { padding: 14px; }
-  .composer-model-picker { right: -38px; }
   .composer-right { flex-wrap: wrap; }
-  .composer .composer-model-trigger { max-inline-size: min(100%, 140px); }
   .composer-menu[data-agent-menu="access"] > .composer-popover { left: max(-74px, -15vw); width: min(260px, 64vw); }
   .plugin-controls { margin-left: 0; }
 }

@@ -1,8 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
+import { ChevronDown } from '@lucide/vue';
 import {
   hasVisitVerification, partAction, partSubmitted, partSummary, visitAssessment, visitChecks, visitContext,
-  visitDecisions, visitForm, visitParts, visitPayload, visitRecordVersion, visitSlot,
+  visitDecisions, visitForm, visitOverall, visitParts, visitPayload, visitRecordVersion, visitSlot,
 } from '../../baseVisitRecords';
 import FormFieldLabel from '../FormFieldLabel.vue';
 import PublicRecordShare from '../PublicRecordShare.vue';
@@ -18,6 +19,7 @@ const visible = ref(false), editable = ref(false), loading = ref(false), saving 
 const form = ref(null), definition = shallowRef(null), error = ref(''), message = ref('');
 const returning = ref(false), reason = ref(''), body = ref(null), mediaPicker = ref(null);
 const part = ref('verification'), date = ref(''), choosing = ref(false), unlinked = shallowRef(null);
+const mobileCheck = computed(() => props.mobile && part.value === 'verification');
 const calendarName = props.mobile ? '基地走访' : '基地巡查';
 const label = computed(() => visitParts[part.value]);
 const other = computed(() => part.value === 'verification' ? 'situation' : 'verification');
@@ -25,6 +27,9 @@ const savedPart = computed(() => form.value?.parts?.[part.value]);
 const submitted = computed(() => form.value && partSubmitted(form.value, part.value));
 const updatedChecklist = shallowRef(null), decisionDialog = ref(null), pendingAction = ref('');
 const assessment = computed(() => form.value && visitAssessment(form.value, definition.value.checklist, editable.value));
+const confirmingNone = computed(() => pendingAction.value === 'no-matches');
+const needsDecision = computed(() => !confirmingNone.value ||
+  visitOverall(assessment.value.rows.map(row => row.conclusion), definition.value.checklist.fail_threshold) === '不达标');
 const busy = computed(() => saving.value || uploading.value || mediaPicker.value?.opened || Boolean(pendingAction.value));
 const title = computed(() => returning.value ? '退回' + label.value : choosing.value ? (unlinked.value ? '关联巡查安排' : '新增' + label.value)
   : editable.value && form.value ? partAction(form.value, part.value, true) : label.value + '详情');
@@ -64,14 +69,20 @@ function scrollTop() {
 }
 function promptDecision(action = 'choose') {
   pendingAction.value = action;
-  decisionDialog.value.showModal();
+  nextTick(() => decisionDialog.value?.showModal());
+}
+function toggleNoMatches() {
+  if (mobileCheck.value && !form.value.no_matches) return promptDecision('no-matches');
+  form.value.no_matches = !form.value.no_matches;
+  if (form.value.no_matches && assessment.value.overall === '不达标' && !form.value.survey.decision) promptDecision();
 }
 function finishDecision(choice) {
   const action = pendingAction.value;
   pendingAction.value = '';
   decisionDialog.value.close();
   if (!choice) return;
-  form.value.survey.decision = choice;
+  if (action === 'no-matches') form.value.no_matches = true;
+  form.value.survey.decision = choice === 'confirm' ? '' : choice;
   if (action === 'submit') save('submit');
 }
 watch(() => assessment.value?.overall, overall => {
@@ -176,7 +187,10 @@ async function save(action) {
   error.value = message.value = '';
   if (action === 'submit') {
     if (part.value === 'verification') {
-      if (!hasVisitVerification(form.value)) { error.value = '请勾选符合的要点，或确认全部不符合。'; return; }
+      if (!hasVisitVerification(form.value)) {
+        error.value = props.mobile ? '请勾选符合的要点。若均不符合，请在表末「总体结论」中确认。' : '请勾选符合的要点，或确认全部不符合。';
+        return;
+      }
       if (assessment.value.overall === '不达标' && !form.value.survey.decision) return promptDecision('submit');
     } else if (!form.value.content?.trim()) { error.value = '请填写走访内容。'; return; }
     if (!window.confirm('提交后将锁定' + label.value + '，校级管理员可单独退回。本次走访在两项都提交后自动完成。确定提交？')) return;
@@ -234,36 +248,60 @@ defineExpose({ open, openPlan, canLeave });
         </label>
       </section>
       <template v-else-if="form">
-        <div class="visit-summary">
-          <div class="visit-target">
-            <strong>{{ form.base_name }}</strong>
-            <button v-if="!editable && form.id && form.record_status === 'draft'" type="button" class="visit-link" :disabled="busy || loading" @click="refreshProgress">刷新进度</button>
-            <button v-if="editable && !form.id" type="button" class="visit-link" :disabled="busy || loading" @click="canLeave() && open(null, part)">更换场次</button>
+        <component :is="mobileCheck ? 'details' : 'div'" :key="form.visit_id" :class="{ 'visit-info': mobileCheck }">
+          <summary v-if="mobileCheck">
+            场次与核验说明<ChevronDown :size="17" aria-hidden="true" />
+            <small v-if="form.submit_blocker" class="danger">提交受限</small>
+            <small v-else-if="savedPart?.returned_at && !submitted" class="danger">已退回</small>
+          </summary>
+          <div class="visit-summary">
+            <div class="visit-target">
+              <strong>{{ form.base_name }}</strong>
+              <button v-if="!editable && form.id && form.record_status === 'draft'" type="button" class="visit-link" :disabled="busy || loading" @click="refreshProgress">刷新进度</button>
+              <button v-if="editable && !form.id" type="button" :class="mobileCheck ? 'visit-btn' : 'visit-link'" :disabled="busy || loading" @click="canLeave() && open(null, part)">更换场次</button>
+            </div>
+            <span>{{ [visitSlot(form), form.base_department, form.base_address].filter(Boolean).join(' · ') }}</span>
+            <div class="visit-progress">
+              <span v-for="(name, key) in visitParts" :key="key" :class="{ done: partSubmitted(form, key) }">
+                <b>{{ name }}</b>　{{ partSummary(form, key) }}
+                <small v-if="form.parts?.[key]?.updated_at">{{ form.parts[key].updated_at }}</small>
+              </span>
+            </div>
+            <span :class="{ danger: form.submit_blocker }">{{ status }}</span>
+            <PublicRecordShare v-if="!editable && form.can_share" :key="form.id" :record="form" :save="share" />
           </div>
-          <span>{{ [visitSlot(form), form.base_department, form.base_address].filter(Boolean).join(' · ') }}</span>
-          <div class="visit-progress">
-            <span v-for="(name, key) in visitParts" :key="key" :class="{ done: partSubmitted(form, key) }">
-              <b>{{ name }}</b>　{{ partSummary(form, key) }}
-              <small v-if="form.parts?.[key]?.updated_at">{{ form.parts[key].updated_at }}</small>
-            </span>
-          </div>
-          <span :class="{ danger: form.submit_blocker }">{{ status }}</span>
-          <PublicRecordShare v-if="!editable && form.can_share" :key="form.id" :record="form" :save="share" />
-        </div>
+          <section v-if="part === 'verification'" class="visit-block check-intro" :inert="saving || uploading || loading">
+            <div class="check-title">
+              <h3>走访检查记录表</h3>
+              <small v-if="assessment.rows.length">检查表 V{{ definition.checklist.version }} · {{ assessment.rows.length }} 个达标项</small>
+            </div>
+            <div v-if="assessment.rows.length" class="guidance">
+              <p v-if="editable" class="visit-help">提交时须逐项核验，勾选符合的要点。照片选填，每个要点最多 20 张，每张不超过 10 MB。</p>
+              <p v-if="editable && !mobile && (!assessment.overall || form.no_matches)" class="visit-help">
+                {{ form.no_matches ? '已确认所有要点均不符合。' : '仅浏览不会保存核验结果。' }}
+                <button type="button" class="visit-link" @click="toggleNoMatches">{{ form.no_matches ? '撤销确认' : '确认全部不符合' }}</button>
+              </p>
+              <p v-if="editable && mobile" class="visit-help">没有符合的要点时，请在表末「总体结论」中确认。仅浏览不会保存核验结果。</p>
+              <p class="visit-help">加粗的关键要点有任一项未勾选，该项判为不达标。仅普通要点未勾全为待整改，全部勾选为已达标。</p>
+            </div>
+          </section>
+        </component>
         <VisitMediaPicker v-if="editable" ref="mediaPicker" />
-        <dialog v-if="editable && part === 'verification'" ref="decisionDialog" class="visit-decision" aria-label="选择不达标处理方式"
+        <dialog v-if="editable && part === 'verification'" ref="decisionDialog" class="visit-decision" :aria-label="confirmingNone ? '确认全部不符合' : '选择不达标处理方式'"
           @cancel.prevent="finishDecision()" @keydown.esc.stop>
-          <h3>本次走访不达标</h3>
+          <h3>{{ confirmingNone ? '确认全部要点都不符合？' : '本次走访不达标' }}</h3>
           <p>{{ form.base_name }}</p>
-          <p>有 {{ assessment.failed }} 项不达标。请选择处理方式，走访完成后将列入对应清单。</p>
-          <div class="decision-choices">
+          <p v-if="confirmingNone">{{ needsDecision ? '选择处理方式后，将确认全部要点不符合，总体结论为不达标。' : '确认后，全部要点将记为不符合。' }}检查表仍需单独提交。</p>
+          <p v-else>有 {{ assessment.failed }} 项不达标。请选择处理方式，走访完成后将列入对应清单。</p>
+          <div v-if="needsDecision" class="decision-choices">
             <button v-for="choice in visitDecisions" :key="choice" class="visit-btn" type="button"
               :aria-pressed="form.survey.decision === choice" @click="finishDecision(choice)">{{ choice }}</button>
           </div>
-          <button class="visit-link" type="button" @click="finishDecision()">取消</button>
+          <button v-else type="button" class="visit-btn confirm-none" @click="finishDecision('confirm')">确认全部不符合</button>
+          <button class="visit-link" type="button" :autofocus="confirmingNone" @click="finishDecision()">取消</button>
         </dialog>
-        <div :key="part" class="visit-fields" :inert="busy || loading">
-          <VisitVerification v-if="part === 'verification'" @choose="promptDecision()" />
+        <div :key="part" class="visit-fields" :inert="saving || uploading || loading">
+          <VisitVerification v-if="part === 'verification'" @choose="promptDecision()" @no-matches="toggleNoMatches" />
           <VisitConclusion v-else />
         </div>
       </template>
@@ -299,6 +337,18 @@ defineExpose({ open, openPlan, canLeave });
 .visit-body-scroll { overflow:auto; min-height:0; flex:1; padding:0 20px 18px; }
 .visit-body-scroll.mobile { overflow:visible; padding:0 14px 16px; }
 .visit-body-scroll > .visit-block,.visit-body-scroll > [role=status] { padding-top:16px; }
+.visit-info summary { display:flex; align-items:center; gap:4px; min-height:48px; list-style:none; font-weight:600; color:var(--visit-muted); cursor:pointer; }
+.visit-info summary::-webkit-details-marker { display:none; }
+.visit-info summary small { margin-left:auto; }
+.visit-info[open] summary svg { transform:rotate(180deg); }
+.visit-info .visit-summary { padding-top:0; }
+.visit-info .visit-target { align-items:center; }
+.visit-ui.mobile .visit-info .visit-target button { min-height:max(48px,var(--app-touch-size)); }
+.check-intro { margin-top:16px; }
+.visit-info .check-intro { margin:8px 0 14px; gap:6px; }
+.visit-info ~ .visit-fields { margin-top:0; }
+.check-title { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
+.guidance { display:grid; gap:4px; }
 .visit-summary { display:grid; gap:5px; padding:14px 0 8px; overflow-wrap:anywhere; }
 .visit-summary strong { font-size:16px; }
 .visit-summary span { color:var(--visit-muted); font-size:13px; }
@@ -310,7 +360,10 @@ defineExpose({ open, openPlan, canLeave });
 .visit-progress .done { color:var(--success,var(--app-success,#138057)); }
 .visit-fields { display:grid; gap:20px; margin-top:16px; grid-template-columns:minmax(0,1fr); }
 .visit-decision { width:min(380px,calc(100vw - 36px)); padding:22px; border:1px solid var(--visit-line); border-radius:var(--app-radius,14px); color:inherit; background:var(--visit-surface); box-sizing:border-box; text-align:center; }
-.visit-decision::backdrop { background:rgba(10,24,45,.42); }
+.visit-decision:modal { overscroll-behavior:contain; }
+.visit-decision::backdrop { background:rgba(10,24,45,.42); overflow:hidden; overscroll-behavior:contain; }
+.visit-decision .confirm-none { display:flex; margin:20px auto 8px; }
+.visit-ui.mobile .visit-decision button { min-height:max(48px,var(--app-touch-size)); }
 .visit-decision h3 { margin:0; font-size:18px; }
 .visit-decision p { margin:8px 0 0; }
 .visit-decision p + p { font-size:13px; color:var(--visit-muted); }

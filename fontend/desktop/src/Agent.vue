@@ -293,47 +293,10 @@
                 </label>
               </div>
               <div class="composer-right">
-                <div class="composer-menu composer-model" data-agent-menu="model">
-                  <button id="agent-composer-model" type="button" class="composer-control composer-model-trigger"
-                    :disabled="blocked" :title="model || '选择模型'" :aria-label="'选择模型，' + (model || '尚未选择')"
-                    :aria-expanded="openMenu === 'model'" aria-controls="composer-model-options"
-                    @click="toggleMenu('model')">
-                    <span>{{ model || '选择模型' }}</span>
-                    <ChevronDown :size="14" aria-hidden="true" />
-                  </button>
-                  <div v-show="openMenu === 'model'" id="composer-model-options"
-                    class="composer-popover composer-model-picker" role="group" aria-label="模型选择">
-                    <label for="chat-provider">模型来源</label>
-                    <select id="chat-provider" v-model="source" :disabled="blocked" @change="sourceChanged">
-                      <option value="school" :disabled="!school.enabled">学校统一模型{{ school.enabled ? '' : '（未启用）' }}</option>
-                      <option v-if="source !== 'school' && !enabledProfiles.some(item => item.id === source)" :value="source" disabled>
-                        当前提供方（已停用或移除）
-                      </option>
-                      <option v-for="item in enabledProfiles" :key="item.id" :value="item.id">{{ item.name || '个人提供方' }}</option>
-                    </select>
-                    <label for="chat-model">当前模型</label>
-                    <input id="chat-model" v-model="model" :list="source === 'school' ? undefined : 'chat-model-options'"
-                      :readonly="source === 'school'" :disabled="blocked" placeholder="选择或输入模型"
-                      @keydown.enter.prevent="closeMenu(true)" />
-                    <datalist id="chat-model-options">
-                      <option v-for="item in chatModels" :key="item.id" :value="item.id" />
-                    </datalist>
-                    <div class="composer-model-actions">
-                      <button type="button" @click="openSection('models')">模型设置</button>
-                      <button v-if="source !== 'school'" type="button" :disabled="blocked || listingChatModels" @click="loadChatModels">
-                        {{ listingChatModels ? '获取中' : '获取模型' }}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                <label v-if="reasoningLevels.length" class="composer-mode composer-effort" title="思考等级">
-                  <span class="sr-only">思考等级</span>
-                  <select :value="effectiveEffort" :disabled="blocked" @change="reasoningEffort = $event.target.value">
-                    <option value="">模型默认</option>
-                    <option v-for="level in reasoningLevels" :key="level" :value="level">{{ effortLabels[level] }}</option>
-                  </select>
-                  <ChevronDown :size="13" aria-hidden="true" />
-                </label>
+                <AgentModelPicker :open="openMenu === 'model'" :disabled="blocked" :school="school"
+                  :profiles="enabledProfiles" :source="source" :model="model" :levels="reasoningLevels"
+                  :effort="effectiveEffort" :request="request" :labels="effortLabels"
+                  @toggle="toggleMenu('model')" @close="closeMenu" @choose="chooseModel" @settings="openSection('models')" />
                 <template v-if="busy && prompt.trim()">
                   <button type="submit" class="composer-control queue-submit" :disabled="!canSend">加入队列</button>
                   <button type="button" class="composer-control queue-steer" :disabled="!canSend || !steerOpen || !!selectedResourceIds.length"
@@ -1218,10 +1181,11 @@ import AgentComposerAdd from './AgentComposerAdd.vue';
 import AgentComputerPicker from './AgentComputerPicker.vue';
 import AgentComputerPreview from './AgentComputerPreview.vue';
 import AgentUsage from './AgentUsage.vue';
+import AgentModelPicker from './AgentModelPicker.vue';
 import AgentProgress from './AgentProgress.vue';
 import AgentFilePreview from './AgentFilePreview.vue';
 import AgentActivity from './AgentActivity.vue';
-import { storedReply } from '../agent/reply.mjs';
+import { storedReply, visibleReply } from '../agent/reply.mjs';
 import { usageWithProgress } from '../agent/run-progress.mjs';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import {
@@ -1347,7 +1311,7 @@ function withoutReply(entries = [], reply) {
 }
 const reasoningEffort = ref('');
 const personalReasoning = ref(null);
-const effortLabels = { none: '关闭思考', minimal: '极低思考', low: '低思考', medium: '中等思考', high: '高思考', xhigh: '超高思考', max: '最高思考' };
+const effortLabels = { none: '关闭', minimal: '极低', low: '低', medium: '中等', high: '高', xhigh: '超高', max: '最高' };
 const dictationLabels = { requesting: '正在请求麦克风权限', recording: '正在录音', transcribing: '正在转写' };
 const { state: dictationState, error: dictationError, start: startDictation, stop: stopDictation, cancel: cancelDictation } = useAgentDictation(request, transcript => {
   const addition = `${prompt.value && !/\s$/.test(prompt.value) ? '\n' : ''}${transcript}`;
@@ -1404,7 +1368,7 @@ const toolActionLabel = computed(() => {
     binding: '打开绑定设置', new_task: '新建业务任务', review_result: '核对结果后继续' })[toolConnection.value?.action] || '';
 });
 const toolActionBlocked = computed(() => blocked.value || bootstrapping || editorDialog.value?.open
-  || modelLoading.value || listingChatModels.value || toolConnection.value?.state === 'connecting' || toolRetryAfter.value > 0);
+  || modelLoading.value || toolConnection.value?.state === 'connecting' || toolRetryAfter.value > 0);
 const editorDialog = ref(null),
   confirmDialog = ref(null),
   messageList = ref(null),
@@ -1414,9 +1378,7 @@ const editorType = ref(''),
   draft = reactive({}),
   editorError = ref(''),
   modelOptions = ref([]),
-  modelLoading = ref(false),
-  chatModels = ref([]),
-  listingChatModels = ref(false);
+  modelLoading = ref(false);
 const mcpResults = reactive({}),
   confirmation = reactive({ title: '', description: '', action: null });
 const commandApproval = ref(null), approvalInEditor = ref(false), approvalDetails = ref(null);
@@ -1425,7 +1387,6 @@ const decidingApproval = ref(''), approvalError = ref('');
 let approvalRevision = 0;
 let generation = 0,
   modelGeneration = 0,
-  chatModelGeneration = 0,
   disposed = false,
   bootstrapping = false,
   polling = false,
@@ -1591,7 +1552,8 @@ const reasoningKey = computed(() => selectedProfile.value && model.value.trim()
   ? JSON.stringify([selectedProfile.value.id, selectedProfile.value.revision, model.value.trim()]) : '');
 const reasoningLevels = computed(() => {
   const levels = source.value === 'school' ? school.value.reasoning_levels
-    : personalReasoning.value?.key === reasoningKey.value ? personalReasoning.value.levels : [];
+    : personalReasoning.value?.key === reasoningKey.value ? personalReasoning.value.levels
+    : selectedProfile.value?.model === model.value ? selectedProfile.value.reasoning_levels : [];
   return (levels || []).filter(level => Object.hasOwn(effortLabels, level));
 });
 const effectiveEffort = computed(() => reasoningLevels.value.includes(reasoningEffort.value) ? reasoningEffort.value : '');
@@ -1601,7 +1563,8 @@ const dictationModel = computed(() => {
     ? { mode: source.value === 'school' ? 'school' : 'personal', profile_id: config.id, revision: config.revision } : null;
 });
 watch(reasoningKey, (key, _, cleanup) => {
-  if (!key) return;
+  if (!key || personalReasoning.value?.key === key
+    || (selectedProfile.value?.model === model.value && selectedProfile.value?.reasoning_levels)) return;
   const [profileId, , modelId] = JSON.parse(key);
   const timer = setTimeout(async () => {
     try {
@@ -1785,7 +1748,6 @@ function wipe() {
   dictationError.value = '';
   generation++;
   modelGeneration++;
-  chatModelGeneration++;
   clearTimeout(pollTimer);
   approvalRevision++;
   commandApproval.value = null;
@@ -1844,7 +1806,6 @@ function wipe() {
   operationStorageError.value = '';
   source.value = 'school';
   model.value = '';
-  chatModels.value = [];
   for (const key of Object.keys(mcpResults)) delete mcpResults[key];
   editorDialog.value?.close();
   confirmDialog.value?.close();
@@ -1931,7 +1892,7 @@ function applyWorkspace(value, select = false) {
   const nextId = text(data.active_conversation_id);
   const transitioned = nextId !== previousId;
   if (transitioned && previousId) {
-    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, resourceIds: selectedResourceIds.value, mode: workMode.value, access: accessMode.value, effort: reasoningEffort.value });
+    promptDrafts.set(previousId, { prompt: prompt.value, files: attachments.value, resourceIds: selectedResourceIds.value, mode: workMode.value, access: accessMode.value, source: source.value, model: model.value, effort: reasoningEffort.value });
   }
   Object.assign(workspace, {
     active_conversation_id: nextId,
@@ -1974,20 +1935,11 @@ function applyWorkspace(value, select = false) {
     if (activeConversation.value) {
       workMode.value = (transitioned && promptDrafts.get(nextId)?.mode) || activeConversation.value.work_mode || 'chat';
       reasoningEffort.value = promptDrafts.get(nextId)?.effort ?? activeConversation.value.reasoning_effort ?? '';
-      source.value =
-        activeConversation.value.mode === 'personal'
-          ? activeConversation.value.profile_id || 'legacy'
-          : 'school';
-      model.value =
-        source.value === 'school'
-          ? school.value.model
-          : activeConversation.value.model || defaultModel(source.value);
+      const saved = promptDrafts.get(nextId);
+      source.value = saved?.source || (activeConversation.value.mode === 'personal' ? activeConversation.value.profile_id || 'legacy' : 'school');
+      model.value = source.value === 'school' ? school.value.model : saved?.model || activeConversation.value.model || defaultModel(source.value);
     }
     activeText.value = '';
-    chatModels.value = [];
-    chatModelGeneration++;
-    listingChatModels.value = false;
-    cancelChannel('chat-models');
   }
   reconcileSource(previousSource, previousModel);
   if (transitioned) scrollMessages();
@@ -2025,15 +1977,6 @@ function applyProfiles(value) {
   reconcileSource();
   if (source.value === previousSource && model.value === previousDefault) {
     model.value = defaultModel(source.value);
-  }
-  if (
-    previousSource !== source.value ||
-    previousDefault !== defaultModel(source.value)
-  ) {
-    chatModels.value = [];
-    chatModelGeneration++;
-    listingChatModels.value = false;
-    cancelChannel('chat-models');
   }
 }
 function applySchool(value) {
@@ -2183,7 +2126,7 @@ function applyBootstrap(value) {
       value.tools_status ||
       value.tool_status
   );
-  activeText.value = run?.status === 'running' ? text(run.text) : '';
+  if (run?.status !== 'running') activeText.value = '';
   if (value.memory_error) error.value = text(value.memory_error);
   else if (run?.status === 'error')
     error.value = text(run.error) || '任务执行失败。';
@@ -2202,8 +2145,7 @@ async function bootstrap(reason = '') {
     (localRefreshBlocked.value && !manual) ||
     bootstrapping ||
     pending.value ||
-    modelLoading.value ||
-    listingChatModels.value
+    modelLoading.value
   )
     return;
   bootstrapping = true;
@@ -2313,42 +2255,14 @@ async function selectConversation(item) {
   );
   if (value) openSection('chat');
 }
-function sourceChanged() {
-  model.value = defaultModel(source.value);
-  reasoningEffort.value = '';
-  chatModels.value = [];
-  chatModelGeneration++;
-  listingChatModels.value = false;
-  cancelChannel('chat-models');
-}
-async function loadChatModels() {
-  if (blocked.value || source.value === 'school') return;
-  const version = ++chatModelGeneration,
-    selected = source.value;
-  listingChatModels.value = true;
-  error.value = '';
-  try {
-    const value = await request(
-      'models',
-      { profile_id: selected },
-      'chat-models'
-    );
-    if (value && version === chatModelGeneration && selected === source.value) {
-      chatModels.value = (value.models || []).filter(
-        (item) => typeof item.id === 'string'
-      );
-      notice.value =
-        value.message ||
-        (chatModels.value.length
-          ? `已获取 ${chatModels.value.length} 个模型。`
-          : '未返回模型列表，可手动输入。');
-    }
-  } catch (reason) {
-    if (version === chatModelGeneration)
-      error.value = `${reason.message} 可手动输入模型。`;
-  } finally {
-    if (version === chatModelGeneration) listingChatModels.value = false;
-  }
+function chooseModel(row, effort) {
+  if (blocked.value || !sourceAvailable(row.source)) return;
+  const same = row.source === source.value && row.model === model.value;
+  source.value = row.source;
+  model.value = row.model;
+  if (reasoningKey.value && row.levels) personalReasoning.value = { key: reasoningKey.value, levels: row.levels };
+  if (effort !== undefined || !same) reasoningEffort.value = effort || '';
+  closeMenu(true);
 }
 function openEditor(type, item = null) {
   if (blocked.value) return;
@@ -2924,7 +2838,7 @@ function applyStream(value) {
   liveActivity.value = value.thought_preview
     ? [...entries, { id: 'preview', kind: 'thinking', text: value.thought_preview }]
     : entries;
-  activeText.value = text(value.text);
+  activeText.value = visibleReply(text(value.text), value.status === 'running' || value.stream_only);
   toolStatus.value = text(value.tools_status || value.tool_status);
 }
 function schedulePoll(delay = document.hidden ? 1000 : modelRound !== null ? 90 : 350) {
@@ -3108,8 +3022,7 @@ async function refreshStatus() {
     busy.value ||
     pending.value ||
     editorDialog.value?.open ||
-    modelLoading.value ||
-    listingChatModels.value
+    modelLoading.value
   )
     return;
   const revision = mutationRevision,

@@ -4,8 +4,25 @@ use std::collections::BTreeMap;
 
 const LIMIT: usize = 32 * 1024 * 1024;
 
+// 普通文本的工具参数不进入进度和断点。含 Markdown 代码的内容由渲染层区分。
+pub(super) fn display_part(text: &str, complete: bool) -> &str {
+    let tag = "<tool_call>";
+    if let Some((prefix, _)) = text.split_once(tag) {
+        if !prefix.contains('`') && !prefix.contains("~~~") {
+            return prefix;
+        }
+    }
+    if let Some(index) = text.rfind('<') {
+        let tail = &text[index..];
+        if (!complete || tail.starts_with("<tool_")) && tail != tag && tag.starts_with(tail) {
+            return &text[..index];
+        }
+    }
+    text
+}
+
 fn pending_thought(text: &str) -> &str {
-    let text = text.trim_start();
+    let text = display_part(text.trim_start(), false);
     if "<think>".starts_with(text)
         || "<tool_call>".starts_with(text)
         || text.starts_with("<tool_call>")
@@ -230,21 +247,19 @@ impl Completion {
                     || close.is_some_and(|offset| offset + "</think>".len() > before.0))
             {
                 progress(Progress::Thinking(
-                    &public_text(&reasoning, key, false),
+                    &public_text(display_part(&reasoning, false), key, false),
                     false,
                     false,
                 ));
             }
-            let pending_call = self.format.qwen
-                && (text.trim_start().starts_with("<tool_call>")
-                    || "<tool_call>".starts_with(text.trim_start()));
-            if !text.is_empty() && !pending_call {
+            let text = display_part(text, false);
+            if !text.is_empty() {
                 progress(Progress::Text(&public_text(text, key, false), false));
             }
         }
         if self.parts.summary.len() != before.2 {
             progress(Progress::Thinking(
-                &public_text(&self.parts.summary, key, false),
+                &public_text(display_part(&self.parts.summary, false), key, false),
                 true,
                 false,
             ));

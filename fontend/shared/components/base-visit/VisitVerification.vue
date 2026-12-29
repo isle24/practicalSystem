@@ -3,34 +3,18 @@ import { computed, inject } from 'vue';
 import { visitContext } from '../../baseVisitRecords';
 import VisitFiles from './VisitFiles.vue';
 
-const emit = defineEmits(['choose']);
-const { form, definition, editable, assessment } = inject(visitContext);
+const emit = defineEmits(['choose', 'no-matches']);
+const { form, definition, editable, assessment, mobile } = inject(visitContext);
 const checklist = computed(() => definition.value.checklist);
 const rows = computed(() => assessment.value.rows);
 const overall = computed(() => assessment.value.overall);
-function toggleNoMatches() {
-  form.value.no_matches = !form.value.no_matches;
-  if (form.value.no_matches && overall.value === '不达标' && !form.value.survey.decision) emit('choose');
-}
 const resultClass = result => ({ pass: result === '已达标', fail: result === '不达标' });
 </script>
 
 <template>
   <section class="visit-block">
-    <div class="check-title">
-      <h3>走访检查记录表</h3>
-      <small v-if="rows.length">检查表 V{{ checklist.version }} · {{ rows.length }} 个达标项</small>
-    </div>
     <p v-if="!rows.length" class="visit-help">本次走访尚未填写核验记录。</p>
     <div v-else class="checks">
-      <div class="guidance">
-        <p v-if="editable" class="visit-help">提交时须逐项核验，勾选符合的要点。照片选填，每个要点最多 20 张，每张不超过 10 MB。</p>
-        <p v-if="editable && (!overall || form.no_matches)" class="visit-help">
-          {{ form.no_matches ? '已确认所有要点均不符合。' : '仅浏览不会保存核验结果。' }}
-          <button type="button" class="visit-link" @click="toggleNoMatches">{{ form.no_matches ? '撤销确认' : '确认全部不符合' }}</button>
-        </p>
-        <p class="visit-help">加粗的关键要点有任一项未勾选，该项判为不达标。仅普通要点未勾全为待整改，全部勾选为已达标。</p>
-      </div>
       <section v-for="(row, index) in rows" :key="row.name" class="check-row" :aria-label="row.name">
         <div class="check-heading">
           <strong>{{ index + 1 }}. {{ row.name }}</strong>
@@ -73,6 +57,12 @@ const resultClass = result => ({ pass: result === '已达标', fail: result === 
           <strong>{{ form.survey.decision || '未选择' }}</strong>
           <button v-if="editable" type="button" class="visit-link" @click="emit('choose')">{{ form.survey.decision ? '更改处理方式' : '选择处理方式' }}</button>
         </div>
+        <div v-if="mobile && editable && (!overall || form.no_matches)" class="none-line">
+          <span>{{ form.no_matches ? '已确认全部不符合' : '没有符合的要点？' }}</span>
+          <button type="button" class="visit-btn" :aria-haspopup="form.no_matches ? undefined : 'dialog'" @click="emit('no-matches')">
+            {{ form.no_matches ? '撤销确认' : '确认全部不符合' }}
+          </button>
+        </div>
         <p class="visit-help">有 {{ checklist.fail_threshold }} 项及以上不达标，基地判为不达标。全部达标为已达标，其他情况为待整改。总体结论即本次走访的最终结论。</p>
       </section>
     </div>
@@ -81,9 +71,9 @@ const resultClass = result => ({ pass: result === '已达标', fail: result === 
 
 <style scoped>
 .checks { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); container-type:inline-size; }
-.check-title { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; }
-.guidance { display:grid; gap:4px; }
 .overall { border:1px solid var(--visit-line); border-radius:var(--app-radius,12px); overflow:hidden; }
+.none-line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; padding:12px 12px 0; color:var(--visit-muted); font-size:13px; }
+.visit-ui.mobile .none-line .visit-btn { color:var(--visit-accent); min-height:max(48px,var(--app-touch-size)); padding-inline:12px; }
 .decision-line { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; padding:10px 14px 0; }
 .decision-line button { margin-left:auto; }
 .overall .visit-help { padding:10px 14px; }

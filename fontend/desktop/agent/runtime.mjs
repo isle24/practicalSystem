@@ -5,7 +5,7 @@ import { validateToolArguments } from '@earendil-works/pi-ai/utils/validation';
 import { randomUUID } from 'node:crypto';
 import { mcpTools, probeMcp, closeMcp } from './mcp.mjs';
 import { projectFileTool } from './project-files.mjs';
-import { storedReply } from './reply.mjs';
+import { storedReply, toolOffset } from './reply.mjs';
 import { schoolRequest } from './model-context.mjs';
 import { computerLabel, computerTool } from './computer.mjs';
 import { createUsage, recordUsage, goalProgressTool } from './run-progress.mjs';
@@ -504,6 +504,7 @@ function qwenCalls(text, tools) {
     if (!tail) fail(ERROR.incompleteTool);
     text = text.slice(tail[0].length);
     calls.push({ type: 'function', function: { name: tool.name, arguments: JSON.stringify(args) } });
+    if (text === '<tool_call>') break;
   }
   return calls;
 }
@@ -579,14 +580,14 @@ function streamModel(config, model, usedIds, counts, usage, goal, roundLimit = L
             } else if (partial?.finish_reason !== 'length') break;
             const previous = partial.message?.content;
             if (partial.message?.role !== 'assistant' || typeof previous !== 'string' || !previous.trim()) break;
-            if (partial.message.tool_calls?.length || partial.message.function_call || previous.includes('<tool_call')) fail(ERROR.incompleteTool);
+            if (partial.message.tool_calls?.length || partial.message.function_call || toolOffset(previous) >= 0) fail(ERROR.incompleteTool);
             if (Buffer.byteLength(previous) >= 256 * 1024) fail(ERROR.truncated);
             counts.rounds++;
             result = await infer(previous, segment);
             if (result?.[steeringReply]) break;
             const next = result?.choices?.[0];
             if (!['stop', 'length', 'interrupted'].includes(next?.finish_reason) || next.message?.role !== 'assistant'
-              || next.message.tool_calls?.length || next.message.function_call || (typeof next.message.content === 'string' && next.message.content.includes('<tool_call'))) fail(ERROR.incompleteTool);
+              || next.message.tool_calls?.length || next.message.function_call || (typeof next.message.content === 'string' && toolOffset(previous + next.message.content) >= 0)) fail(ERROR.incompleteTool);
             const extra = next.message.content;
             if (typeof extra !== 'string' || !extra.trim() || extra === previous) fail(ERROR.repeated);
             next.message.content = previous + extra;
@@ -608,10 +609,11 @@ function streamModel(config, model, usedIds, counts, usage, goal, roundLimit = L
           message.reasoningContent = answer.reasoning_content;
         }
         let calls = answer.tool_calls ?? [];
-        if (config.qwen38 && answer.content?.trimStart().startsWith('<tool_call>')) {
-          if (finishOnly || calls.length || choice.finish_reason !== 'stop') fail(ERROR.incompleteTool);
-          calls = qwenCalls(answer.content.trim(), tools);
-          answer.content = '';
+        const offset = toolOffset(answer.content ?? '');
+        if (offset >= 0) {
+          if (!config.qwen38 || finishOnly || calls.length || !['stop', 'tool_calls'].includes(choice.finish_reason)) fail(ERROR.incompleteTool);
+          calls = qwenCalls(answer.content.slice(offset).trim(), tools);
+          answer.content = answer.content.slice(0, offset);
         }
         if (!Array.isArray(calls) || calls.length > LIMIT.tools - usage.tool_calls || (finishOnly && calls.length)) fail(limitError);
         if (config.computer && calls.length > 1) fail(ERROR.singleStep);

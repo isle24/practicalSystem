@@ -5,7 +5,7 @@ export function useDesktopLock() {
   const supported = typeof bridge?.lock === 'function';
   const state = reactive({
     supported, initialized: false, locked: supported, busy: false, error: '',
-    settings: { enabled: true, idle_minutes: 30 }, context: null, require_fresh_login: false,
+    settings: { enabled: true, idle_minutes: 30 }, context: null, require_fresh_login: false, localAutoSubmit: null,
   });
   let disposed = false;
   let lastActivity = 0;
@@ -25,6 +25,9 @@ export function useDesktopLock() {
     state.locked = result.locked;
     state.settings.enabled = result.enabled === true;
     state.settings.idle_minutes = Number(result.idle_minutes || 30);
+    if (state.context?.school_id !== result.context?.school_id || state.context?.account_id !== result.context?.account_id) {
+      state.localAutoSubmit = null;
+    }
     state.context = result.context || null;
     state.require_fresh_login = result.require_fresh_login === true;
     state.initialized = true;
@@ -72,6 +75,13 @@ export function useDesktopLock() {
     return call('recovery-request', { path: url.pathname, method: (options.method || 'GET').toUpperCase(), payload }, false, options.signal);
   }
 
+  async function localPassword(action, payload) {
+    const auto = payload ? [...payload.password].length === 4 : null;
+    const result = await call(action, payload);
+    state.localAutoSubmit = auto;
+    return result;
+  }
+
   Object.assign(state, {
     refresh,
     clearError: () => { state.error = ''; statusError = false; },
@@ -79,9 +89,9 @@ export function useDesktopLock() {
     saveSettings: preferences => call('settings', preferences),
     unlockPassword: password => call('password-unlock', { password }),
     readLocalPassword: () => call('local-password-status'),
-    saveLocalPassword: (password, confirmation) => call('local-password-set', { password, confirmation }),
-    clearLocalPassword: () => call('local-password-clear'),
-    unlockLocalPassword: password => call('local-password-unlock', { password }),
+    saveLocalPassword: (password, confirmation) => localPassword('local-password-set', { password, confirmation }),
+    clearLocalPassword: () => localPassword('local-password-clear'),
+    unlockLocalPassword: password => localPassword('local-password-unlock', { password }),
     createWechat: () => call('wechat-create', { web_panel: true }),
     openWechatBrowser: session_id => call('wechat-open-browser', { session_id }, false),
     pollWechat: session_id => call('wechat-status', { session_id }, false),

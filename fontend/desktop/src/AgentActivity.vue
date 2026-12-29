@@ -49,6 +49,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Brain, ChevronRight, Wrench } from '@lucide/vue';
+import { visibleReply } from '../agent/reply.mjs';
 import { renderAgentMarkdown } from '../../shared/agentMarkdown';
 
 const props = defineProps({ entries: { type: Array, default: () => [] }, origin: String, confirmable: Boolean });
@@ -61,7 +62,9 @@ const statuses = {
 const expanded = defineModel('expanded', { type: Boolean, default: false });
 const visibleTool = entry => entry.kind === 'tool' && (entry.status !== 'completed' || entry.operation_id);
 const visibleTools = computed(() => props.entries.filter(visibleTool));
-const steps = computed(() => props.entries.filter(entry => !visibleTool(entry)));
+const steps = computed(() => props.entries.filter(entry => !visibleTool(entry))
+  .map(entry => entry.kind === 'tool' ? entry : { ...entry, text: visibleReply(entry.text || '', true) })
+  .filter(entry => entry.kind === 'tool' || entry.text));
 const completedCount = computed(() => steps.value.filter(entry => entry.kind === 'tool').length);
 const thoughtLength = computed(() => steps.value.reduce((count, entry) =>
   count + (entry.kind === 'thinking' ? Array.from(entry.text || '').length : 0), 0));
