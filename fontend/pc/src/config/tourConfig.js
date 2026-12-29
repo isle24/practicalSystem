@@ -118,7 +118,13 @@ export const tourConfig = {
         : '进入「审批与抄送」，查看当前账号收到的审批和抄送记录。',
     },
   ],
-  companyManage: [
+  companyManage: ({ isTeacher }) => isTeacher ? [
+    {
+      target: '[data-tour-panel="baseCatalog"]',
+      title: '查看负责的基地',
+      description: '这里只显示您担任负责人或共同负责人的基地。「基地申报」可查看这些基地的申报记录。',
+    },
+  ] : [
     {
       target: '[data-tour-panel="baseCatalog"]',
       title: '维护基地列表',

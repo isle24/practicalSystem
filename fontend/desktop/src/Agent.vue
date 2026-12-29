@@ -152,16 +152,18 @@
           </div>
           <article
             v-for="(message, index) in renderedHistory"
-            :key="(message.activity_run_id || workspace.active_conversation_id) + '-' + index"
+            :key="message.activity_run_id && message.run_status !== 'steered' ? message.activity_run_id : workspace.active_conversation_id + '-' + index"
             class="message"
             :class="message.role === 'subtasks' ? 'assistant' : message.role"
           >
             <h3 :class="{ 'sr-only': message.role === 'user' }">{{ message.role === 'user' ? '你' : 'Agent' }}</h3>
             <AgentSubtasks :tasks="message.subtasks" />
             <AgentActivity v-model:expanded="expandedActivities[message.activity_run_id || index]" :entries="message.activity"
-              :origin="scope?.origin" @open-link="openMarkdownLink" @receipt="openActivityReceipt" />
+              :origin="scope?.origin" :confirmable="message.live && commandApproval?.run_id === runId"
+              @open-link="openMarkdownLink" @receipt="openActivityReceipt" @confirm="focusApproval" />
             <template v-if="message.role === 'assistant'">
-              <div v-if="message.text" class="agent-markdown" v-html="message.html"
+              <div v-if="message.text" class="agent-markdown" :class="{ 'live-reply': message.live }"
+                v-html="heldReply && message.activity_run_id === heldReply.id && message.run_status !== 'steered' ? heldReply.html : message.html"
                 @click="openMarkdownLink" @auxclick="openMarkdownLink"></div>
             </template>
             <template v-else>
@@ -178,7 +180,7 @@
             <small v-if="message.role === 'assistant' && message.run_status" class="muted">
               {{ message.run_status === 'steered' ? '已转向' : message.run_status === 'cancelled' ? '已停止' : '生成中断' }}
             </small>
-            <button v-if="message.role === 'assistant' && message.text" type="button" class="copy-reply"
+            <button v-if="message.role === 'assistant' && message.text && !message.live" type="button" class="copy-reply"
               :aria-label="copiedIndex === index ? '已复制' : '复制回复'" :title="copiedIndex === index ? '已复制' : '复制回复'" @click="copyReply(message.text, index)">
               <component :is="copiedIndex === index ? Check : Copy" :size="14" aria-hidden="true" />
             </button>
@@ -191,23 +193,7 @@
               <button type="button" :disabled="blocked" @click="resumeInterrupted">继续回复</button>
               <button v-if="failedDraft?.conversation === workspace.active_conversation_id" type="button" :disabled="blocked" @click="restoreInterrupted">重新编辑</button>
             </template>
-            <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && !message.run_status && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
-          </article>
-          <article v-if="busy || activeText" class="message assistant">
-            <h3>
-              Agent
-              <span v-if="busy" class="muted" role="status"> · {{ toolStatus || '处理中' }}</span>
-            </h3>
-            <AgentSubtasks :tasks="liveSubtasks" />
-            <AgentActivity v-model:expanded="expandedActivities[runId]" :entries="liveSteps" :origin="scope?.origin" :confirmable="commandApproval?.run_id === runId"
-              @open-link="openMarkdownLink" @receipt="openActivityReceipt" @confirm="focusApproval" />
-            <div
-              v-if="activeText"
-              class="agent-markdown"
-              v-html="activeMarkdown"
-              @click="openMarkdownLink"
-              @auxclick="openMarkdownLink"
-            ></div>
+            <button v-if="index === renderedHistory.length - 1 && message.role === 'assistant' && !message.live && !message.run_status && renderedHistory[index - 1]?.work_mode === 'plan'" type="button" :disabled="blocked" @click="executePlan">按此计划执行</button>
           </article>
           <details v-if="currentGoal" class="agent-goal" open>
             <summary>目标进度 · {{ goalStates[currentGoal.status] }}</summary>
@@ -248,6 +234,9 @@
           <p v-else-if="providerChanged || (!computerWindow && (folderName || attachments.length))" class="composer-hint">
             {{ providerChanged ? '发送时会把可见会话带给所选提供方。' : '附件和读取的工作区内容会发送给所选模型。' }}
           </p>
+          <p v-if="heldReply" class="composer-hint" role="status">已保留选区，取消选择后显示最新正文。</p>
+          <AgentProgress v-if="busy" :key="runId" :status="stopping ? '正在停止' : toolStatus" :info="generationInfo"
+            :tokens="streamUsage?.completion_tokens" :school="source === 'school'" />
           <form class="composer" @submit.prevent="send()">
             <AgentAttachments :key="workspace.active_conversation_id" ref="attachmentPicker"
               v-model="attachments" :disabled="!scope || loading || pending" :pick="pickAttachments" @error="message => error = message" />
@@ -1229,6 +1218,7 @@ import AgentComposerAdd from './AgentComposerAdd.vue';
 import AgentComputerPicker from './AgentComputerPicker.vue';
 import AgentComputerPreview from './AgentComputerPreview.vue';
 import AgentUsage from './AgentUsage.vue';
+import AgentProgress from './AgentProgress.vue';
 import AgentFilePreview from './AgentFilePreview.vue';
 import AgentActivity from './AgentActivity.vue';
 import { storedReply } from '../agent/reply.mjs';
@@ -1295,7 +1285,7 @@ const pluginGroups = computed(() => [
   { type: 'mcp', label: 'MCP 服务', icon: Cable, items: workspace.plugins.filter(item => item.type === 'mcp') }
 ]);
 const workMode = ref('chat'), attachments = ref([]), liveUsage = ref(null), liveGoal = ref(null);
-const streamUsage = ref(null);
+const streamUsage = ref(null), generationInfo = ref(null);
 const currentUsage = computed(() => usageWithProgress(liveUsage.value, streamUsage.value, model.value));
 const tokenNumber = new Intl.NumberFormat('zh-CN');
 const accessMode = ref('confirm');
@@ -1328,18 +1318,28 @@ const activeText = ref(''),
   loading = ref(true),
   pending = ref(false),
   stopping = ref(false);
-const renderedHistory = computed(() => history.value.map(message => {
+const savedHistory = computed(() => history.value.map(message => {
   if (message.role !== 'assistant') return message;
   const { text, thought } = storedReply(message.text, activeConversation.value?.model);
   let activity = message.activity_contains_reply ? withoutReply(message.activity, message.text) : message.activity;
   if (thought) activity = [...(activity || []), { id: 'previous-thought', kind: 'thinking', text: thought }];
   return { ...message, text, activity, html: renderAgentMarkdown(text, scope.value?.origin) };
 }));
-const activeMarkdown = computed(() => renderAgentMarkdown(activeText.value, scope.value?.origin));
+const heldReply = ref(null);
+const activeMarkdown = computed(() => heldReply.value?.id === runId.value
+  ? heldReply.value.html : renderAgentMarkdown(activeText.value, scope.value?.origin));
 const liveSubtasks = ref([]);
 const liveActivity = ref([]);
 const expandedActivities = ref({});
-const liveSteps = computed(() => withoutReply(liveActivity.value, activeText.value));
+const renderedHistory = computed(() => {
+  if (!busy.value && !activeText.value) return savedHistory.value;
+  const activity = withoutReply(liveActivity.value, activeText.value);
+  if (!activeText.value && !activity.length && !liveSubtasks.value.length) return savedHistory.value;
+  return [...savedHistory.value, {
+    role: 'assistant', live: true, text: activeText.value, html: activeMarkdown.value,
+    activity_run_id: runId.value, activity, subtasks: liveSubtasks.value
+  }];
+});
 function withoutReply(entries = [], reply) {
   if (!reply || !entries.length) return entries;
   const lastTool = entries.findLastIndex(entry => entry.kind === 'tool');
@@ -1780,6 +1780,7 @@ function clearDraft() {
   editingItem.value = null;
 }
 function wipe() {
+  heldReply.value = null;
   cancelDictation();
   dictationError.value = '';
   generation++;
@@ -1950,6 +1951,7 @@ function applyWorkspace(value, select = false) {
     if (!retainedIds.has(id)) promptDrafts.delete(id);
   }
   if (transitioned) {
+    heldReply.value = null;
     followLatest.value = true;
     copiedIndex.value = -1;
     failedDraft.value = null;
@@ -2909,6 +2911,7 @@ async function send(newGoal = false, queued = null) {
 }
 function resetStream() {
   modelRound = streamRevision = null;
+  generationInfo.value = null;
   streamUsage.value = null;
   liveActivity.value = [];
 }
@@ -2916,6 +2919,7 @@ function applyStream(value) {
   if (!value.stream_only) modelRound = value.model_round ?? null;
   streamRevision = value.stream_revision ?? null;
   streamUsage.value = value.stream_usage || null;
+  generationInfo.value = value.generation || null;
   const entries = Array.isArray(value.activity) ? value.activity : [];
   liveActivity.value = value.thought_preview
     ? [...entries, { id: 'preview', kind: 'thinking', text: value.thought_preview }]
@@ -3052,9 +3056,22 @@ function handlePromptKeydown(event) {
     send();
   }
 }
+function keepSelection() {
+  const selection = window.getSelection();
+  const list = messageList.value;
+  if (!selection || selection.isCollapsed || !list?.contains(selection.anchorNode)) {
+    heldReply.value = null;
+    return;
+  }
+  followLatest.value = false;
+  const live = list.querySelector('.live-reply');
+  if (live && selection.containsNode(live, true)) {
+    if (!heldReply.value) heldReply.value = { id: runId.value, html: activeMarkdown.value };
+  } else if (live) heldReply.value = null;
+}
 function trackPosition(event) {
   const list = event.currentTarget;
-  followLatest.value = list.scrollHeight - list.clientHeight - list.scrollTop <= 3;
+  followLatest.value = !heldReply.value && list.scrollHeight - list.clientHeight - list.scrollTop <= 3;
 }
 function pauseOnScrollUp(event) {
   if (event.deltaY < 0 && event.currentTarget.scrollTop > 0 && !event.target.closest('.agent-activity-thinking')) {
@@ -3062,6 +3079,10 @@ function pauseOnScrollUp(event) {
   }
 }
 function jumpToLatest() {
+  if (heldReply.value) {
+    window.getSelection()?.removeAllRanges();
+    heldReply.value = null;
+  }
   followLatest.value = true;
   scrollMessages(true);
 }
@@ -3137,6 +3158,7 @@ onMounted(() => {
   statusTimer = setInterval(refreshStatus, 5000);
   clockTimer = setInterval(() => { clockNow.value = Date.now(); }, 1000);
   document.addEventListener('visibilitychange', restoreVisibility);
+  document.addEventListener('selectionchange', keepSelection);
 });
 onBeforeUnmount(() => {
   disposed = true;
@@ -3149,6 +3171,7 @@ onBeforeUnmount(() => {
   clearInterval(clockTimer);
   wipe();
   document.removeEventListener('visibilitychange', restoreVisibility);
+  document.removeEventListener('selectionchange', keepSelection);
 });
 </script>
 

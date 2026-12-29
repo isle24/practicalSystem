@@ -103,11 +103,11 @@
           <summary class="login-icon" aria-label="登录帮助" data-tip="登录帮助"><CircleHelp :size="17" aria-hidden="true" /></summary>
           <div class="login-help-content">
             <strong>登录帮助</strong>
-            <p>用手机企业微信扫码，或点击本机账号登录。首次登录时，系统会按学校设置匹配工号或学号。若提示绑定，请在本页验证一次本人账号和密码。</p>
+            <p>用手机企业微信扫码，或点击本机账号登录。学校开启自动绑定后，系统按工号或学号登录，缺少账号时会向教务系统核实并开户。若提示绑定，请在本页验证一次本人账号和密码。</p>
             <template v-if="wechatLogin?.waiting">
               <p>本次登录剩余 {{ wechatLogin.seconds }} 秒</p>
               <div class="login-help-actions" @click="closeLoginHelp">
-                <button type="button" :disabled="wechatLogin.busy" @click="wechatLogin.create()">刷新二维码</button>
+                <button v-if="!wechatLogin.registering" type="button" :disabled="wechatLogin.busy" @click="wechatLogin.create()">刷新二维码</button>
                 <button type="button" :disabled="wechatLogin.busy" @click="wechatLogin.cancel()">取消登录</button>
               </div>
             </template>
@@ -433,16 +433,16 @@
             <div class="module-workspace">
               <section class="module-content-panel" :class="{ 'bounded-workspace': ['teachingPlanCenter', 'educationSync', 'workflow', 'iamConfig'].includes(win.module.id) || (win.module.id === 'config' && ['workflowSettings', 'iamConfig'].includes(win.panel)) }">
                 <BaseVisitRecordPanel
-                  v-if="canViewBaseVisits && (win.module.id === 'baseVisitRecords' || (win.module.id === 'companyManage' && win.panel === 'baseVisitRecords'))"
+                  v-if="canViewBases && (win.module.id === 'baseVisitRecords' || (isAdminRole && win.module.id === 'companyManage' && win.panel === 'baseVisitRecords'))"
                   :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <VisitReportPanel
-                  v-else-if="canViewBaseVisits && isAdminRole && win.module.id === 'companyManage' && ['baseVisitIssues', 'baseVisitDecisions'].includes(win.panel)"
+                  v-else-if="canViewBases && isAdminRole && win.module.id === 'companyManage' && ['baseVisitIssues', 'baseVisitDecisions'].includes(win.panel)"
                   :key="win.panel" :kind="win.panel === 'baseVisitIssues' ? 'issues' : 'decisions'" :api="visits" :dialog="OperationDialog"
                   :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <BaseVisitPanel
-                  v-else-if="canViewBaseVisits && (win.module.id === 'baseVisits' || (win.module.id === 'companyManage' && win.panel === 'baseVisits'))"
+                  v-else-if="canViewBases && (win.module.id === 'baseVisits' || (isAdminRole && win.module.id === 'companyManage' && win.panel === 'baseVisits'))"
                   :session-key="[permissionState.context.school_id, permissionState.context.account_id, permissionState.context.role_id, permissionState.context.role_type].join(':')"
                 />
                 <div v-else-if="['internship', 'companyManage'].includes(win.module.id)" class="internship-panel">
@@ -1281,6 +1281,10 @@
                     />
                   </template>
 
+                  <el-empty v-else-if="win.module.id === 'companyManage' && isTeacherRole && baseOptions.has_managed_bases === false"
+                    role="status" description="暂无您负责的基地">
+                    <el-button :loading="internshipState.loading" @click="refreshInternshipPanel(win.panel)">刷新</el-button>
+                  </el-empty>
                   <template v-else-if="['baseCatalog', 'baseFlows'].includes(win.panel)">
                     <DataListPanel page-toolbar :delete-resource="win.panel === 'baseCatalog' ? internshipResource(win.panel) : ''"
                       :columns="internshipListConfigs[win.panel].columns"
@@ -3157,12 +3161,12 @@
                 <div v-else-if="win.module.id === 'message'" class="message-center-panel">
                   <div class="message-mode-tabs">
                     <button type="button" :class="{ active: !assistantVisible && !workflowInboxVisible }" @click="assistantVisible = false; workflowInboxVisible = false">通知与待办</button>
-                    <button type="button" :class="{ active: workflowInboxVisible }" @click="assistantVisible = false; workflowInboxVisible = true">审批待办</button>
+                    <button type="button" :class="{ active: workflowInboxVisible }" @click="showWorkflowInbox()">审批待办</button>
                     <button type="button" :class="{ active: assistantVisible }" @click="assistantVisible = true; workflowInboxVisible = false">问答助手</button>
                     <small>{{ realtimeStatus === 'connected' ? '实时连接' : '自动重连中' }}</small>
                   </div>
                   <AssistantPanel page-heading="PageHeading" v-if="assistantVisible" :key="noteSessionKey" :request="request" />
-                  <WorkflowInbox page-heading="PageHeading" v-else-if="workflowInboxVisible" :request="request" :backend-url="backendUrl" :account-id="businessAccountId" @open-expense="openExpenseFromWorkflowInbox" />
+                  <WorkflowInbox page-heading="PageHeading" v-else-if="workflowInboxVisible" :notification-id="workflowNotificationId" :request="request" :backend-url="backendUrl" :account-id="businessAccountId" @open-expense="openExpenseFromWorkflowInbox" />
                   <template v-else>
                   <PageHeading title="通知与待办" view-key="messages" />
                   <div class="message-toolbar">
@@ -3280,7 +3284,8 @@
                               {{ messageLevelText(item.level) }}
                             </el-tag>
                             <em>{{ item.is_read ? `已读 ${item.read_at || ''}` : '未读' }}</em>
-                            <el-button v-if="item.link_url" type="primary" link @click.stop="openMessageLink(item)">查看关联</el-button>
+                            <el-button v-if="workflowNoticeId(item)" type="primary" link @click.stop="handleMessageClick(item)">查看审批</el-button>
+                            <el-button v-else-if="item.link_url" type="primary" link @click.stop="openMessageLink(item)">查看关联</el-button>
                           </footer>
                         </article>
                       </div>
@@ -3423,10 +3428,10 @@
                           </label>
                         </div>
                         <label class="message-send-field wide">
-                          <FormFieldLabel :required="false" help="站内消息始终发送，企业微信可按需选择。">发送渠道</FormFieldLabel>
-                          <el-checkbox-group v-model="messageState.sendDialog.form.channels">
+                          <FormFieldLabel :required="false" help="待办同时发送站内消息和企业微信，按学校和接收人的通知设置投递。">发送渠道</FormFieldLabel>
+                          <el-checkbox-group :model-value="messageChannels(messageState.sendDialog.form)" @update:model-value="messageState.sendDialog.form.channels = $event">
                             <el-checkbox value="internal" disabled>站内消息</el-checkbox>
-                            <el-checkbox value="wechat">企业微信</el-checkbox>
+                            <el-checkbox value="wechat" :disabled="messageState.sendDialog.form.type === 'todo'">企业微信</el-checkbox>
                           </el-checkbox-group>
                         </label>
                         <label v-if="messageState.sendDialog.form.send_mode === 'template'" class="message-send-field wide message-template-vars">
@@ -3587,10 +3592,10 @@
                         <label><FormFieldLabel :required="false">状态</FormFieldLabel><el-switch v-model="messageState.templateEdit.form.status" active-value="enabled" inactive-value="disabled" active-text="启用" inactive-text="停用" /></label>
                         <label><FormFieldLabel :required="false" help="留空按 100 保存。">排序</FormFieldLabel><el-input v-model.number="messageState.templateEdit.form.sort" type="number" /></label>
                         <label>
-                          <FormFieldLabel :required="false" help="站内消息固定保留。校级管理员可设置短信。">发送渠道</FormFieldLabel>
-                          <el-checkbox-group v-model="messageState.templateEdit.form.channels">
+                          <FormFieldLabel :required="false" help="待办同时发送站内消息和企业微信。校级管理员可设置短信。">发送渠道</FormFieldLabel>
+                          <el-checkbox-group :model-value="messageChannels(messageState.templateEdit.form)" @update:model-value="messageState.templateEdit.form.channels = $event">
                             <el-checkbox value="internal" disabled>站内消息</el-checkbox>
-                            <el-checkbox value="wechat">企业微信</el-checkbox>
+                            <el-checkbox value="wechat" :disabled="messageState.templateEdit.form.type === 'todo'">企业微信</el-checkbox>
                             <el-checkbox value="sms" :disabled="!canConfigureSmsTemplates">短信</el-checkbox>
                           </el-checkbox-group>
                         </label>
@@ -4361,10 +4366,10 @@
                       </label>
                       <small>关闭后，教师和学生须绑定企业微信后才能使用系统，管理员不受限制。</small>
                       <label>
-                        <FormFieldLabel :required="false" help="仅当学校统一使用工号或学号作为企业微信成员 UserId 时开启。仅匹配唯一的普通师生账号，不授予管理权限。">按工号或学号自动绑定</FormFieldLabel>
+                        <FormFieldLabel :required="false" help="仅当本校企业微信成员 UserId 统一使用工号或学号时开启。唯一匹配已有账号时自动绑定并登录，兼任管理员也适用。缺少账号时从教务系统核实身份，仅开通普通教师或学生账号。">按工号或学号自动绑定</FormFieldLabel>
                         <el-switch v-model="wechatProxy.auto_bind_by_number" :disabled="!isDirectSchoolAdmin || !wechatProxy.corp_id.trim()" active-text="开启" inactive-text="关闭" />
                       </label>
-                      <small>默认关闭。{{ !isDirectSchoolAdmin ? '仅学校管理员和超级管理员可修改。' : !wechatProxy.corp_id.trim() ? '请先填写企业 ID。' : '未自动匹配时，可在扫码页验证一次本人账号和密码完成绑定。' }}</small>
+                      <small>默认关闭。{{ !isDirectSchoolAdmin ? '仅学校管理员和超级管理员可修改。' : !wechatProxy.corp_id.trim() ? '请先填写企业 ID。' : '开启后，缺少账号的师生会按教务资料自动开户。请先在「数据管理 → 教务同步」启用教务接口。重号、停用或绑定冲突时不自动开户。' }}</small>
                       <label>
                         <FormFieldLabel :required="false">启用代理</FormFieldLabel>
                         <el-switch
@@ -4823,7 +4828,7 @@ import { moduleTourKey, tourConfig } from './config/tourConfig';
 import LoginCaptchaInput from '../../shared/components/LoginCaptchaInput.vue';
 import FormFieldLabel from '../../shared/components/FormFieldLabel.vue';
 import { useLoginCaptcha } from '../../shared/composables/useLoginCaptcha';
-import { groupMessagesByDay, messageTimeText, resolveMessageLink } from '../../shared/messageCenter';
+import { groupMessagesByDay, messageTimeText, resolveMessageLink, workflowNoticeId } from '../../shared/messageCenter';
 import { useRealtimeMessages } from '../../shared/useRealtimeMessages';
 import ReleaseNotice from '../../shared/components/ReleaseNotice.vue';
 import { openExternalLink } from './utils/externalLinks';
@@ -5276,6 +5281,7 @@ const logState = reactive({
 });
 const logDetailState = reactive({ visible: false, row: null });
 const workflowInboxVisible = ref(false);
+const workflowNotificationId = ref(0);
 const expenseInboxSelection = ref(null);
 const messageState = reactive({
   loading: false,
@@ -5803,7 +5809,6 @@ const modules = [
     viewPermission: 'internship:view',
     managePermission: 'internship:manage',
     defaultPanel: 'baseCatalog',
-    adminOnly: true,
     collectionParent: 'dataCenter',
   },
   {
@@ -6592,18 +6597,23 @@ const canViewPracticeScreen = computed(() => isLoggedIn.value && isAdminRole.val
 watch([workspaceContextKey, desktopIsLocked, workspaceFrozen, wechatBlocked, canViewPracticeScreen], () => {
   practiceScreenOpen.value = false;
 }, { flush: 'sync' });
-const canViewBaseVisits = computed(() => (isTeacherRole.value || isAdminRole.value) && hasPermission('internship:view', 'companyManage'));
+const canViewBases = computed(() => (isTeacherRole.value || isAdminRole.value) && hasPermission('internship:view', 'companyManage'));
+const visibleBaseManagementSidebarItems = computed(() => isTeacherRole.value
+  ? baseManagementSidebarItems.filter(item => ['baseCatalog', 'baseApplications'].includes(item.key))
+  : baseManagementSidebarItems);
 const canManageBases = computed(() => isAdminRole.value && hasPermission('internship:manage', 'companyManage'));
 const canApproveBases = computed(() => hasPermission('internship:approve', 'companyManage') && !isStudentRole.value);
 const configChildModuleIds = new Set(['userManage', 'gradeManage', 'graduationCohortManage', 'internshipCategoryManage', 'departmentManage', 'professionManage', 'classManage']);
 const schoolConfigModuleIds = new Set(['gradeManage', 'graduationCohortManage', 'internshipCategoryManage', 'departmentManage', 'professionManage', 'classManage', 'dataManage']);
 const visibleModules = computed(() => modules.map(decorateModule).filter(canShowModule));
 const menuModuleItems = computed(() => buildLaunchableMenuModules(permissionState.menus, modules, resolveMenuIcon)
-  .filter(item => (!permissionState.context.module_access && !['directiveFiles', 'practiceScreen'].includes(item.id)) || canShowModule(item)));
+  .filter(item => (!permissionState.context.module_access && !['directiveFiles', 'practiceScreen', 'companyManage'].includes(item.id)) || canShowModule(item)));
 const allLaunchableModules = computed(() => {
   const merged = mergeMenuModules(visibleModules.value, menuModuleItems.value);
   const available = new Set(merged.map(item => item.id));
-  return merged.filter(item => !item.collection || item.childIds.some(id => available.has(id)));
+  return merged.filter(item => !item.collection || item.childIds.some(id => available.has(id)))
+    .map(item => isTeacherRole.value && item.id === 'companyManage'
+      ? { ...item, collectionParent: '', scope: '本人负责的基地资料和申报记录' } : item);
 });
 const desktopEntryModules = computed(() => allLaunchableModules.value.filter(module => !module.collectionParent && !module.launcherHidden));
 const mainEntryModules = computed(() => desktopEntryModules.value.filter(module => launcherModuleIdSet.has(module.id) || module.source === 'menu'));
@@ -6947,14 +6957,11 @@ function canShowModule(module) {
   if (module.id === 'userManage') {
     return canViewUserAdmin.value;
   }
-  if (module.id === 'companyManage') {
-    return isAdminRole.value && hasPermission('internship:view', 'companyManage');
+  if (['companyManage', 'baseVisits', 'baseVisitRecords'].includes(module.id)) {
+    return canViewBases.value;
   }
   if (module.id === 'expenseManage') {
     return hasPermission('expense:view') || hasPermission('expense:budget:view');
-  }
-  if (['baseVisits', 'baseVisitRecords'].includes(module.id)) {
-    return canViewBaseVisits.value;
   }
   if (schoolConfigModuleIds.has(module.id)) {
     return canShowSchoolConfigModule(module);
@@ -7860,7 +7867,7 @@ function sidebarItems(win) {
     return [];
   }
   if (win.module.id === 'companyManage') {
-    return baseManagementSidebarItems;
+    return visibleBaseManagementSidebarItems.value;
   }
   if (win.module.id === 'userManage' || archiveManageModules[win.module.id] || win.module.id === 'dataManage') {
     return [];
@@ -7986,6 +7993,8 @@ function resetMessageFilters() {
 }
 
 function resetMessageState() {
+  workflowNotificationId.value = 0;
+  workflowInboxVisible.value = false;
   messageListController?.abort();
   messageListController = null;
   messageState.loading = false;
@@ -8010,15 +8019,22 @@ function setMessageType(type) {
   loadMessages(1);
 }
 
-async function handleMessageClick(item) {
-  if (!item?.is_read) {
-    await markSingleMessageRead(item);
-  }
+function showWorkflowInbox(notificationId = 0) {
+  assistantVisible.value = false;
+  workflowNotificationId.value = notificationId;
+  workflowInboxVisible.value = true;
+}
+
+function handleMessageClick(item) {
+  const id = workflowNoticeId(item);
+  if (!id && item.type === 'todo' && item.link_url) return openMessageLink(item);
+  if (!item.is_read) markSingleMessageRead(item);
+  if (id) showWorkflowInbox(id);
 }
 
 async function openMessageLink(item) {
   const source = workspaceContextKey.value;
-  await handleMessageClick(item);
+  if (!item.is_read) await markSingleMessageRead(item);
   if (source !== workspaceContextKey.value || !isLoggedIn.value || wechatBlocked.value) return;
   const link = String(item.link_url || '').trim();
   if (!link) {
@@ -8160,6 +8176,10 @@ function handleMessageTemplateChange() {
   formApplyMessageTemplate(messageState.sendDialog.form, template);
 }
 
+function messageChannels(form) {
+  return form.type === 'todo' ? [...new Set(['internal', 'wechat', ...form.channels])] : form.channels;
+}
+
 function formApplyMessageTemplate(form, template) {
   form.type = template.type || form.type;
   form.level = template.level || form.level;
@@ -8257,7 +8277,7 @@ async function submitMessageSend() {
     title: String(form.title || '').trim(),
     content: String(form.content || '').trim(),
     link_url: String(form.link_url || '').trim(),
-    channels: ['internal', ...((form.channels || []).includes('wechat') ? ['wechat'] : [])],
+    channels: ['internal', ...(messageChannels(form).includes('wechat') ? ['wechat'] : [])],
   };
 
   if (payload.send_scope === 'custom' && !payload.account_ids.length) {
@@ -8458,6 +8478,7 @@ async function submitMessageTemplate() {
   messageState.templateEdit.saving = true;
   messageState.message = '';
   try {
+    const channels = messageChannels(form);
     await saveMessageTemplate({
       id: form.id || undefined,
       name: form.name,
@@ -8472,8 +8493,8 @@ async function submitMessageTemplate() {
       status: form.status,
       sort: Number(form.sort || 100),
       is_system: form.is_system,
-      ...(!form.id || form.channels.length !== form.saved_channels.length || form.channels.some(channel => !form.saved_channels.includes(channel))
-        ? { channels: form.channels }
+      ...(!form.id || channels.length !== form.saved_channels.length || channels.some(channel => !form.saved_channels.includes(channel))
+        ? { channels }
         : {}),
     });
     messageState.templateEdit.visible = false;
@@ -8551,27 +8572,17 @@ function decorateModule(module) {
 }
 
 function moduleDisplayName(module) {
-  if (['dataManage', 'baseVisits', 'baseVisitRecords', 'educationSync', 'workflow', 'iamConfig'].includes(module.id)) {
+  if (['dataManage', 'companyManage', 'baseVisits', 'baseVisitRecords', 'educationSync', 'workflow', 'iamConfig'].includes(module.id)) {
     return module.name;
   }
   const item = permissionState.menus.find(menu => moduleMatchesMenu(module, menu));
   if (!item) {
     return module.name;
   }
-  if (module.id === 'companyManage') {
-    return companyModuleDisplayName(item, module.name);
-  }
   if (configChildModuleIds.has(module.id)) {
     return item.parent_name || item.name || module.name;
   }
   return item.root_name || item.name || module.name;
-}
-
-function companyModuleDisplayName(item, fallback) {
-  const ignoredNames = new Set(['系统配置', '系统设置', '配置管理']);
-  return [item.parent_name, item.root_name, item.name]
-    .find(name => name && !ignoredNames.has(name))
-    || fallback;
 }
 
 function moduleMatchesMenu(module, menu) {
@@ -8925,7 +8936,7 @@ async function persistDesktopShortcuts(items) {
   desktopLauncherState.loading = true;
   desktopLauncherState.message = '';
   const previous = desktopLauncherState.items.slice();
-  desktopLauncher.setItems([...items, ...previous.filter(item => item.auto_shared)]);
+  desktopLauncher.setItems([...items, ...previous.filter(item => item.auto_shared || item.locked)]);
   try {
     const data = await saveDesktopShortcuts({ items }, { isCurrent: current });
     if (!current()) return;
@@ -9059,6 +9070,7 @@ async function setFavoriteDesktopShortcut(row, enabled) {
 function operationGuideForWindow(win) {
   const moduleId = win.module.id;
   let panel = win.panel || '';
+  if (moduleId === 'companyManage' && isTeacherRole.value) panel = 'teacher';
   if (moduleId === 'profile') panel = profileSection.value;
   if (moduleId === 'stat') panel = statState.report;
   if (moduleId === 'message') panel = assistantVisible.value ? 'assistant' : workflowInboxVisible.value ? 'approvals' : '';
@@ -9322,7 +9334,7 @@ function normalizeInternshipPanel(panel) {
 }
 
 function normalizeBaseManagementPanel(panel) {
-  return baseManagementSidebarItems.some(item => item.key === panel) ? panel : 'baseCatalog';
+  return visibleBaseManagementSidebarItems.value.some(item => item.key === panel) ? panel : 'baseCatalog';
 }
 
 function internshipRequestEntity(tab) {
@@ -9366,7 +9378,7 @@ function openModuleWindow(module, options = {}) {
     module,
     panel: defaultPanelForModule(module),
     directivesOpen: !options.direct,
-    hasDirectives: module.id === 'directiveFiles' || module.launcherHidden ? undefined : null,
+    hasDirectives: module.id === 'directiveFiles' || module.launcherHidden || (module.id === 'companyManage' && isTeacherRole.value) ? undefined : null,
     minimized: false,
     left: frame.left,
     top: frame.top,
@@ -9393,6 +9405,7 @@ function startModuleTour(win, element, force) {
   const steps = typeof config === 'function'
     ? config({
       internshipPanelName: internshipRolePanelName,
+      isTeacher: isTeacherRole.value,
       settingsPanels: configSidebarItemsForCurrentRole(),
       canViewExpenses: hasPermission('expense:view'),
     })
@@ -13741,6 +13754,10 @@ async function loadPracticePanel(module, panel = 'overview', page = 1, forceFoun
       return;
     }
     if (!(await optionsReady) || !current()) return;
+    if (base && isTeacherRole.value && baseOptions.value.has_managed_bases === false) {
+      applyPage(panel, emptyPagedList());
+      return;
+    }
     if (panel === 'schedules' && state.schedule.view === 'board') {
       await loadPracticeScheduleWeek(module, current);
     } else if (panel === 'courseScores') {

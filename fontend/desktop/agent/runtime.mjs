@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { mcpTools, probeMcp, closeMcp } from './mcp.mjs';
 import { projectFileTool } from './project-files.mjs';
 import { storedReply } from './reply.mjs';
+import { schoolRequest } from './model-context.mjs';
 import { computerLabel, computerTool } from './computer.mjs';
 import { createUsage, recordUsage, goalProgressTool } from './run-progress.mjs';
 import modelErrors from './model-errors.json' with { type: 'json' };
@@ -21,8 +22,10 @@ const ERROR = {
   model: '模型请求失败，请检查配置、权限或稍后重试。',
   protocol: '模型未返回有效的 Chat Completions 消息，请检查所选模型的接口协议。',
   thinking: '模型只返回了思考内容，未生成正文。可降低思考等级后继续。',
-  truncated: '回复达到输出长度上限。可发送“继续”接着回答。',
+  truncated: '已保留当前回复。还需要更多内容时，请点击“继续回复”。',
+  repeated: '模型没有返回新的正文，已暂停续写。可以补充要求后继续。',
   incompleteTool: modelErrors.invalid_tool_response,
+  interrupted: modelErrors.stream_interrupted,
   singleStep: '电脑操作每次只能执行一步，模型返回了多步请求，均未执行。',
   tool: '工具调用未完成，请检查参数或权限后重试。',
   limit: '本轮已达到调用限制，请开始新会话。',
@@ -436,10 +439,14 @@ function requestBody(context, tools, finishOnly, goal, needsProgress, config) {
   else if (needsProgress) system.content += '\n本轮请调用工具推进目标，或通过 goal_progress 记录已完成或阻塞状态。';
   const body = {
     messages: [system],
-    max_tokens: config.qwen38 ? 8192 : 4096,
+    max_tokens: config.max_output_tokens,
     ...(config.reasoning_effort ? { reasoning_effort: config.reasoning_effort } : {}),
     ...(tools.length ? { tools: tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters } })), tool_choice: finishOnly ? 'none' : 'auto' } : {}),
   };
+  if (config.mode === 'school') {
+    body.messages.push(...messages);
+    return body;
+  }
   const available = LIMIT.body - byteLength(body) - (config.computer ? 120 * 1024 : 0);
   let messageBytes = byteLength(messages) - 1;
   if (messageBytes > available) {
@@ -524,9 +531,23 @@ function streamModel(config, model, usedIds, counts, usage, goal, roundLimit = L
         if (counts.rounds === 1) emit({ type: 'tool_dispatch', school_capability: body.tools?.some((tool) => tool.function.name === TOOL_NAME) === true, tool_count: body.tools?.length ?? 0 });
         const signal = AbortSignal.any([controller.signal, options.signal]);
         const steerable = config.interactive && roundLimit === LIMIT.rounds && !finishOnly;
-        const infer = async () => {
+        const infer = async (previous = '', segment = 1, reduced = false) => {
+          const prepared = config.mode === 'school'
+            ? schoolRequest(body, config, previous, reduced)
+            : { body, compacted: false };
+          if (byteLength(prepared.body) > LIMIT.body || prepared.body.messages.length > LIMIT.messages) fail(ERROR.history);
+          if (prepared.compacted) usage.compacted = true;
+          if (segment > 1) usage.segments = segment;
           const startedAt = performance.now();
-          const result = await rpc(config.mode === 'school' ? 'model' : 'personal_model', { body, steerable }, signal);
+          let result;
+          try {
+            result = await rpc(config.mode === 'school' ? 'model' : 'personal_model',
+              { body: prepared.body, steerable, segment, compacted: prepared.compacted }, signal);
+          } catch (error) {
+            if (!['context_limit', 'output_tokens_rejected'].includes(error.code) || config.mode !== 'school' || reduced || counts.rounds >= roundLimit || signal.aborted) throw error;
+            counts.rounds++;
+            return infer(previous, segment, true);
+          }
           if (signal.aborted) fail(ERROR.abort);
           if (!result?.[steeringReply]) {
             const measured = recordUsage(usage, result?.usage, performance.now() - startedAt);
@@ -539,13 +560,37 @@ function streamModel(config, model, usedIds, counts, usage, goal, roundLimit = L
         };
         let result = await infer();
         const first = result?.choices?.[0];
-        if (config.qwen38 && !config.reasoning_effort && !isSubtask && !usage.tool_calls && counts.rounds < roundLimit
+        if (config.qwen38 && config.reasoning_effort !== 'none' && !isSubtask && !config.computer && !usage.tool_calls && counts.rounds < roundLimit
           && first?.finish_reason === 'length' && first.message?.role === 'assistant'
           && !first.message.content?.trim() && !first.message.tool_calls?.length && first.message.reasoning_content
           && !first.message.reasoning_content.includes('<tool_call>')) {
           counts.rounds++;
           body.reasoning_effort = 'none';
           result = await infer();
+        }
+        // 只续写已确认的纯正文，不重放工具、电脑操作或被用户转向的请求。
+        if (config.mode === 'school' && !config.computer && !isSubtask) {
+          let recovered = false;
+          for (let segment = 2; segment <= 4 && counts.rounds < roundLimit; segment++) {
+            const partial = result?.choices?.[0];
+            if (partial?.finish_reason === 'interrupted') {
+              if (recovered) break;
+              recovered = true;
+            } else if (partial?.finish_reason !== 'length') break;
+            const previous = partial.message?.content;
+            if (partial.message?.role !== 'assistant' || typeof previous !== 'string' || !previous.trim()) break;
+            if (partial.message.tool_calls?.length || partial.message.function_call || previous.includes('<tool_call')) fail(ERROR.incompleteTool);
+            if (Buffer.byteLength(previous) >= 256 * 1024) fail(ERROR.truncated);
+            counts.rounds++;
+            result = await infer(previous, segment);
+            if (result?.[steeringReply]) break;
+            const next = result?.choices?.[0];
+            if (!['stop', 'length', 'interrupted'].includes(next?.finish_reason) || next.message?.role !== 'assistant'
+              || next.message.tool_calls?.length || next.message.function_call || (typeof next.message.content === 'string' && next.message.content.includes('<tool_call'))) fail(ERROR.incompleteTool);
+            const extra = next.message.content;
+            if (typeof extra !== 'string' || !extra.trim() || extra === previous) fail(ERROR.repeated);
+            next.message.content = previous + extra;
+          }
         }
         if (result?.[steeringReply]) {
           applySteering(result[steeringReply]);
@@ -556,6 +601,7 @@ function streamModel(config, model, usedIds, counts, usage, goal, roundLimit = L
         }
         if (!object(result) || !Array.isArray(result.choices) || !result.choices.length) fail(ERROR.protocol);
         const choice = result.choices[0];
+        if (choice?.finish_reason === 'interrupted') fail(ERROR.interrupted);
         const answer = choice?.message;
         if (!object(answer) || answer.role !== 'assistant' || (answer.content != null && typeof answer.content !== 'string')) fail(ERROR.protocol);
         if (config.reasoning_replay && typeof answer.reasoning_content === 'string' && answer.reasoning_content) {
@@ -701,9 +747,16 @@ async function run(start) {
   if (!Array.isArray(capabilities) || capabilities.length > 1000) fail(ERROR.input);
   if (readOnly) capabilities = capabilities.filter(cap => cap?.kind === 'read' && (mode !== 'plan' || cap.phase === 'B'));
   const windows = typeof __MODEL_CONTEXT_WINDOWS__ === 'undefined' ? {} : __MODEL_CONTEXT_WINDOWS__;
-  const capacity = Object.hasOwn(windows, config.model) ? windows[config.model] : null;
+  const knownCapacity = Object.hasOwn(windows, config.model) ? windows[config.model] : null;
+  const capacity = config.mode === 'school' && Number.isSafeInteger(config.context_window) && config.context_window >= 4096
+    ? config.context_window : knownCapacity;
+  config.context_window = capacity;
+  config.max_output_tokens = config.mode === 'school' && Number.isSafeInteger(config.max_output_tokens) && config.max_output_tokens > 0
+    ? config.max_output_tokens : config.qwen38 ? 8192 : 4096;
   const usage = createUsage(config.model, capacity);
-  const model = { id: config.model, name: config.model, api: 'openai-completions', provider: 'desktop', baseUrl: '', reasoning: thinkingLevel !== 'off' || config.reasoning_replay === true, input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: capacity ?? 32768, maxTokens: config.qwen38 ? 8192 : 4096 };
+  usage.max_output_tokens = config.max_output_tokens;
+  if (config.mode === 'school' && capacity) emit({ type: 'usage', usage });
+  const model = { id: config.model, name: config.model, api: 'openai-completions', provider: 'desktop', baseUrl: '', reasoning: thinkingLevel !== 'off' || config.reasoning_replay === true, input: ['text', 'image'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: capacity ?? 32768, maxTokens: config.max_output_tokens };
   const saved = (start.messages ?? []).map(message => {
     if (message?.role !== 'pending_user') return message;
     const input = promptMessage(message.prompt, message.attachments);
@@ -817,7 +870,7 @@ async function run(start) {
       emit({ type: 'steered', id: event.message.steeringId, text: event.message.content, messages: persistedMessages(agent.state.messages) });
     }
   });
-  timeout = setTimeout(() => stop(ERROR.timeout), computer ? 600_000 : LIMIT.duration);
+  timeout = setTimeout(() => stop(ERROR.timeout), computer ? 600_000 : config.mode === 'school' ? 1_800_000 : LIMIT.duration);
   emit({ type: 'tools', school_capability: tools.some((tool) => tool.name === TOOL_NAME), capability_count: capabilities.length, tool_names: tools.map((tool) => tool.name) });
   await agent.prompt(promptMessage(start.prompt, start.attachments ?? []));
   const answer = finalAnswer(agent);
@@ -849,7 +902,11 @@ function receive(line) {
     if (!task) fail(ERROR.input);
     if (Array.isArray(message.steering) && ['model', 'personal_model'].includes(task.method)) task.resolve({ [steeringReply]: message.steering });
     else if (message.error !== undefined && localToolError(task.method)) task.reject(new Error(redact(String(message.error).slice(0, 500))));
-    else if (message.error !== undefined) task.reject(new Error(['tool', 'project_guide'].includes(task.method) ? ERROR.tool : message.error_code ? nativeModelError(message) : ERROR.model));
+    else if (message.error !== undefined) {
+      const error = new Error(['tool', 'project_guide'].includes(task.method) ? ERROR.tool : message.error_code ? nativeModelError(message) : ERROR.model);
+      error.code = message.error_code;
+      task.reject(error);
+    }
     else if (!Object.hasOwn(message, 'result')) task.reject(new Error(ERROR.input));
     else if (byteLength(message.result) > (['tool', 'project_guide', OFFICE_TOOL].includes(task.method) ? LIMIT.result : LIMIT.line)) task.reject(new Error(ERROR.size));
     else task.resolve(message.result);

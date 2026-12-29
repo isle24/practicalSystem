@@ -10,6 +10,7 @@ const props = defineProps({
   request: { type: Function, required: true },
   backendUrl: { type: Function, default: value => value },
   accountId: { type: [Number, String], required: true },
+  notificationId: { type: Number, default: 0 },
   entityType: { type: String, default: '' },
 });
 const emit = defineEmits(['open-expense']);
@@ -38,7 +39,7 @@ const expenseColumns = [
   {key:'round',label:'审批轮次',width:95,value:r=>'第 '+r.round+' 轮'},
   {key:'actions',label:'操作',width:100,fixed:'right'},
 ];
-async function load(updateSelection = true) {
+async function load(updateSelection = true, notificationId = 0) {
   const version = ++generation;
   const current = () => !disposed && version === generation;
   busy.value = true;
@@ -46,8 +47,19 @@ async function load(updateSelection = true) {
   try {
     const query = new URLSearchParams({ compact: 1, kind: kind.value, page: page.value, page_size: pageSize.value });
     if (filterType.value) query.set('entity_type', filterType.value);
+    if (notificationId) query.set('outbox_id', notificationId);
     const data = await props.request(`/workflow/inbox?${query}`);
     if (!current()) return;
+    if (notificationId) {
+      const target = data.items?.[0];
+      if (!target) {
+        message.value = '当前角色无法查看该审批，请切换到接收待办的角色或检查审批权限。';
+        return;
+      }
+      kind.value = target.kind;
+      open(target);
+      return;
+    }
     items.value = data.items || [];
     pageSize.value = Number(data.pagination?.page_size || pageSize.value);
     total.value = Number(data.pagination?.total || 0);
@@ -64,9 +76,15 @@ function open(item) {
   if (item.entity_type === 'base_expense') { emit('open-expense', item); return; }
   selected.value = item;
 }
-function changeKind(value) { if (kind.value === value && !selected.value) return; kind.value = value; page.value = 1; selected.value = null; items.value = []; load(); }
-function refreshInbox() { if (!selected.value) load(false); }
-watch(() => [props.accountId, filterType.value], () => { page.value = 1; selected.value = null; items.value = []; total.value = 0; load(); }, { immediate: true });
+function changeKind(value) { if (kind.value === value && !selected.value && !message.value) return; kind.value = value; page.value = 1; selected.value = null; items.value = []; load(); }
+function refreshInbox() { if (!selected.value && !busy.value) load(false); }
+watch(() => [props.accountId, filterType.value, props.notificationId], () => {
+  page.value = 1;
+  selected.value = null;
+  items.value = [];
+  total.value = 0;
+  load(true, props.notificationId);
+}, { immediate: true });
 onMounted(() => window.addEventListener('practical:workflow-inbox-changed', refreshInbox));
 onBeforeUnmount(() => {
   window.removeEventListener('practical:workflow-inbox-changed', refreshInbox);
@@ -97,7 +115,7 @@ defineExpose({ load });
       <button @click="selected = null; load()">返回列表</button>
       <article class="workflow-inbox-detail">
         <h3>{{ title(selected) }}</h3>
-        <p>{{ label(selected.entity_type) }} · {{ selected.kind === 'cc' ? '抄送' : '待办' }} · 第 {{ selected.round }} 轮</p>
+        <p>{{ label(selected.entity_type) }} · {{ selected.kind === 'cc' ? '抄送' : selected.task_status === 'pending' ? '待办' : '审批记录' }} · 第 {{ selected.round }} 轮</p>
         <WorkflowHistory
           :key="selected.task_id"
           :entity-type="selected.entity_type"

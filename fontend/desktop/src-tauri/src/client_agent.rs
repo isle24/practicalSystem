@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroize;
 
 const RESULT_LIMIT: usize = 256 * 1024;
+const REPLY_LIMIT: usize = 256 * 1024;
 
 #[derive(Default)]
 struct OwnerState {
@@ -500,7 +501,7 @@ pub async fn action(
     if action == "copy-reply" {
         let text = input["text"]
             .as_str()
-            .filter(|value| !value.is_empty() && value.len() <= 120000)
+            .filter(|value| !value.is_empty() && value.len() <= REPLY_LIMIT)
             .ok_or("没有可复制的回复")?;
         app.clipboard()
             .write_text(text)
@@ -632,7 +633,8 @@ pub async fn action(
                 return Ok(
                     json!({"stream_only":true,"stream_revision":state["stream_revision"],
                     "activity":state["activity"],"text":state["text"],"tool_status":state["tool_status"],
-                    "thought_preview":state["thought_preview"],"stream_usage":state["stream_usage"]}),
+                    "thought_preview":state["thought_preview"],"stream_usage":state["stream_usage"],
+                    "generation":state["generation"]}),
                 );
             }
         }
@@ -1461,7 +1463,7 @@ async fn start_run(
         view,
         cancel: cancel.child_token(),
         state: Mutex::new(
-            json!({"status":"running","text":"","activity":[],"history":history,"workspace":initial["workspace"],"conversation_id":conversation_id,"steer_open":interactive,"steering":[],"computer_active":computer.is_some(),"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
+            json!({"status":"running","generation":{"started_at":now()},"text":"","activity":[],"history":history,"workspace":initial["workspace"],"conversation_id":conversation_id,"steer_open":interactive,"steering":[],"computer_active":computer.is_some(),"tool_status":"正在准备模型与工具","tool_connection":config["tool_connection"]}),
         ),
         options,
         computer,
@@ -1501,7 +1503,13 @@ async fn start_run(
     let running = run.clone();
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
-        let seconds = if running.computer.is_some() { 600 } else { 180 };
+        let seconds = if running.computer.is_some() {
+            600
+        } else if running.options["mode"] == "school" {
+            1800
+        } else {
+            180
+        };
         let closed = running
             .view
             .as_ref()
@@ -1550,8 +1558,7 @@ async fn start_run(
             {
                 history.push(running.assistant_record(&state, text, Some(status)));
             }
-            let interrupted =
-                format!("{text}\n（上轮回复已中断。按用户最新要求继续，涉及写入先核对结果。）");
+            let interrupted = text.to_owned();
             if let Some(tasks) = state["subtasks"].as_array_mut() {
                 if let Some(task) = tasks.last_mut().filter(|task| task["status"] == "running") {
                     task["status"] = json!(status);
@@ -1571,9 +1578,7 @@ async fn start_run(
             ) {
                 if let Some((history, interrupted)) = &interrupted_history {
                     item["history"] = history.clone();
-                    if let Some(messages) = item["messages"].as_array_mut() {
-                        messages.push(json!({"role":"assistant","content":[{"type":"text","text":interrupted}],"timestamp":now()*1000}));
-                    }
+                    running.remember_partial(item, interrupted);
                 }
                 if let Ok(state) = running.state.lock() {
                     if state["usage"].is_object() {
@@ -1624,6 +1629,36 @@ fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|value| value.as_secs() as i64)
         .unwrap_or(0)
+}
+
+// 续段开头与上一段末尾逐字重合时，只保留一次。
+fn continuation_tail<'a>(previous: &str, next: &'a str, complete: bool) -> &'a str {
+    if previous.is_empty() || next.is_empty() {
+        return next;
+    }
+    if previous.chars().nth(7).is_some() {
+        if let Some(extra) = next.strip_prefix(previous) {
+            return extra;
+        }
+        if !complete && previous.starts_with(next) {
+            return "";
+        }
+    }
+    let tail = &previous[previous.ceil_char_boundary(previous.len().saturating_sub(4096))..];
+    let probe = &next[..next.char_indices().nth(8).map_or(next.len(), |(i, _)| i)];
+    for (i, _) in tail.match_indices(probe) {
+        let suffix = &tail[i..];
+        if suffix.chars().nth(7).is_none() {
+            continue;
+        }
+        if !complete && suffix.starts_with(next) {
+            return "";
+        }
+        if let Some(extra) = next.strip_prefix(suffix) {
+            return extra;
+        }
+    }
+    next
 }
 
 fn limit_activity_history(history: &mut Vec<Value>) {
@@ -1690,15 +1725,65 @@ impl Run {
         message
     }
 
-    fn model_progress(&self, round: usize, part: agent_models::Progress<'_>, secrets: &[&str]) {
+    fn remember_partial(&self, item: &mut Value, text: &str) {
+        if let Some(messages) = item["messages"].as_array_mut() {
+            let note =
+                format!("{text}\n（上轮回复已中断。按用户最新要求继续，涉及写入先核对结果。）");
+            let partial = json!({"role":"assistant","content":[{"type":"text","text":note}],"timestamp":now()*1000,"partial_run":self.id});
+            if let Some(last) = messages
+                .last_mut()
+                .filter(|last| last["partial_run"] == self.id)
+            {
+                *last = partial;
+            } else {
+                messages.push(partial);
+            }
+        }
+    }
+
+    fn checkpoint(&self, app: &AppHandle) -> Result<String, String> {
+        let (previous, history) = {
+            let state = self.state.lock().map_err(|_| "Agent 状态不可用")?;
+            let previous = state["text"]
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .ok_or("缺少续写正文")?;
+            let mut history = state["history"].as_array().cloned().unwrap_or_default();
+            history.push(self.assistant_record(&state, previous, Some("failed")));
+            limit_activity_history(&mut history);
+            (previous.to_owned(), history)
+        };
+        let mut data =
+            agent_workspace::normalize(&self.scope, agent_store::read_locked(app, &self.scope)?);
+        let item = agent_workspace::conversation_mut(
+            &mut data,
+            self.options["conversation_id"].as_str().unwrap_or(""),
+        )?;
+        item["history"] = json!(history);
+        self.remember_partial(item, &previous);
+        agent_store::write_locked(app, &self.scope, &data)?;
+        Ok(previous)
+    }
+
+    fn model_progress(
+        &self,
+        round: usize,
+        previous: &str,
+        part: agent_models::Progress<'_>,
+        secrets: &[&str],
+    ) {
         let mut state = self.state.lock().unwrap();
         state["stream_revision"] = json!(state["stream_revision"].as_u64().unwrap_or(0) + 1);
+        let timestamp = now();
+        state["generation"]["relay_at"] = json!(timestamp);
         let (kind, text, summary, complete) = match part {
+            agent_models::Progress::Heartbeat => return,
             agent_models::Progress::Buffered => {
                 state["tool_status"] = json!("等待完整回复");
                 return;
             }
             agent_models::Progress::Usage(usage) => {
+                state["generation"]["model_updated_at"] = json!(timestamp);
                 state["stream_usage"] = usage.clone();
                 return;
             }
@@ -1711,13 +1796,23 @@ impl Run {
         if text.is_empty() {
             return;
         }
+        state["generation"]["model_updated_at"] = json!(timestamp);
         let text = secrets.iter().fold(text.to_owned(), |text, key| {
             agent_models::public_progress(&text, key, complete)
         });
         if text.is_empty() {
             return;
         }
-        let limit = if kind == "text" { 120000 } else { 16000 };
+        let text = if kind == "text" && !previous.is_empty() {
+            let extra = continuation_tail(previous, &text, complete);
+            if extra.is_empty() {
+                return;
+            }
+            format!("{previous}{extra}")
+        } else {
+            text
+        };
+        let limit = if kind == "text" { REPLY_LIMIT } else { 16000 };
         let text = &text[..text.floor_char_boundary(limit.min(text.len()))];
         if kind == "preview" {
             state["thought_preview"] = json!(text);
@@ -1725,8 +1820,16 @@ impl Run {
             return;
         }
         state["thought_preview"] = Value::Null;
-        let stream = format!("model-{round}-{kind}-{summary}");
+        let stream = if kind == "text" && !previous.is_empty() {
+            state["reply_stream"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        } else {
+            format!("model-{round}-{kind}-{summary}")
+        };
         if kind == "text" {
+            state["reply_stream"] = json!(stream);
             state["text"] = json!(text);
             if state["tool_status"] != "等待完整回复" {
                 state["tool_status"] = json!("正在生成回复");
@@ -2793,6 +2896,7 @@ async fn execute(
         "computer":computer,
         "interactive":run.view.is_some() && run.options["scheduled"] != true,
         "config":{"model":model["model"],"qwen38":qwen,
+        "context_window":model["context_window"],"max_output_tokens":model["max_output_tokens"],
         "reasoning_effort":run.options["reasoning_effort"],"reasoning_replay":if mode == "personal" {
             agent_models::deepseek_reasoning(model["endpoint"].as_str().unwrap_or(""), &selected_model, model["reasoning_profile"].as_str().unwrap_or(""))
         } else { model["reasoning_replay"] == true }},"prompt":run.options["user_input"]["prompt"],"attachments":run.options["user_input"]["attachments"],
@@ -3042,15 +3146,39 @@ async fn execute(
                         current.attach(&mut value["params"]["body"])?;
                     }
                     let streaming = mode == "personal" || model["streaming"] == true;
+                    let segment = value["params"]["segment"].as_u64().unwrap_or(1);
+                    let previous = if segment > 1 {
+                        if mode != "school"
+                            || computer
+                            || in_subtask
+                            || segment > 4
+                            || value["params"]["body"]["tools"].is_array()
+                        {
+                            return Err("仅允许续写学校模型的纯文本回复".into());
+                        }
+                        run.checkpoint(app)?
+                    } else {
+                        String::new()
+                    };
+                    let mut generation =
+                        run.state.lock().map_err(|_| "Agent 状态不可用")?["generation"].clone();
+                    generation["segment"] = json!(segment);
+                    generation["compacted"] = json!(
+                        generation["compacted"] == true || value["params"]["compacted"] == true
+                    );
+                    generation["model_started_at"] = json!(now());
+                    generation["relay_at"] = Value::Null;
+                    generation["model_updated_at"] = Value::Null;
                     update(
                         run,
                         json!({"tool_status":if streaming {"等待模型响应"}else{"等待完整回复"},
+                            "generation":generation,
                             "model_round":(streaming && !in_subtask).then_some(rpc_count),
                             "stream_revision":0,"thought_preview":null,"stream_usage":null}),
                     );
                     let progress = |part: agent_models::Progress<'_>| {
                         if !in_subtask {
-                            run.model_progress(rpc_count, part, &plugin_secrets);
+                            run.model_progress(rpc_count, &previous, part, &plugin_secrets);
                         }
                     };
                     let inference = async {
@@ -3134,6 +3262,21 @@ async fn execute(
                         run,
                         json!({"model_round":null,"thought_preview":null,"stream_usage":null}),
                     );
+                    if !previous.is_empty() {
+                        if let Some(content) =
+                            reply.pointer_mut("/result/choices/0/message/content")
+                        {
+                            if let Some(text) = content.as_str() {
+                                let extra = continuation_tail(&previous, text, true);
+                                if previous.len() + extra.len() > REPLY_LIMIT {
+                                    return Err(
+                                        "回复已达到本机单条容量上限，可发送“继续”接着回答。".into(),
+                                    );
+                                }
+                                *content = json!(extra);
+                            }
+                        }
+                    }
                     reply["id"] = value["id"].clone();
                     send(&mut stdin, &reply).await?;
                     continue;
@@ -3226,7 +3369,7 @@ async fn execute(
                     return Err("Agent 已停止".into());
                 }
                 let answer = value["answer"].as_str().unwrap_or("");
-                if answer.len() > 120000 || !value["messages"].is_array() {
+                if answer.len() > REPLY_LIMIT || !value["messages"].is_array() {
                     return Err("Agent 会话响应无效".into());
                 }
                 let (mut history, mut reply) = {

@@ -61,6 +61,9 @@ export function usageWithProgress(completed, snapshot, model) {
   const view = createUsage(completed?.model || model, completed?.context_window);
   recordUsage(view, snapshot, 0);
   if (!completed) return view;
+  view.max_output_tokens = completed.max_output_tokens;
+  view.compacted = completed.compacted;
+  view.segments = completed.segments;
   view.calls += completed.calls;
   view.tool_calls = completed.tool_calls;
   view.cache_hit_percent = null;

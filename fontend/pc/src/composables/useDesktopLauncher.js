@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { Globe2 } from '@lucide/vue';
 
-export const DEFAULT_DESKTOP_MODULE_IDS = ['internship', 'practice', 'practiceScreen', 'config'];
+export const DEFAULT_DESKTOP_MODULE_IDS = ['internship', 'practice', 'practiceScreen', 'config', 'notebook', 'profile', 'releaseNotes', 'pluginCenter'];
 
 export function useDesktopLauncher(options) {
   const state = reactive({
@@ -96,7 +96,7 @@ export function useDesktopLauncher(options) {
     return launcherModules.value.filter(module => options.searchText(module).includes(value));
   });
   const payloadItems = computed(() => [
-    ...customModuleKeys.value.map(key => ({ type: 'module', key })),
+    ...customModuleKeys.value.filter(key => !isDefaultShortcut(key)).map(key => ({ type: 'module', key })),
     ...customShortcutItems.value
       .filter(item => item.type === 'favorite' && !item.auto_shared && Number(item.ref_id || 0) > 0)
       .map(item => ({ type: 'favorite', ref_id: Number(item.ref_id) })),
@@ -107,7 +107,8 @@ export function useDesktopLauncher(options) {
   }
 
   function isDefaultShortcut(moduleId) {
-    return defaultModuleIdSet.has(moduleId);
+    return defaultModuleIdSet.has(moduleId) || customShortcutItems.value.some(item =>
+      item.type === 'module' && item.key === moduleId && item.locked);
   }
 
   function shortcutTitle(moduleId) {

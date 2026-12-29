@@ -1,5 +1,5 @@
 <template>
-  <details class="agent-usage" @keydown.esc.stop="closeDetails" @focusout="closeWhenFocusLeaves">
+  <details class="agent-usage" :class="{ running }" @keydown.esc.stop="closeDetails" @focusout="closeWhenFocusLeaves">
     <summary title="展开 Token 用量详情">
       <Gauge :size="14" aria-hidden="true" />
       <span aria-live="off">{{ totalLabel }}</span>
@@ -12,6 +12,8 @@
         <span v-if="Number.isSafeInteger(turn.tool_calls)">{{ format(turn.tool_calls) }} 次工具调用</span>
         <span v-if="outputRate !== null">{{ rate.format(outputRate) }} Token/s</span>
         <span v-if="cacheRate !== null">缓存命中 {{ rate.format(cacheRate) }}%</span>
+        <span v-if="turn.segments > 1">已拼接 {{ turn.segments }} 段</span>
+        <span v-if="turn.compacted">已精简上下文</span>
         <span v-if="turn.reasoning?.tokens">输出中含 {{ count(turn, 'reasoning') }} 个思考 Token</span>
       </p>
       <table>
@@ -31,7 +33,8 @@
         {{ turn.model }} ·
         <template v-if="turn.context_tokens == null">最近一次请求未报告 Token 用量。</template>
         <template v-else>最近一次请求占用 {{ context }}。{{ turn.context_input_only ? '仅计输入。' : '计入输入和输出。' }}</template>
-        {{ turn.context_window ? '窗口上限取自模型目录。' : '模型窗口上限未知。' }}
+        <template v-if="!turn.context_window">模型窗口上限未知。</template>
+        <template v-if="turn.max_output_tokens">单次请求最多输出 {{ format(turn.max_output_tokens) }} Token，含思考。</template>
       </p>
     </div>
     <div v-else class="usage-details">模型返回后会显示本次用量和会话累计。</div>
@@ -128,6 +131,11 @@ function closeWhenFocusLeaves(event) {
   border-radius: 13px;
   background: var(--surface);
   box-shadow: 0 9px 24px #12192324;
+}
+.agent-usage.running { position: static; }
+.running .usage-details {
+  right: var(--chat-pad);
+  width: min(390px, calc(100% - 2 * var(--chat-pad)));
 }
 .agent-usage table { border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
 .agent-usage th, .agent-usage td { padding: 4px 5px; }

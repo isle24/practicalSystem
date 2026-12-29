@@ -3,15 +3,15 @@
     <h2 v-if="scan?.state === 'ready'">企业微信身份已确认</h2>
     <h2 v-else-if="scan?.state === 'binding_required'">绑定本校账号</h2>
     <h2 v-else-if="!compact">{{ loginTitle }}</h2>
-    <WechatLoginPanel v-if="!direct && waiting" ref="panel" :key="scan.session_id" :panel-url="scan.panel_url"
+    <WechatLoginPanel v-if="!direct && waiting && !registering" ref="panel" :key="scan.session_id" :panel-url="scan.panel_url"
       :scan-url="scan.scan_url" :public-origin="schoolOrigin()" :open-browser="openPanelInBrowser" :compact="compact" :size="compact ? 320 : 280" />
     <p v-if="!direct && busy && !scan" role="status">正在获取企业微信登录二维码…</p>
     <p v-if="waiting && !direct && !compact" class="countdown">本次登录剩余 {{ seconds }} 秒</p>
     <p v-if="direct && busy && !scan" class="scan-guidance" role="status">正在前往企业微信授权…</p>
-    <p v-if="!direct && scan?.state === 'scanned'" class="scan-guidance">请在企业微信中完成确认。</p>
+    <p v-if="!direct && scan?.state === 'scanned' && !registering" class="scan-guidance">请在企业微信中完成确认。</p>
     <p v-if="scan?.state === 'ready' && accounts.length === 1" class="scan-guidance" role="status">正在登录…</p>
     <form v-if="scan?.state === 'binding_required'" class="binding-form" @submit.prevent="bindAccount">
-      <p>已确认企业微信身份。请确认是本人扫码，再验证一次本校教师或学生账号。绑定后直接登录。</p>
+      <p>{{ scan.bindingHint || '已确认企业微信身份。请确认是本人扫码，再验证一次本校教师或学生账号。绑定后直接登录。' }}</p>
       <label>
         <FormFieldLabel required>本校账号</FormFieldLabel>
         <input v-model.trim="bindName" required maxlength="80" autocomplete="username" placeholder="请输入本人系统账号" :disabled="busy || captcha.state.loading">
@@ -34,9 +34,9 @@
       <button type="button" :disabled="busy || !selectedAccount" @click="login">{{ busy ? '正在登录' : '确认登录' }}</button>
     </fieldset>
     <p v-if="message" class="message" role="status">{{ message }}</p>
-    <p v-if="!compact && waiting && !direct" class="scan-binding-hint">首次使用时，如需绑定，请在扫码后按提示验证本人账号。</p>
-    <div v-if="!compact || (!waiting && !busy)" class="actions">
-      <button v-if="scan?.state !== 'ready'" type="button" :disabled="busy" @click="create()">{{ direct ? '重新授权' : waiting || scan?.state === 'binding_required' ? '刷新二维码' : '重新获取' }}</button>
+    <p v-if="!compact && waiting && !direct && !registering" class="scan-binding-hint">首次使用时，如需绑定，请在扫码后按提示验证本人账号。</p>
+    <div v-if="!compact || registering || (!waiting && !busy)" class="actions">
+      <button v-if="scan?.state !== 'ready' && !registering" type="button" :disabled="busy" @click="create()">{{ direct ? '重新授权' : waiting || scan?.state === 'binding_required' ? '刷新二维码' : '重新获取' }}</button>
       <button v-if="waiting || scan?.state === 'ready' || scan?.state === 'binding_required'" type="button" :disabled="busy" @click="cancel">取消登录</button>
     </div>
   </section>
@@ -69,6 +69,7 @@ watch(() => scan.value?.state, state => {
 });
 const panel = ref(null);
 const waiting = computed(() => ['pending', 'scanned'].includes(scan.value?.state));
+const registering = computed(() => scan.value?.state === 'scanned' && scan.value.phase === 'register');
 const accounts = ref([]);
 const selectedAccount = ref(null);
 const busy = ref(false);
@@ -180,13 +181,16 @@ async function poll(version) {
   pendingController = controller;
   try {
     const result = await current.requester(`/auth/wechat-login/status?session_id=${encodeURIComponent(current.session_id)}`, { refreshOnUnauthorized: false, signal: controller.signal });
-    if (disposed || version !== generation || scan.value !== current) return;
+    if (controller.signal.aborted || disposed || version !== generation || scan.value !== current) return;
     const remaining = Number(result.expires_in);
     if (Number.isFinite(remaining)) current.expiresAt = Math.min(current.expiresAt, Date.now() + Math.max(0, remaining) * 1000);
     if (Date.now() >= current.expiresAt) { expire(); return; }
     current.state = result.state;
+    current.phase = result.phase;
     message.value = result.message || '';
     if (result.state === 'binding_required') {
+      current.bindingHint = message.value;
+      message.value = '';
       current.returnCode = result.return_code;
       return;
     }
@@ -197,7 +201,7 @@ async function poll(version) {
       if (accounts.value.length === 1) await login();
       return;
     }
-    if (props.direct && ['pending', 'scanned'].includes(result.state)) {
+    if (props.direct && waiting.value && !registering.value) {
       message.value = '企业微信授权尚未完成，可重新授权或使用其他方式登录。';
       return;
     }
@@ -207,7 +211,7 @@ async function poll(version) {
       return;
     }
   } catch (error) {
-    if (disposed || version !== generation || scan.value !== current) return;
+    if (controller.signal.aborted || disposed || version !== generation || scan.value !== current) return;
     message.value = error.message || '读取企业微信授权状态失败，请重试。';
   } finally {
     if (pendingController === controller) pendingController = null;
@@ -311,8 +315,9 @@ function onWindowsReturn(payload) {
   void poll(generation);
 }
 function onPageShow(event) {
-  if (event.persisted && props.direct && leavingForAuthorization) {
+  if (event.persisted && props.direct && waiting.value) {
     leavingForAuthorization = false;
+    stop();
     poll(generation);
   }
 }
@@ -340,7 +345,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pageshow', onPageShow);
   if (!leavingForAuthorization && scan.value?.state !== 'consumed') cancel();
 });
-defineExpose({ create, cancel, busy, waiting, seconds, panel });
+defineExpose({ create, cancel, busy, waiting, registering, seconds, panel });
 </script>
 
 <style scoped>

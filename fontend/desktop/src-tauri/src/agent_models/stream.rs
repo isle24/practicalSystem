@@ -2,7 +2,7 @@ use super::{http_failure, usage_counts, Failure, Progress, ReplyFormat};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const LIMIT: usize = 8 * 1024 * 1024;
+const LIMIT: usize = 32 * 1024 * 1024;
 
 fn pending_thought(text: &str) -> &str {
     let text = text.trim_start();
@@ -154,7 +154,8 @@ impl Completion {
         let frame: Value =
             serde_json::from_slice(data).map_err(|_| Failure::new("response_protocol"))?;
         if frame["error"].is_object() {
-            let failure = http_failure(400, &frame, false);
+            let mut failure = http_failure(400, &frame, false);
+            failure.status = None;
             return Err(
                 if (!self.preview.is_empty()
                     || self.usage.is_object()
@@ -164,9 +165,14 @@ impl Completion {
                     || !self.parts.summary.is_empty()
                     || !self.calls.is_empty())
                     && (failure.unsupported_stream()
-                        || failure.code == "stream_options_unsupported")
+                        || matches!(
+                            failure.code,
+                            "stream_options_unsupported"
+                                | "context_limit"
+                                | "output_tokens_rejected"
+                        ))
                 {
-                    Failure::new("stream_interrupted")
+                    Failure::new("response_protocol")
                 } else {
                     failure
                 },
@@ -286,6 +292,26 @@ impl Completion {
         Ok(false)
     }
 
+    // 仅向学校模型的上层续写逻辑返回已确认的正文。
+    fn interrupted(&self, key: &str, error: Failure) -> Result<Value, Failure> {
+        if !key.is_empty()
+            || !matches!(error.code, "stream_interrupted" | "model_timeout")
+            || self.finish_reason.is_some()
+            || self.buffered.is_some()
+            || !self.calls.is_empty()
+        {
+            return Err(error);
+        }
+        let (text, _) = self.parts.split(self.format, None);
+        if text.trim().is_empty() || text.contains("<tool_call") {
+            return Err(error);
+        }
+        Ok(
+            json!({"choices":[{"message":{"role":"assistant","content":text},
+            "finish_reason":"interrupted"}],"usage":self.usage}),
+        )
+    }
+
     fn finish(self) -> Result<Value, Failure> {
         if let Some(mut buffered) = self.buffered {
             if self.usage.is_object() {
@@ -333,11 +359,21 @@ pub(super) async fn read(
     let mut bytes = Vec::new();
     let mut data = Vec::new();
     let mut read_bytes = 0;
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| Failure::new("stream_interrupted"))?
-    {
+    loop {
+        let next = if key.is_empty() {
+            match tokio::time::timeout(std::time::Duration::from_secs(135), response.chunk()).await
+            {
+                Ok(chunk) => chunk,
+                Err(_) => return completion.interrupted(key, Failure::new("model_timeout")),
+            }
+        } else {
+            response.chunk().await
+        };
+        let chunk = match next {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => return completion.interrupted(key, Failure::new("stream_interrupted")),
+        };
         read_bytes += chunk.len();
         if read_bytes > LIMIT {
             return Err(Failure::new("response_size"));
@@ -350,11 +386,14 @@ pub(super) async fn read(
             };
             consumed += line.len() + 1;
             let line = line.strip_suffix(b"\r").unwrap_or(line);
-            if line.is_empty() && !data.is_empty() {
-                if completion.frame(&data, key, progress)? {
-                    return completion.finish();
+            if line == b": agent-alive" && key.is_empty() {
+                progress(Progress::Heartbeat);
+            } else if line.is_empty() && !data.is_empty() {
+                match completion.frame(&data, key, progress) {
+                    Ok(true) => return completion.finish(),
+                    Ok(false) => data.clear(),
+                    Err(error) => return completion.interrupted(key, error),
                 }
-                data.clear();
             } else if let Some(field) = line.strip_prefix(b"data:") {
                 if !data.is_empty() {
                     data.push(b'\n');
@@ -370,10 +409,15 @@ pub(super) async fn read(
         }
         data.extend_from_slice(field.trim_ascii());
     } else if !bytes.trim_ascii().is_empty() && !bytes.starts_with(b":") {
-        return Err(Failure::new("stream_interrupted"));
+        return completion.interrupted(key, Failure::new("stream_interrupted"));
     }
     if !data.is_empty() {
-        completion.frame(&data, key, progress)?;
+        if let Err(error) = completion.frame(&data, key, progress) {
+            return completion.interrupted(key, error);
+        }
+    }
+    if completion.finish_reason.is_none() && completion.buffered.is_none() {
+        return completion.interrupted(key, Failure::new("stream_interrupted"));
     }
     completion.finish()
 }

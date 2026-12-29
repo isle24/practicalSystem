@@ -11,7 +11,6 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
-const MAX_BYTES: usize = 3 * 1024 * 1024;
 const SKILL_BYTES: usize = 1024 * 1024;
 
 struct SkillResource {
@@ -466,9 +465,9 @@ fn size(data: &Value) -> Result<(), String> {
     if serde_json::to_vec(data)
         .map_err(|_| "工作区内容无效")?
         .len()
-        > MAX_BYTES
+        > crate::agent_store::MAX_WORKSPACE_BYTES
     {
-        return Err("本机工作区超过 3 MiB，请删除不再需要的会话或插件".into());
+        return Err("本机工作区超过 16 MiB，请删除不再需要的会话或插件".into());
     }
     Ok(())
 }

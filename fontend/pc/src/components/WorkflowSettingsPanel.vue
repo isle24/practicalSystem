@@ -68,6 +68,11 @@ const versionState = computed(() => {
   return `版本 ${version.version} · ${version.published ? '已发布' : '待发布'}`;
 });
 
+function notificationChannels(node) {
+  const selected = node.notification.channels;
+  return node.kind === 'review' ? [...new Set(['internal', 'wechat', ...selected])] : selected;
+}
+
 function payload(orderedSteps) {
   return {
     entity_type: form.entity_type,
@@ -76,7 +81,7 @@ function payload(orderedSteps) {
     nodes: orderedSteps.map(({ id, ...node }) => ({
       ...node,
       name: node.name.trim(),
-      notification: { ...node.notification, template: node.notification.template.trim() },
+      notification: { ...node.notification, channels: notificationChannels(node), template: node.notification.template.trim() },
     })),
     layout: { start: graph.value.nodes[0].position, end: graph.value.nodes.at(-1).position },
   };
@@ -276,7 +281,7 @@ async function loadVersion(definition, versionId) {
 
 function nodeIssue(node) {
   if (!node.name.trim()) return '请填写节点名称';
-  if (node.notification.enabled && (!node.notification.channels.length || !/^[a-zA-Z0-9_.:-]{1,120}$/.test(node.notification.template.trim()))) {
+  if (node.notification.enabled && (!notificationChannels(node).length || !/^[a-zA-Z0-9_.:-]{1,120}$/.test(node.notification.template.trim()))) {
     return '请配置通知渠道及有效模板代码';
   }
   if (node.selector.type === 'role') {
@@ -632,15 +637,19 @@ onBeforeUnmount(() => {
                 <template #label><FormFieldLabel :required="false">电子签名</FormFieldLabel></template>
                 <el-switch v-model="selectedNode.signature_required" aria-label="审批时必须签名" />
               </el-form-item>
-              <el-form-item>
-                <template #label><FormFieldLabel :required="false">阶段通知</FormFieldLabel></template>
-                <el-switch v-model="selectedNode.notification.enabled" aria-label="到达节点时发送阶段通知" />
+              <el-form-item class="full-row">
+                <template #label>
+                  <FormFieldLabel v-if="selectedNode.kind === 'review'" :required="false" help="审批待办默认发送站内消息和企业微信，按学校及个人通知设置投递。开启后可指定模板或加发短信。">自定义待办通知</FormFieldLabel>
+                  <FormFieldLabel v-else :required="false">阶段通知</FormFieldLabel>
+                </template>
+                <el-switch v-model="selectedNode.notification.enabled" :aria-label="selectedNode.kind === 'review' ? '自定义待办通知' : '到达节点时发送阶段通知'" />
               </el-form-item>
               <template v-if="selectedNode.notification.enabled">
                 <el-form-item class="full-row">
                   <template #label><FormFieldLabel :required="true">消息渠道</FormFieldLabel></template>
-                  <el-checkbox-group v-model="selectedNode.notification.channels">
-                    <el-checkbox v-for="channel in channels" :key="channel.value" :value="channel.value">{{ channel.label }}</el-checkbox>
+                  <el-checkbox-group :model-value="notificationChannels(selectedNode)"
+                    @update:model-value="selectedNode.notification.channels = $event">
+                    <el-checkbox v-for="channel in channels" :key="channel.value" :value="channel.value" :disabled="selectedNode.kind === 'review' && channel.value !== 'sms'">{{ channel.label }}</el-checkbox>
                   </el-checkbox-group>
                 </el-form-item>
                 <el-form-item class="full-row">

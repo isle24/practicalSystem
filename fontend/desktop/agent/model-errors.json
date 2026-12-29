@@ -25,6 +25,7 @@
   "https_connection": "本机无法建立 HTTPS 模型连接，请核对协议、端口和网络权限。",
   "connection": "本机模型连接中断，请检查网络及模型服务状态。",
   "stream_interrupted": "模型回复生成中断，已保留收到的内容。",
+  "model_timeout": "学校模型等待超时，已保留收到的正文。可稍后继续回复。",
   "stream_unsupported": "模型接口暂不支持流式回复。",
   "response_json": "模型服务未返回有效 JSON，请检查聊天接口及网关响应。",
   "response_protocol": "模型服务响应不符合 Chat Completions 格式。",

@@ -1,5 +1,10 @@
 import { formatDateKey } from './date';
 
+export function workflowNoticeId(item) {
+  const id = Number(item?.metadata?.workflow_outbox_id);
+  return Number.isSafeInteger(id) && id > 0 ? id : 0;
+}
+
 export function resolveMessageLink(value) {
   const link = String(value || '').trim();
   if (!link || /[\u0000-\u001f\u007f]/.test(link)) return null;

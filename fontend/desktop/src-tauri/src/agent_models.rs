@@ -8,6 +8,7 @@ use zeroize::Zeroize;
 mod stream;
 
 pub enum Progress<'a> {
+    Heartbeat,
     Buffered,
     Preview(&'a str),
     Usage(&'a Value),
@@ -213,6 +214,10 @@ fn http_failure(status: u16, value: &Value, models: bool) -> Failure {
                 .unwrap_or("");
             match (status, kind) {
                 (_, "stream_interrupted") => "stream_interrupted",
+                (_, "model_timeout") => "model_timeout",
+                (_, "model_rate_limited") => "rate_limit",
+                (_, "response_size") => "response_size",
+                (_, "output_tokens_rejected") => "output_tokens_rejected",
                 (_, "response_protocol") => "response_protocol",
                 (_, "invalid_tool_response") => "invalid_tool_response",
                 (400 | 404 | 422, "model_not_found" | "invalid_model" | "model_not_supported") => {
@@ -504,6 +509,7 @@ pub async fn receive(
                     .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
             });
     let response = if streaming {
+        progress(Progress::Heartbeat);
         stream::read(response, key, format, &mut progress).await?
     } else {
         if response.status().is_success() {

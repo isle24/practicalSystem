@@ -17,6 +17,8 @@ use tauri::{AppHandle, Manager};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+pub const MAX_WORKSPACE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_FILE_BYTES: usize = MAX_WORKSPACE_BYTES + 29;
 const SERVICE: &str = "com.2iwm.practical.desktop.agent.memory";
 const WORKSPACE_KEY: &str = "local-workspace-v1";
 const IMPORTED_SCOPES: &str = "__imported_scope_keys";
@@ -186,16 +188,16 @@ fn read_encrypted(
     let Some(metadata) = checked_file(path)? else {
         return Ok(None);
     };
-    if metadata.len() > 4 * 1024 * 1024 {
+    if metadata.len() > MAX_FILE_BYTES as u64 {
         return Err("本机记忆超过容量限制，请清除后重新开始".into());
     }
     let mut data = Vec::with_capacity(metadata.len() as usize + 1);
     fs::File::open(path)
         .map_err(|_| "无法读取本机加密记忆")?
-        .take(4 * 1024 * 1024 + 1)
+        .take(MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut data)
         .map_err(|_| "无法读取本机加密记忆")?;
-    if data.len() > 4 * 1024 * 1024 {
+    if data.len() > MAX_FILE_BYTES {
         return Err("本机记忆超过容量限制，请清除后重新开始".into());
     }
     if data.len() < 29 || data[0] != 1 {
@@ -379,8 +381,8 @@ fn import_account(
         .push(json!(key));
     let bytes =
         serde_json::to_vec(&workspace_envelope(&candidate)).map_err(|_| "本机工作区内容无效")?;
-    if bytes.len() > 3 * 1024 * 1024 {
-        return Err("合并旧版本机数据后超过 3 MiB，请先释放本机工作区容量".into());
+    if bytes.len() > MAX_WORKSPACE_BYTES {
+        return Err("合并旧版本机数据后超过 16 MiB，请先释放本机工作区容量".into());
     }
     Ok(candidate)
 }
@@ -455,7 +457,7 @@ fn write_encrypted(
 ) -> Result<(), String> {
     let key_bytes = secret(app, key, !exists)?;
     let clear = Zeroizing::new(serde_json::to_vec(value).map_err(|_| "无法保存本机记忆")?);
-    if clear.len() > 3 * 1024 * 1024 {
+    if clear.len() > MAX_WORKSPACE_BYTES {
         return Err("本机工作区已满，请删除不需要的会话或插件资源".into());
     }
     let cipher = Aes256Gcm::new_from_slice(key_bytes.as_ref()).map_err(|_| "本机记忆密钥无效")?;

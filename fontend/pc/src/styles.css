@@ -3711,6 +3711,13 @@ img.app-glyph:not(.menu-artwork) {
   min-height: 0;
 }
 
+.operation-dialog > .workflow-history {
+  min-inline-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+}
+
 .operation-form {
   min-height: 0;
   display: grid;
