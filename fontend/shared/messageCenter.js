@@ -5,6 +5,27 @@ export function workflowNoticeId(item) {
   return Number.isSafeInteger(id) && id > 0 ? id : 0;
 }
 
+export async function openMessageNotice(request, current, openTarget) {
+  const url = new URL(window.location.href);
+  const id = Number(url.searchParams.get('message_notice'));
+  url.searchParams.delete('message_notice');
+  history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  if (!Number.isSafeInteger(id) || id <= 0) return { error: '消息链接无效' };
+  let item;
+  try {
+    ({ item } = await request('/message/detail?id=' + id));
+    if (!current()) return null;
+    const route = /^#(?:panel|module|tab)=([A-Za-z0-9_-]+)(?::([A-Za-z0-9_-]+))?$/.exec(item.link_url || '');
+    if (!route) return item;
+    const feedback = await openTarget({ module: route[1], panel: route[2] || '', item, current });
+    return feedback ? { ...item, feedback } : null;
+  } catch (error) {
+    if (!current() || error.name === 'AbortError') return null;
+    if (item) return { ...item, feedback: { message: '暂时无法打开关联页面，请稍后重试。' } };
+    return { error: error.message || '暂时无法读取消息，请稍后重试。' };
+  }
+}
+
 export function resolveMessageLink(value) {
   const link = String(value || '').trim();
   if (!link || /[\u0000-\u001f\u007f]/.test(link)) return null;

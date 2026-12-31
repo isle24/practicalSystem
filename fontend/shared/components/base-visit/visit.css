@@ -45,10 +45,10 @@
 .visit-ui .danger { color:var(--visit-danger); }
 .visit-ui.visit-footer { width:100%; display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
 .visit-ui.visit-footer > :is(.danger,.visit-notice) { margin-right:auto; font-size:13px; max-height:12vh; overflow:auto; }
-.visit-ui.mobile .visit-input { font-size:16px; min-height:42px; }
-.visit-ui.mobile .visit-btn { min-height:40px; font-size:14px; padding:7px 10px; }
+.visit-ui.mobile .visit-input { font-size:16px; min-height:var(--app-touch-size,44px); }
+.visit-ui.mobile .visit-btn { min-height:var(--app-touch-size,44px); font-size:14px; padding:7px 10px; }
 .visit-ui.visit-footer.mobile .visit-actions { width:100%; }
-.visit-ui.visit-footer.mobile .visit-actions > button { flex:1 1 0; padding:6px 1px; }
+.visit-ui.visit-footer.mobile .visit-actions > button { flex:1 1 auto; min-width:0; padding:7px 10px; overflow-wrap:anywhere; }
 @media(max-width:670px) {
   .visit-ui .visit-field > .form-field-label { flex:none; }
 }

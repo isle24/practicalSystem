@@ -122,7 +122,7 @@ export const tourConfig = {
     {
       target: '[data-tour-panel="baseCatalog"]',
       title: '查看负责的基地',
-      description: '这里只显示您担任负责人或共同负责人的基地。「基地申报」可查看这些基地的申报记录。',
+      description: '可查看本人负责或共同负责的基地资料、申报和运行记录。在「基地巡查」可新增安排、查看日历，在「走访记录」可查看检查和走访详情。',
     },
   ] : [
     {

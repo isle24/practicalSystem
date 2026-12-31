@@ -19,6 +19,10 @@ export const recordStatus = { legacy: '历史记录', draft: '草稿', submitted
 export const statusOptions = Object.entries(recordStatus).map(([value, label]) => ({ value, label }));
 export const visitParts = { verification: '走访检查', situation: '走访记录' };
 export const partSubmitted = (row, part) => row.record_status === 'submitted' || Boolean(row.parts?.[part]?.submitted_at);
+export function canEditPart(row, part) {
+  if (!row || partSubmitted(row, part)) return false;
+  return row.part_permissions ? row.part_permissions[part]?.can_edit === true : Boolean(row.can_edit ?? row.can_record);
+}
 export function partStatus(row, part) {
   if (partSubmitted(row, part)) return '已提交';
   const saved = row.parts?.[part];
@@ -30,9 +34,13 @@ export function partStatus(row, part) {
   }
   return '未填写';
 }
-export function partAction(row, part, write = row.can_edit ?? row.can_record) {
-  const verb = !write || partSubmitted(row, part) ? '查看' : partStatus(row, part) === '未填写' ? '新增' : '编辑';
-  return verb + visitParts[part];
+export function partVerb(row, part, write = canEditPart(row, part)) {
+  if (!write || partSubmitted(row, part)) return '查看';
+  if (partStatus(row, part) !== '未填写') return '编辑';
+  return row.visit_ended ? '补填' : '新增';
+}
+export function partAction(row, part, write) {
+  return partVerb(row, part, write) + visitParts[part];
 }
 export function recordLabel(row) {
   if (row.record_status !== 'draft') return recordStatus[row.record_status];
@@ -45,7 +53,10 @@ export function visitSlot(row) {
   return [row.visit_date, [row.start_time, row.end_time].filter(Boolean).map(t => t.slice(0, 5)).join('–')].join(' ');
 }
 export function partSummary(row, part) {
-  return [row.parts?.[part]?.operator_name, partStatus(row, part)].filter(Boolean).join(' · ');
+  const saved = row.parts?.[part];
+  const assigned = row[part + '_assignee_name'];
+  const showAssigned = assigned && !partSubmitted(row, part) && row[part + '_assignee_id'] !== (saved?.writer_id ?? saved?.operator_id);
+  return [saved?.operator_name, partStatus(row, part), showAssigned && '指定' + assigned].filter(Boolean).join(' · ');
 }
 export const visitContactLabel = row => [row.contact_person, row.contact_position].filter(Boolean).join(' · ');
 export const visitFileId = file => Number(file.file_id || file.id);
@@ -91,11 +102,16 @@ export function visitAssessment(form, checklist, editable) {
 export const visitDecisions = ['拟立项', '拟撤销'];
 
 export function visitForm({ definition, defaults, item = {} }, edit, plan) {
-  const record = plan ? {} : item;
+  const record = plan ? {
+    part_permissions: plan.part_permissions, can_record: plan.can_record, visit_ended: plan.visit_ended,
+    verification_assignee_id: plan.verification_assignee_id, verification_assignee_name: plan.verification_assignee_name,
+    situation_assignee_id: plan.situation_assignee_id, situation_assignee_name: plan.situation_assignee_name,
+  } : item;
   const base = edit && defaults?.base_id ? defaults : plan || record;
   return {
     ...record, base_id: base.base_id, base_name: base.base_name,
     base_address: base.base_address, base_department: base.base_department,
+    profession_text: plan?.profession_text ?? record.profession_text,
     visit_id: record.visit_id || plan?.id, visit_revision: record.visit_revision ?? plan?.revision,
     visit_date: record.visit_date || plan?.visit_date, start_time: record.start_time || plan?.start_time, end_time: record.end_time || plan?.end_time,
     news_url: (record.id ? record.news_url : plan?.news_url) || '',

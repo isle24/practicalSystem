@@ -1,12 +1,13 @@
 <template>
   <section class="base-visit-panel">
-    <PageHeading title="基地巡查" :description="state.options.is_teacher ? '填写本人走访时间，查看参与记录' : '安排走访人员，查看走访进度与记录'"
-      :hint="calendar.mode === 'calendar' ? (state.options.can_assign ? '单击日期查看当天安排，双击日期新增安排。点击单条安排查看详情。' : '单击日期查看当天安排，点击单条安排查看详情。') : ''">
+    <PageHeading title="基地巡查" :description="state.options.is_teacher && state.options.can_assign ? '可为本人负责或共同负责的基地新增走访安排' : managedOnly ? '查看所负责基地的走访安排' : state.options.is_teacher ? '查看本人参与的走访安排' : '安排走访人员，查看走访进度与记录'"
+      :hint="calendar.mode === 'calendar' ? (state.options.can_assign ? '单击日期查看当天安排，双击日期新增安排。点击单条安排查看详情。' : '单击日期查看当天安排，点击单条安排查看详情。') : '点击基地名称查看走访详情，点击行内其他信息可定位到日历。'">
       <el-segmented :model-value="calendar.mode" :options="visitModes" aria-label="巡查视图" :disabled="busy" @change="switchMode">
         <template #default="{ item }"><span class="visit-mode"><component :is="item.icon" :size="15" />{{ item.label }}</span></template>
       </el-segmented>
       <el-button v-if="state.options.can_manage_reminders" :disabled="busy" @click="state.showReminders = true">提醒设置</el-button>
       <el-button :loading="state.loading || state.optionsLoading || calendar.loading" :disabled="busy" @click="refresh">刷新</el-button>
+      <el-button v-if="state.options.can_write_record" :disabled="busy" @click="recordWindow.openSupplement()">走访补填</el-button>
       <el-button v-if="state.options.can_assign" type="primary" :icon="Plus" :disabled="busy || state.optionsLoading" @click="openCreate()">新增安排</el-button>
     </PageHeading>
     <el-alert v-if="state.message" :title="state.message" :type="state.error ? 'error' : 'success'" :closable="false" show-icon />
@@ -35,7 +36,10 @@
         <label v-else class="base-visit-date-filter"><span>定位日期</span><input type="date" aria-label="定位日期" min="2000-01-01" max="2999-12-31" :value="calendar.pending ? '' : calendar.date" @change="event => event.target.value && event.target.validity.valid && locate({ visit_date: event.target.value })"></label>
       </template>
       <template #cell-base_name="{ row }">
-        <button type="button" class="visit-link" :title="row.visit_date || row.status === 'pending_time' ? '在日历中查看' : '查看详情'" @click.stop="openInCalendar(row)">{{ row.base_name }}</button>
+        <button type="button" class="visit-link" aria-haspopup="dialog" :aria-label="`查看${row.base_name}的走访详情`" @click.stop="openDialog('detail', row)">{{ row.base_name }}</button>
+      </template>
+      <template #cell-participant_names="{ row }">
+        <span class="visit-people">{{ row.participant_names?.join('、') || '—' }}</span>
       </template>
       <template #cell-conflict_count="{ row }">
         <el-tag v-if="Number(row.conflict_count) > 0" type="warning">{{ row.conflict_count }} 项人员时间冲突</el-tag>
@@ -44,9 +48,9 @@
       <template #actions="{ row }">
         <el-button :disabled="busy" @click="openDialog('detail', row)">查看详情</el-button>
         <el-button v-if="canAct('assign', row)" :disabled="busy" @click="openDialog('assign', row)">修改安排</el-button>
-        <el-button v-if="canAct('schedule', row)" :disabled="busy" type="primary" @click="openDialog('schedule', row)">填写时间</el-button>
+        <el-button v-else-if="canAct('schedule', row)" :disabled="busy" type="primary" @click="openDialog('schedule', row)">{{ row.visit_date ? '修改时间' : '填写时间' }}</el-button>
         <template v-if="row.can_record || row.record_status">
-          <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="row.can_record && !partSubmitted(row, part) ? 'primary' : 'default'"
+          <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="canEditPart(row, part) ? 'primary' : 'default'"
             @click="openDialog('record', row, part)">{{ partAction(row, part) }}</el-button>
         </template>
         <el-button v-if="canAct('cancel', row)" :disabled="busy" type="danger" plain @click="openDialog('cancel', row)">取消安排</el-button>
@@ -55,7 +59,7 @@
     </DataListPanel>
 
     <BaseVisitReminderSettings v-if="state.options.can_manage_reminders" :visible="state.showReminders" @close="state.showReminders = false" />
-    <VisitRecordWindow ref="recordWindow" :session-key="sessionKey" :api="visits" :dialog="OperationDialog" />
+    <VisitRecordWindow ref="recordWindow" :managed-only="managedOnly" :session-key="sessionKey" :api="visits" :dialog="OperationDialog" />
     <OperationDialog :visible="Boolean(state.dialogMode)" :title="dialogTitle" :busy="busy" dialog-class="base-visit-dialog" @close="closeDialog">
       <div class="base-visit-dialog-body" v-loading="state.detailLoading" :inert="busy">
         <el-alert v-if="state.dialogError" :title="state.dialogError" type="error" :closable="false" show-icon />
@@ -69,20 +73,23 @@
           <el-alert v-if="Number(state.detail.item.conflict_count) > 0" :title="conflictText(state.detail.item)" type="warning" :closable="false" show-icon />
           <dl class="base-visit-facts">
             <dt>基地名称</dt><dd>{{ state.detail.item.base_name || '—' }}</dd>
+            <dt>面向专业</dt><dd>{{ state.detail.item.profession_text || '—' }}</dd>
             <dt>基地地址</dt><dd>{{ state.detail.item.base_address || '—' }}</dd>
             <dt>基地类型</dt><dd>{{ state.detail.item.base_category || '—' }}</dd>
             <dt>立项年份</dt><dd>{{ state.detail.item.project_year ?? '—' }}</dd>
             <dt>基地位置</dt><dd>{{ state.detail.item.base_location || '—' }}</dd>
             <dt>基地负责人</dt><dd>{{ state.detail.item.base_manager_name || '—' }}</dd>
             <dt>负责人电话</dt><dd>{{ state.detail.item.base_manager_phone || '—' }}</dd>
-            <dt>负责教师</dt><dd>{{ state.detail.item.teacher_name || '—' }}</dd>
             <dt>所在部门</dt><dd>{{ state.detail.item.teacher_department || '—' }}</dd>
-            <dt>主管院长</dt><dd>{{ state.detail.item.supervisor_name ? accountLabel({ name: state.detail.item.supervisor_name, dep_name: state.detail.item.supervisor_department }) : displayAccountNames(state.detail.item.supervisor_id) }}</dd>
+            <dt>主管院长</dt><dd>{{ visitPersonLabel(state.detail.item.supervisor_name, state.detail.item.supervisor_teacher_num) }}</dd>
             <dt>走访人员</dt><dd>{{ state.detail.item.participant_names?.join('、') || displayAccountNames(state.detail.item.participant_ids) }}</dd>
-            <dt>联系人</dt><dd>{{ state.detail.item.contact_person || state.detail.item.contact_account_name ? accountLabel({ name: state.detail.item.contact_person || state.detail.item.contact_account_name, dep_name: state.detail.item.contact_department }) : '—' }}</dd>
-            <dt>联系电话</dt><dd>{{ state.detail.item.contact_phone || '—' }}</dd>
+            <template v-for="(label, part) in visitParts" :key="part">
+              <dt>{{ label }}填写人</dt><dd>{{ state.detail.item[part + '_assignee_name'] || '未指定' }}</dd>
+            </template>
+            <dt>联系人</dt><dd>{{ visitPersonLabel(state.detail.item.contact_person || state.detail.item.contact_account_name, state.detail.item.contact_teacher_num) }}</dd>
+            <dt>联系人电话</dt><dd>{{ state.detail.item.contact_phone || '—' }}</dd>
             <dt>走访时间</dt><dd>{{ scheduleText(state.detail.item) }}</dd>
-            <dt>填写时间</dt><dd>{{ state.detail.item.scheduled_at || '—' }}</dd>
+            <dt>排期更新时间</dt><dd>{{ state.detail.item.scheduled_at || '—' }}</dd>
             <dt>备注</dt><dd>{{ state.detail.item.remark || '—' }}</dd>
             <template v-if="state.detail.item.cancel_reason"><dt>取消原因</dt><dd>{{ state.detail.item.cancel_reason }}</dd></template>
           </dl>
@@ -103,14 +110,14 @@
         </template>
 
         <form v-else-if="!state.detailLoading && ['assign', 'schedule'].includes(state.dialogMode)" class="base-visit-form" @submit.prevent="saveDialog()">
-          <div v-if="'visit_date' in state.form" class="base-visit-form base-visit-wide base-visit-time">
-            <label><FormFieldLabel :required="timeRequired">走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" min="2000-01-01" max="2999-12-31" :required="timeRequired"></label>
-            <label><FormFieldLabel :required="timeRequired">开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" :required="timeRequired"></label>
-            <label><FormFieldLabel :required="timeRequired">结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" :required="timeRequired"></label>
-            <small class="base-visit-wide">{{ state.dialogMode === 'assign' ? '三项均留空可稍后填写时间；排期时须填齐。' : '' }}结束时间须晚于开始时间，走访人员的时间不能重叠。</small>
+          <div class="base-visit-form base-visit-wide base-visit-time">
+            <label><FormFieldLabel required>走访日期</FormFieldLabel><input v-model="state.form.visit_date" type="date" min="2000-01-01" max="2999-12-31" required></label>
+            <label><FormFieldLabel required>开始时间</FormFieldLabel><input v-model="state.form.start_time" type="time" required></label>
+            <label><FormFieldLabel required>结束时间</FormFieldLabel><input v-model="state.form.end_time" type="time" required></label>
+            <small class="base-visit-wide">结束时间须晚于开始时间，同一走访人员的时间不能重叠。<template v-if="state.dialogMode === 'schedule'">更改时间后将通知全部走访人员。</template></small>
           </div>
           <template v-if="state.dialogMode === 'assign'">
-            <label v-if="!state.detail?.record"><FormFieldLabel :required="true" help="按所属学院筛选可选基地。">依托学院</FormFieldLabel>
+            <label v-if="!state.detail?.record"><FormFieldLabel :required="true" :help="state.options.is_teacher ? '仅可为本人负责或共同负责的基地新增安排。' : '按所属学院筛选可选基地。'">依托学院</FormFieldLabel>
               <el-select v-model="state.form.dep_id" filterable placeholder="请先选择学院" @change="changeDepartment">
                 <el-option v-for="dep in state.options.departments" :key="dep.dep_id" :label="dep.dep_name" :value="Number(dep.dep_id)" />
               </el-select>
@@ -124,6 +131,7 @@
               <dl class="base-visit-facts base-visit-readonly">
                 <dt>基地名称</dt><dd>{{ selectedBase.name || '—' }}</dd>
                 <dt>所属学院</dt><dd>{{ selectedBase.dep_name || '—' }}</dd>
+                <dt>面向专业</dt><dd>{{ selectedBase.profession_text || '—' }}</dd>
                 <dt>基地地址</dt><dd>{{ selectedBase.address || '—' }}</dd>
                 <dt>基地类型</dt><dd>{{ selectedBase.base_category || selectedBase.category || '—' }}</dd>
                 <dt>基地负责人</dt><dd>{{ selectedBase.manager_name || '—' }}</dd>
@@ -131,18 +139,19 @@
               </dl>
               <small>{{ state.detail?.record ? '已有走访记录，不能更换基地。' : '' }}如需修改基地资料，请到「基地列表」或「基地申报」。</small>
             </div>
-            <label><FormFieldLabel :required="true" :help="state.detail ? '增减人员会清空走访时间，并立即通过企业微信通知新增和移出的人员。请重新填写时间。' : '选择基地后带入参加人员，可按本场调整。保存后立即通过企业微信通知所选人员。'">走访人员</FormFieldLabel>
-              <el-select v-model="state.form.participant_ids" :disabled="!state.form.base_id || loadingPeople" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名或单位搜索走访人员">
+            <label><FormFieldLabel :required="true" :help="state.detail ? '只改名单时，通知新增和移出的人员。更改时间时，通知全部走访人员，移出的人另收取消通知。' : '选择基地后带入参加人员，可按本场调整。保存后立即通过企业微信通知所选人员。'">走访人员</FormFieldLabel>
+              <el-select v-model="state.form.participant_ids" :disabled="!state.form.base_id || loadingPeople" multiple filterable remote :reserve-keyword="false" :remote-method="searchParticipants" :loading="state.participantLoading" @change="searchParticipants('')" collapse-tags collapse-tags-tooltip placeholder="输入姓名、工号或单位搜索走访人员">
                 <el-option v-for="person in participantOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
             </label>
-            <label><FormFieldLabel :required="false" help="可搜索姓名或单位。未关联账号的教师可登记，无法接收系统提醒。">主管院长</FormFieldLabel>
-              <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.supervisorLoading" placeholder="输入姓名或单位搜索主管院长">
+            <label><FormFieldLabel :required="false" help="未关联账号的教师可登记，无法接收系统提醒。">主管院长</FormFieldLabel>
+              <el-select v-model="state.form.supervisor_id" filterable remote clearable :remote-method="searchSupervisors" :loading="state.supervisorLoading" placeholder="输入姓名、工号或单位搜索主管院长">
                 <el-option v-for="person in supervisorOptions" :key="supervisorKey(person)" :label="accountLabel(person)" :value="supervisorKey(person)" />
               </el-select>
             </label>
-            <label><FormFieldLabel :required="false">本次联系人</FormFieldLabel>
-              <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.contactLoading" placeholder="输入姓名或单位搜索系统联系人" @change="selectContact">
+            <VisitAssignees v-model="state.form" :people="selectedPeople" :plan="state.detail?.item" />
+            <label><FormFieldLabel :required="false" help="选中账号后自动带入姓名和手机号，请核对。">本次联系人</FormFieldLabel>
+              <el-select v-model="state.form.contact_account_id" filterable remote clearable :remote-method="searchContacts" :loading="state.contactLoading" placeholder="输入姓名、工号或单位搜索系统联系人" @change="selectContact">
                 <el-option v-for="person in contactOptions" :key="personId(person)" :label="accountLabel(person)" :value="personId(person)" />
               </el-select>
             </label>
@@ -162,9 +171,9 @@
         <el-button :disabled="busy" @click="closeDialog">关闭</el-button>
         <template v-if="state.dialogMode === 'detail' && state.detail && !state.detailLoading">
           <el-button v-if="canAct('assign', state.detail.item, state.detail.permissions)" :disabled="busy" @click="openDialog('assign', state.detail.item)">修改安排</el-button>
-          <el-button v-if="canAct('schedule', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('schedule', state.detail.item)">填写时间</el-button>
+          <el-button v-else-if="canAct('schedule', state.detail.item, state.detail.permissions)" :disabled="busy" type="primary" @click="openDialog('schedule', state.detail.item)">{{ state.detail.item.visit_date ? '修改时间' : '填写时间' }}</el-button>
           <template v-if="state.detail.permissions.can_record || state.detail.record">
-            <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="state.detail.item.can_record && !partSubmitted(state.detail.item, part) ? 'primary' : 'default'"
+            <el-button v-for="(name, part) in visitParts" :key="part" :disabled="busy" :type="canEditPart(state.detail.item, part) ? 'primary' : 'default'"
               @click="openDialog('record', state.detail.item, part)">{{ partAction(state.detail.item, part) }}</el-button>
           </template>
           <el-button v-if="canAct('cancel', state.detail.item, state.detail.permissions)" :disabled="busy" type="danger" plain @click="openDialog('cancel', state.detail.item)">取消安排</el-button>
@@ -177,9 +186,10 @@
 </template>
 
 <script setup>
-import { needsVisitTime, supervisorChoices, supervisorFields, supervisorKey } from '../../../shared/baseVisitSchedule';
+import { visitAssignees, visitTimeFields, visitTimeError, supervisorChoices, supervisorFields, supervisorKey, visitPersonLabel } from '../../../shared/baseVisitSchedule';
+import VisitAssignees from '../../../shared/components/base-visit/VisitAssignees.vue';
 import VisitRecordWindow from '../../../shared/components/base-visit/VisitRecordWindow.vue';
-import { partAction, partSubmitted, partSummary, recordLabel, visitParts, visitRecordVersion } from '../../../shared/baseVisitRecords';
+import { canEditPart, partAction, partSummary, recordLabel, visitParts, visitRecordVersion } from '../../../shared/baseVisitRecords';
 import { useBusinessRecords } from '../../../shared/businessRecords';
 import BaseVisitCalendar from '../../../shared/components/BaseVisitCalendar.vue';
 import { useBaseVisitCalendar, visitModes, visitStatuses as statusOptions } from '../../../shared/baseVisitCalendar';
@@ -192,10 +202,11 @@ import OperationDialog from './OperationDialog.vue';
 import { visits, assignBaseVisit, cancelBaseVisit, deleteBaseVisit, fetchBaseVisitDetail, fetchBaseVisitOptions, fetchBaseVisits, scheduleBaseVisit } from '../api/baseVisits';
 
 const { enabled: directListDelete } = useBusinessRecords('baseVisit.plan');
-const props = defineProps({ sessionKey: { type: String, required: true } });
+const props = defineProps({ sessionKey: { type: String, required: true }, managedOnly: Boolean, noticeId: Number });
+const emit = defineEmits(['notice-opened']);
 const emptyFilters = () => ({ keyword: '', status: '', dep_id: '', visit_date: '' });
 const initialState = () => ({
-  options: { can_assign: false, can_manage_reminders: false, is_teacher: false, bases: [], teachers: [], participants: [], supervisors: [], contacts: [], departments: [] },
+  options: { can_assign: false, can_write_record: false, can_manage_reminders: false, is_teacher: false, bases: [], teachers: [], participants: [], supervisors: [], contacts: [], departments: [] },
   rows: [], pagination: { page: 1, page_size: 20, total: 0 }, filters: emptyFilters(),
   loading: false, optionsLoading: false, baseLoading: false, teacherLoading: false,
   saving: false, detailLoading: false, showReminders: false,
@@ -203,26 +214,29 @@ const initialState = () => ({
 });
 const state = reactive(initialState());
 const selectedBase = ref(null);
-const timeRequired = computed(() => needsVisitTime(state.form, state.dialogMode));
 const recordWindow = ref(null);
 const loadingPeople = ref(false);
 const busy = computed(() => state.saving);
 const dialogTitle = computed(() => ({ detail: '走访详情', assign: state.detail ? '修改走访安排' : '新增走访安排', schedule: '填写走访时间', cancel: '取消走访安排', delete: '删除基地巡查' }[state.dialogMode] || '基地巡查'));
 const saveButtonText = computed(() => ({ assign: '保存安排', schedule: '保存时间', cancel: '确认取消', delete: '确认删除' }[state.dialogMode] || '保存'));
-const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchBaseVisits, loadList, () => props.sessionKey);
+const fetchPlans = (params, options) => fetchBaseVisits({ ...params, managed_only: props.managedOnly ? 1 : undefined }, options);
+const { calendar, locate, switchMode, queryCalendar, resetCalendar } = useBaseVisitCalendar(fetchPlans, loadList, () => props.sessionKey);
 const columns = [
   { prop: 'base_name', label: '基地名称', minWidth: 180, required: true },
   { prop: 'teacher_name', label: '负责教师', minWidth: 110 },
   { prop: 'teacher_department', label: '所在部门', minWidth: 130 },
-  { key: 'visit_time', label: '走访时间', minWidth: 230, formatter: scheduleText },
-  { prop: 'contact_phone', label: '联系电话', minWidth: 140 },
+  { key: 'visit_time', label: '走访时间', minWidth: 190, formatter: scheduleText },
+  { prop: 'participant_names', label: '走访人员', minWidth: 220, tooltip: false },
+  { prop: 'supervisor_name', label: '主管院长', minWidth: 160, formatter: row => visitPersonLabel(row.supervisor_name, row.supervisor_teacher_num) },
+  { prop: 'contact_person', label: '联系人', minWidth: 160, formatter: row => visitPersonLabel(row.contact_person || row.contact_account_name, row.contact_teacher_num) },
+  { prop: 'contact_phone', label: '联系人电话', minWidth: 140 },
   { prop: 'status', label: '状态', minWidth: 100, tag: true, tagType: row => statusType(row.status), formatter: row => statusText(row.status) },
-  { prop: 'conflict_count', label: '时段提醒', minWidth: 200 },
+  { prop: 'conflict_count', label: '时段提醒', minWidth: 125 },
   { prop: 'base_address', label: '基地地址', minWidth: 220, defaultVisible: false },
   { prop: 'base_category', label: '基地类型', minWidth: 120, defaultVisible: false },
   { prop: 'project_year', label: '立项年份', minWidth: 110, formatter: row => row.project_year ?? '—' },
   { prop: 'base_location', label: '基地位置', minWidth: 150, defaultVisible: false },
-  { prop: 'scheduled_at', label: '填写时间', minWidth: 170, defaultVisible: false },
+  { prop: 'scheduled_at', label: '排期更新时间', minWidth: 170, defaultVisible: false },
   { prop: 'remark', label: '备注', minWidth: 180, defaultVisible: false },
 ];
 const listFilters = computed(() => [
@@ -232,6 +246,9 @@ const listFilters = computed(() => [
 ]);
 const baseOptions = computed(() => includeSelection(state.options.bases, selectedBase.value, 'id'));
 const participantOptions = computed(() => state.options.participants || state.options.teachers || []);
+const selectedPeople = computed(() => (state.form.participant_ids || []).map(id =>
+  participantOptions.value.find(person => personId(person) === Number(id)) ||
+  { account_id: Number(id), name: '原账号不可用，请移除 #' + id, unavailable: true }));
 const supervisorOptions = computed(() => state.options.supervisors || participantOptions.value);
 const contactOptions = computed(() => state.options.contacts || supervisorOptions.value);
 const pending = new Map();
@@ -264,7 +281,7 @@ function personId(item) {
 }
 
 function accountLabel(item) {
-  return [item.name || item.account_name || item.real_name || item.nickname || '账号', item.dep_name || item.organization_name, item.supervisor_teacher_id ? '教师档案' : ''].filter(Boolean).join(' · ');
+  return [item.name || item.account_name || item.real_name || item.nickname || '账号', item.teacher_num, item.dep_name || item.organization_name, item.supervisor_teacher_id ? '教师档案' : ''].filter(Boolean).join(' · ');
 }
 
 function displayAccountNames(ids, names = '') {
@@ -320,9 +337,10 @@ async function loadOptions(kind = '', keyword = '') {
   try {
     const params = kind ? { kind, [kind + '_keyword']: keyword } : { kind: 'form' };
     if (kind === 'base' || !kind) params.dep_id = state.form.dep_id;
-    const data = await fetchBaseVisitOptions(params, { signal: ticket.controller.signal });
+    const data = await fetchBaseVisitOptions({ ...params, managed_only: props.managedOnly ? 1 : undefined }, { signal: ticket.controller.signal });
     if (!isCurrent(key, ticket)) return;
     state.options.can_assign = data.can_assign === true;
+    state.options.can_write_record = data.can_write_record === true;
     state.options.is_teacher = data.is_teacher === true;
     if (applies('base')) state.options.bases = state.form.dep_id ? data.bases || [] : [];
     if (kind === 'teacher') state.options.teachers = data.teachers || [];
@@ -373,7 +391,7 @@ async function loadList(page = 1) {
   const ticket = beginRequest('list');
   state.loading = true;
   try {
-    const data = await fetchBaseVisits({ ...state.filters, page, page_size: state.pagination.page_size }, { signal: ticket.controller.signal });
+    const data = await fetchPlans({ ...state.filters, page, page_size: state.pagination.page_size }, { signal: ticket.controller.signal });
     if (!isCurrent('list', ticket)) return;
     state.rows = data.items || [];
     state.pagination = { page, page_size: state.pagination.page_size, total: 0, ...data.pagination };
@@ -388,7 +406,7 @@ async function loadList(page = 1) {
 
 function openInCalendar(row, column, event) {
   if (column?.type === 'selection' || column?.label === '操作' || event?.target.closest('button,a,input,label')) return;
-  if (!row.visit_date && row.status !== 'pending_time') return openDialog('detail', row);
+  if (column?.property === 'base_name' || (!row.visit_date && row.status !== 'pending_time')) return openDialog('detail', row);
   locate(row);
 }
 
@@ -410,6 +428,7 @@ function refresh() {
 
 async function selectBase(id) {
   selectedBase.value = baseOptions.value.find(item => Number(item.id) === Number(id)) || null;
+  Object.assign(state.form, visitAssignees());
   state.form.participant_ids = [];
   stopRequest('base-people');
   loadingPeople.value = Boolean(id);
@@ -466,8 +485,7 @@ function openCreate(date = '') {
   const operator = state.options.operator;
   state.options.bases = [];
   state.options.contacts = operator ? [operator] : [];
-  state.form = { dep_id: null, base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: operator ? personId(operator) : null, contact_person: operator?.name || '', contact_phone: operator?.mobile || '', project_year: '', remark: '' };
-  Object.assign(state.form, { visit_date: date, start_time: '', end_time: '' });
+  state.form = { ...visitTimeFields(null, date), ...visitAssignees(), dep_id: null, base_id: null, participant_ids: [], supervisor_id: null, contact_account_id: operator ? personId(operator) : null, contact_person: operator?.name || '', contact_phone: operator?.mobile || '', project_year: '', remark: '' };
   state.dialogMode = 'assign';
   loadOptions();
 }
@@ -489,7 +507,7 @@ async function openDialog(mode, item, part) {
     }
     if (mode === 'record') {
       closeDialog();
-      recordWindow.value.openPlan(data, part, data.permissions.can_record && !partSubmitted(data.item, part));
+      recordWindow.value.openPlan(data, part, canEditPart(data.item, part));
       return;
     }
     state.form = formFor(mode, data);
@@ -505,25 +523,23 @@ async function openDialog(mode, item, part) {
 function formFor(mode, detail) {
   const item = detail.item;
   if (mode === 'assign') {
-    selectedBase.value = { id: item.base_id, name: item.base_name, dep_name: item.base_department, address: item.base_address, base_category: item.base_category, location: item.base_location, manager_name: item.base_manager_name, manager_phone: item.base_manager_phone };
+    selectedBase.value = { id: item.base_id, name: item.base_name, dep_name: item.base_department, profession_text: item.profession_text, address: item.base_address, base_category: item.base_category, location: item.base_location, manager_name: item.base_manager_name, manager_phone: item.base_manager_phone };
     state.options.participants = mergeOptions(state.options.participants, item.participant_rows);
-    state.options.supervisors = mergeOptions(state.options.supervisors, supervisorKey(item) ? [{ account_id: item.supervisor_id, supervisor_teacher_id: item.supervisor_teacher_id, name: item.supervisor_name, dep_name: item.supervisor_department }] : [], supervisorKey);
-    state.options.contacts = mergeOptions(state.options.contacts, item.contact_account_id ? [{ account_id: item.contact_account_id, name: item.contact_account_name, dep_name: item.contact_department }] : []);
+    state.options.supervisors = mergeOptions(state.options.supervisors, supervisorKey(item) ? [{ account_id: item.supervisor_id, supervisor_teacher_id: item.supervisor_teacher_id, name: item.supervisor_name, teacher_num: item.supervisor_teacher_num, dep_name: item.supervisor_department }] : [], supervisorKey);
+    state.options.contacts = mergeOptions(state.options.contacts, item.contact_account_id ? [{ account_id: item.contact_account_id, name: item.contact_account_name, teacher_num: item.contact_teacher_num, dep_name: item.contact_department }] : []);
     const participantIds = Array.isArray(item.participant_ids) ? item.participant_ids.map(Number) : (item.participant_ids ? String(item.participant_ids).split(',').map(Number).filter(Boolean) : []);
-    return { dep_id: Number(item.dep_id) || null, base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: supervisorKey(item) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', remark: item.remark || '' };
+    return { ...visitTimeFields(item), ...visitAssignees(item), dep_id: Number(item.dep_id) || null, base_id: Number(item.base_id), participant_ids: participantIds, supervisor_id: supervisorKey(item) || null, contact_account_id: Number(item.contact_account_id || 0) || null, contact_person: item.contact_person || '', contact_phone: item.contact_phone || '', project_year: item.project_year ?? '', remark: item.remark || '' };
   }
-  if (mode === 'schedule') return { visit_date: item.visit_date || '', start_time: item.start_time?.slice(0, 5) || '', end_time: item.end_time?.slice(0, 5) || '' };
+  if (mode === 'schedule') return visitTimeFields(item);
   return mode === 'cancel' ? { reason: '' } : {};
 }
 
 function formError(mode, form) {
   if (mode === 'assign' && loadingPeople.value) return '正在读取基地走访人员，请稍候。';
   if (mode === 'assign' && (!form.dep_id || !form.base_id || !(form.participant_ids || []).length)) return '请选择学院、实习基地和至少一名走访人员。';
+  if (mode === 'assign' && selectedPeople.value.some(person => person.unavailable)) return '请移除不可用的走访人员后再保存。';
   if (mode === 'assign' && form.project_year !== '' && !/^[1-9][0-9]{3}$/.test(String(form.project_year))) return '立项年份应为四位年份。';
-  if (needsVisitTime(form, mode)) {
-    if (!form.visit_date || !form.start_time || !form.end_time) return '请填写走访日期、开始时间和结束时间。';
-    if (form.end_time <= form.start_time) return '结束时间应晚于开始时间。';
-  }
+  if (mode === 'assign' || mode === 'schedule') return visitTimeError(form);
   if (mode === 'cancel' && !form.reason?.trim()) return '请填写取消原因。';
   return '';
 }
@@ -589,6 +605,12 @@ watch(() => props.sessionKey, () => {
   loadList(1);
 }, { immediate: true, flush: 'sync' });
 
+watch(() => props.noticeId, id => {
+  if (!id) return;
+  openDialog('detail', { id });
+  emit('notice-opened');
+}, { immediate: true });
+
 onBeforeUnmount(invalidateSession);
 </script>
 
@@ -604,6 +626,7 @@ onBeforeUnmount(invalidateSession);
 .base-visit-panel :deep(.el-table__row) { cursor: pointer; }
 .visit-link { border: 0; padding: 0; background: none; color: var(--primary-ink, var(--primary)); cursor: pointer; text-align: left; font: inherit; }
 .visit-link:hover { text-decoration: underline; }
+.visit-people { white-space: normal; overflow-wrap: anywhere; }
 .base-visit-panel .base-visit-date-filter { display: flex; flex: 0 0 213px; width: 213px; max-width: 100%; align-items: center; gap: 8px; }
 .base-visit-date-filter > span { flex-shrink: 0; white-space: nowrap; }
 .base-visit-date-filter input { flex: 1; min-width: 0; height: var(--toolbar-control-height, 38px); border: 1px solid var(--line); border-radius: var(--control-radius); padding: 0 8px; color: var(--text); background: var(--surface); }

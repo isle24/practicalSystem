@@ -6,6 +6,7 @@ const FILTERS = Symbol('table-filters');
 export const fixed = new Set(['academic_year', 'school_year', 'grade_id', 'grade_name', 'graduation_cohort_id', 'cohort_name',
   'cohort_year', 'dep_id', 'dep_name', 'department_id', 'department_name', 'profession_id', 'profession_name']);
 const titles = {
+  studentDirectory: '学生列表', teacherDirectory: '教师列表',
   baseCatalog: '基地列表', baseApplications: '基地申报', baseUsage: '基地审批', baseFlows: '基地统计', baseVisits: '基地巡查',
   baseVisitRecords: '走访记录', 'base-course-library': '基地课程库', users: '账号管理', plans: '实习计划', arrangements: '实习任务', pairs: '师生配对',
   applications: '实习申请', signIns: '签到记录', journals: '实习日志', reports: '实习报告', scores: '成绩管理',
@@ -23,7 +24,7 @@ const defaults = {
 
 export function filterKey(storageKey) {
   if (!storageKey?.startsWith('practical:pc:columns:')) return storageKey || 'table';
-  if (/:(baseVisits|baseVisitRecords)$/.test(storageKey)) return storageKey.split(':').pop();
+  if (/:(baseVisits|baseVisitRecords|studentDirectory|teacherDirectory)$/.test(storageKey)) return storageKey.split(':').pop();
   return storageKey.replace(/^practical:pc:columns:\d+:/, '');
 }
 
@@ -109,8 +110,9 @@ function createFilters(scope, admin) {
     baseColumns.value = [];
     for (const [list, keys] of Object.entries({
       baseVisits: { base_name: '基地名称', teacher_name: '负责教师', teacher_department: '所在部门', visit_time: '走访时间',
-        contact_phone: '联系电话', status: '状态', conflict_count: '时段提醒', base_address: '基地地址', base_category: '基地类型',
-        project_year: '立项年份', base_location: '基地位置', scheduled_at: '填写时间', remark: '备注' },
+        participant_names: '走访人员', supervisor_name: '主管院长', contact_person: '联系人', contact_phone: '联系人电话',
+        status: '状态', conflict_count: '时段提醒', base_address: '基地地址', base_category: '基地类型',
+        project_year: '立项年份', base_location: '基地位置', scheduled_at: '排期更新时间', remark: '备注' },
       baseVisitRecords: { base_name: '基地名称', actual_at: '实际走访时间', participants: '参加人员', contact_person: '接待人员',
         news_url: '新闻链接', author_name: '填写人', updated_at: '更新时间' },
       'base-course-library': { code: '课程代码', name: '课程名称', status: '状态' },

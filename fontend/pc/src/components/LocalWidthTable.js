@@ -16,7 +16,10 @@ export default defineComponent({
   name: 'LocalWidthTable',
   inheritAttrs: false,
   emits: ['records-deleted', 'list-sort', 'open-filter'],
-  props: { localPagination: Boolean, filterColumns: Array, filterDictionaries: Object, listSort: Object, data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' } },
+  props: {
+    localPagination: Boolean, collapsibleFilters: Boolean, filterColumns: Array, filterDictionaries: Object, listSort: Object,
+    data: { type: Array, default: () => [] }, deleteResource: { type: String, default: '' }, widthStorageKey: { type: String, default: '' },
+  },
   setup(props, { attrs, slots, expose, emit }) {
     const table = shallowRef(null);
     const { enabled: canDelete } = useBusinessRecords(computed(() => props.deleteResource));
@@ -44,7 +47,8 @@ export default defineComponent({
     const localFilters = shallowRef('');
     const filterBar = shallowRef(null);
     const raw = computed(() => props.listSort?.list_filters || localFilters.value);
-    const active = computed(() => new Set(parseFilters(raw.value).filter(r => r.op !== 'search').map(rule => rule.field)));
+    const rules = computed(() => parseFilters(raw.value));
+    const active = computed(() => new Set(rules.value.filter(r => r.op !== 'search').map(rule => rule.field)));
     const cells = new Map();
     const getters = new Map();
     const rows = computed(() => orderedRows(props.data, { ...localSort.value, list_filters: localFilters.value, getters }));
@@ -286,11 +290,15 @@ export default defineComponent({
       const filter = !props.filterColumns && (fields.value.length || extraSearch.value.length || raw.value);
       if (!filter && !props.localPagination) return tableNode;
       const embedded = !props.listSort && attrs.height !== '100%';
+      const controls = filter ? h(ListFilterBar, {
+        ref: filterBar, key: list.value, compact: true, fields: fields.value, extraSearch: extraSearch.value, raw: raw.value, rows: props.data, getters,
+        onApply: applyFilters, onReset: () => applyFilters(''), onPrepare: prepare,
+      }) : h('span');
       return h('div', { class: ['list-filter-table', { 'is-fill': attrs.height === '100%', 'is-embedded': embedded, 'has-local-pages': props.localPagination }] }, [
-        filter ? h(ListFilterBar, {
-          ref: filterBar, key: list.value, compact: true, fields: fields.value, extraSearch: extraSearch.value, raw: raw.value, rows: props.data, getters,
-          onApply: applyFilters, onReset: () => applyFilters(''), onPrepare: prepare,
-        }) : h('span'),
+        filter && props.collapsibleFilters ? h('details', { class: 'table-column-filters', key: list.value }, [
+          h('summary', rules.value.length ? `按列筛选（已应用 ${rules.value.length} 项）` : '按列筛选'),
+          controls,
+        ]) : controls,
         tableNode,
         props.localPagination ? h(ListPagination, {
           size: 'small', layout: 'total, prev, pager, next', total: rows.value.length,

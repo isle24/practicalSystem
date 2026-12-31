@@ -7,7 +7,7 @@ const initial = () => ({
   canWrite: false, canManageChecks: false, loading: false, deleting: false, message: '',
 });
 
-export function useVisitRecords(api, session, mobile = false) {
+export function useVisitRecords(api, props, mobile = false) {
   const state = reactive(initial());
   const recordWindow = ref(null);
   let request, generation = 0;
@@ -17,7 +17,9 @@ export function useVisitRecords(api, session, mobile = false) {
     state.loading = true;
     state.message = '';
     try {
-      const data = await api.get('records', { ...state.filters, page, page_size: state.pagination.page_size }, signal);
+      const data = await api.get('records', {
+        ...state.filters, page, page_size: state.pagination.page_size, managed_only: props.managedOnly ? 1 : undefined,
+      }, signal);
       if (signal.aborted) return;
       state.pagination = data.pagination;
       state.canWrite = data.can_write_record;
@@ -41,7 +43,7 @@ export function useVisitRecords(api, session, mobile = false) {
     finally { if (current === generation) state.deleting = false; }
   }
   watch(visitRecordVersion, () => loadList(mobile ? 1 : state.pagination.page));
-  watch(session, () => { generation++; Object.assign(state, initial()); loadList(); }, { immediate: true, flush: 'sync' });
+  watch([() => props.sessionKey, () => props.managedOnly], () => { generation++; Object.assign(state, initial()); loadList(); }, { immediate: true, flush: 'sync' });
   onBeforeUnmount(() => { generation++; request?.abort(); });
   return { state, recordWindow, loadList, setFilter, resetFilters, deleteRecord };
 }

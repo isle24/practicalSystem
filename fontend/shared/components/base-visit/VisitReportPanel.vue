@@ -103,11 +103,11 @@ onBeforeUnmount(() => { generation++; request?.abort(); });
       <div class="visit-ui report-preview" :class="{ mobile }">
         <VisitReportRows :data="data" :loading="loading" :mobile="mobile" preview @page="go" @size-change="pageSize = $event; go(1)" />
       </div>
-      <template #footer>
+      <template v-if="!mobile || data.can_export || error || message" #footer>
         <div class="visit-ui visit-footer" :class="{ mobile }">
           <div v-if="error || message" :class="error ? 'danger' : 'visit-notice'" role="status">{{ error || message }}</div>
           <div class="visit-actions">
-            <button type="button" class="visit-btn" @click="preview = false">关闭</button>
+            <button v-if="!mobile" type="button" class="visit-btn" @click="preview = false">关闭</button>
             <template v-if="data.can_export">
               <button v-for="format in formats" :key="format.key" type="button" class="visit-btn" :disabled="disabled" @click="download(format.key)">{{ format.label }}</button>
             </template>

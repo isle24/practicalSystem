@@ -123,7 +123,7 @@
 ## 基地巡查与走访记录
 
 1. 查日历或安排用 `internship.base-visit.list`。按日期用 visit_date，按月用 visit_month，月历还可能返回待填时间的安排。按名称用 keyword。同一基地同一天可有多个场次，核对学院、日期和起止时间，场次不唯一时展示候选。
-2. 用 `internship.base-visit.detail` 传安排 id，查看该场次及允许读取的关联记录。走访检查（原走访核验）和走访记录（原走访情况）可分开保存、提交及退回。核对 parts 的 verification 和 situation，不能把一项提交当作整场完成。
+2. 用 `internship.base-visit.detail` 传安排 id，查看该场次及允许读取的关联记录。走访检查（原走访核验）和走访记录（原走访情况）可分开保存、提交及退回。分别核对 parts 和 part_permissions 中的 verification 和 situation。指定后仅指定人可写，未指定时由本场走访人或有代填权限的校、院管理员首次保存并继续填写。改派后由新指定人接手草稿。两项均提交才算完成。
 3. 用 `internship.base-visit.records` 查记录，actual_date 是实际走访日期。用 `internship.base-visit.record-detail` 传记录 id 核对分项状态、检查项目版本和结论。visit_id 才是安排 id。历史记录缺字段时不推测结果。
 4. 清单用 `internship.base-visit.reports`。附件 4 在册基地问题清单传 kind=issues，附件 5 三类清单传 kind=decisions。year 为实际走访年度。逐页核对范围内记录，不能仅凭当前页统计全部。
 

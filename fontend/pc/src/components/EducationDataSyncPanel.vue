@@ -15,6 +15,7 @@ const itemOrder = useListOrder(page => loadItems(page));
 
 const props = defineProps({
   sessionKey: { type: String, required: true },
+  jobRequest: Object,
   active: { type: Boolean, default: true },
   canViewClasses: { type: Boolean, default: false },
   canViewOfferings: { type: Boolean, default: false },
@@ -23,10 +24,10 @@ const props = defineProps({
 
 const emit = defineEmits(['open-result']);
 const resources = [
-  { value: 'administrative_class', label: '行政班', keyLabel: '班号（xzbh）', description: '按页拉取，按班号更新班级管理中的班名及所属组织。', result: 'classManage', resultLabel: '打开班级管理' },
+  { value: 'administrative_class', label: '行政班', keyLabel: '班号（xzbh）', description: '按页拉取，按班号更新班级管理中的班名及所属组织。', classModule: 'administrativeClass', result: 'classManage', resultLabel: '打开班级管理' },
   { value: 'student', label: '学生', keyLabel: '学号', description: '按学号更新学生档案，按班号关联行政班。' },
   { value: 'teacher', label: '教职工', keyLabel: '工号', description: '按工号更新教职工档案。' },
-  { value: 'teaching_class', label: '教学班', keyLabel: '教学班 ID（jxb_id）', description: '逐页核对数量，按教学班 ID 更新开课情况，保留已有行政班组成。', result: 'eduData', resultLabel: '打开开课情况' },
+  { value: 'teaching_class', label: '教学班', keyLabel: '教学班 ID（jxb_id）', description: '逐页核对数量，按教学班 ID 更新开课情况，保留已有行政班组成。', classModule: 'teachingClass', result: 'eduData', resultLabel: '打开开课情况' },
   { value: 'timetable', label: '课表', keyLabel: '课表记录标识', description: '同一学期按学生、课程、教学班、时段、教师和教室合并重复记录，采用最后返回的内容。接口分页可能漏项，未返回的旧记录会保留。' },
   { value: 'execution_plan_course', label: '执行计划课程', keyLabel: '执行计划课程 ID', description: '按页拉取到实习计划接收箱。确认后生成草稿，已有计划通过原流程审核。', result: 'internship', resultLabel: '打开实习计划接收箱' },
 ];
@@ -35,7 +36,7 @@ const personnelResources = resources.filter(({ value }) => value === 'student' |
 const personnelProtection = '同步跳过管理员，保留已有账号的密码、角色和绑定，以及本次来源中缺失的档案。';
 const accountRules = {
   student: '学生同步只维护档案，学生账号可在用户管理中开通。',
-  teacher: '新增教职工会以工号开通教师账号。已有档案仅在按完整工号同步时补开账号。',
+  teacher: '新增教职工时按工号创建教师账号。教职工类别为“离职教职工”或教务已明确标记离职时，该工号的教师档案和对应教师账号均停用。已有档案缺少账号时，按完整工号同步可补建。',
 };
 const activeStatuses = ['queued', 'fetching', 'applying', 'retry_wait'];
 const statusNames = {
@@ -723,6 +724,14 @@ watch(() => props.sessionKey, async () => {
   if (!props.sessionKey) return;
   await Promise.all([loadSettings(), loadSchedule(), loadJobs(1)]);
 }, { immediate: true });
+watch(() => props.jobRequest, async request => {
+  if (!request || request.sessionKey !== props.sessionKey) return;
+  state.tab = 'jobs';
+  await nextTick();
+  if (request !== props.jobRequest || request.sessionKey !== props.sessionKey) return;
+  if (request.job) await selectJob(request.job);
+  else manualSync.value?.scrollIntoView({ block: 'start' });
+}, { immediate: true });
 onMounted(() => document.addEventListener('visibilitychange', visibilityChanged));
 onBeforeUnmount(() => {
   disposed = true;
@@ -809,6 +818,7 @@ onBeforeUnmount(() => {
             <span>{{ resource.description }}
               <template v-if="resource.value === 'student'">{{ { active_new: '新增仅在校；已有档案继续同步学籍。', all: '范围为全部历史学生。', existing: '仅更新已有学生档案。' }[state.settings?.student_policy] }}</template>
               <template v-if="accountRules[resource.value]">{{ accountRules[resource.value] }}</template>
+              <el-button v-if="resource.classModule" type="primary" link @click="emit('open-result', resource.classModule)">查看{{ resource.label }}</el-button>
               <el-button v-if="canOpenResult(resource)" type="primary" link @click="emit('open-result', resource.result)">{{ resource.resultLabel }}</el-button>
             </span>
             <RowActionMenu :aria-label="`${resource.label}的操作`">
@@ -924,6 +934,10 @@ onBeforeUnmount(() => {
             <div class="sync-actions"><el-button :icon="RefreshCw" @click="loadDetail()">刷新结果</el-button><el-button v-if="canOpenResult(selectedResource)" @click="emit('open-result', selectedResource.result)">{{ selectedResource.resultLabel }}</el-button><el-button v-if="isActive(state.selectedJob)" type="danger" plain :disabled="pendingRequest" @click="cancelJob(state.selectedJob)">取消任务</el-button><el-button v-else-if="['failed', 'completed_with_errors', 'cancelled'].includes(state.selectedJob.status)" :disabled="!canRun || hasActiveJob" :loading="state.busy === `retry:${state.selectedJob.id}`" @click="startJob(state.selectedJob.resource_type, state.selectedJob)">{{ retryLabel(state.selectedJob) }}</el-button></div>
           </div>
           <el-alert v-if="state.detailError" :title="state.detailError" type="error" :closable="false" />
+          <div v-if="selectedResource?.classModule" class="sync-actions">
+            <el-button @click="emit('open-result', selectedResource.classModule)">查看{{ selectedResource.label }}</el-button>
+            <span class="sync-help">按编号查看各班最近成功同步的内容，当前任务的失败和跳过记录见下方明细。</span>
+          </div>
           <div v-if="state.selectedJob.term" class="sync-actions">
             <el-button @click="openSources(state.selectedJob.term)">查看来源记录</el-button>
             <span class="sync-help">已合并 {{ numberText(state.selectedJob.duplicate_count) }} 条重复记录。接口可能漏项，请结合来源记录的最近任务 ID 核对。</span>

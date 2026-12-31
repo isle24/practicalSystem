@@ -14,7 +14,7 @@ const placeholders = {
   base: '搜索基地名称、编号或学院',
   participant: '搜索姓名、工号、单位或角色',
   supervisor: '搜索姓名、工号或单位',
-  contact: '搜索姓名、账号、单位或手机',
+  contact: '搜索姓名、工号、账号、单位或手机',
 };
 
 function toOption(row) {
@@ -26,7 +26,7 @@ function toOption(row) {
   const chosen = props.kind === 'participant' && props.people.some(person => Number(person.account_id) === value);
   return {
     value, label: row.name || '账号 #' + value,
-    detail: [row.dep_name || row.organization_name, row.teacher_num || row.mobile, row.supervisor_teacher_id ? '教师档案' : ''].filter(Boolean).join(' · '),
+    detail: [row.teacher_num || row.mobile, row.dep_name || row.organization_name, row.supervisor_teacher_id ? '教师档案' : ''].filter(Boolean).join(' · '),
     disabled: chosen, reason: chosen ? '已选择' : '',
   };
 }

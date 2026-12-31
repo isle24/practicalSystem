@@ -33,7 +33,7 @@
       </div>
 
       <div class="education-sync-results">
-        <el-table v-bind="inboxOrder"
+        <el-table collapsible-filters v-bind="inboxOrder"
           ref="inboxTable"
           width-storage-key="education-plan-sync-panel:state-items"
           :data="state.items"

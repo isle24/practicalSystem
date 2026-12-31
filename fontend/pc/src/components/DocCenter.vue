@@ -45,9 +45,9 @@
       </aside>
 
       <section class="support-table">
-        <el-table v-bind="articleOrder" width-storage-key="doc-center:articles" :data="articles" delete-resource="doc.article" @records-deleted="loadArticles(1)" height="100%" stripe v-loading="loading" @row-click="openDetail">
-          <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
-          <el-table-column prop="title" label="标题" min-width="220" />
+        <el-table collapsible-filters v-bind="articleOrder" width-storage-key="doc-center:articles" :data="articles" delete-resource="doc.article" @records-deleted="loadArticles(1)" height="100%" stripe v-loading="loading" @row-click="row => openDetail(row, true)">
+          <el-table-column type="index" label="序号" width="56" align="center" :index="index => tableSequence(index, pagination)" />
+          <el-table-column prop="title" label="标题" min-width="180" />
           <el-table-column prop="category_name" label="分类" width="130" />
           <el-table-column prop="version" label="版本" width="90" />
           <el-table-column column-key="status" label="状态" width="96">
@@ -77,7 +77,7 @@
         </div>
       </section>
 
-      <aside class="support-detail">
+      <aside ref="preview" class="support-detail" aria-label="文档预览">
         <template v-if="selectedArticle">
           <header>
             <span>{{ selectedArticle.category_name || '未分类' }}</span>
@@ -91,7 +91,7 @@
         </template>
         <div v-else class="module-empty-state">
           <strong>选择文档</strong>
-          <span>点击左侧列表查看文档内容。</span>
+          <span>点击列表中的文档查看内容。</span>
         </div>
       </aside>
     </div>
@@ -257,6 +257,7 @@ const message = ref('');
 const categories = ref([]);
 const articles = ref([]);
 const selectedArticle = ref(null);
+const preview = ref(null);
 const articleEditorRef = ref(null);
 const filters = reactive({
   category_id: '',
@@ -344,13 +345,17 @@ async function loadArticles(page = 1) {
   }
 }
 
-async function openDetail(row) {
+async function openDetail(row, reveal = false) {
   if (!alive) return;
   const ticket = ++detailRevision;
   try {
     const data = await fetchDocDetail(row.id);
     if (!alive || ticket !== detailRevision) return;
     selectedArticle.value = data.article;
+    if (reveal) {
+      await nextTick();
+      preview.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   } catch (error) {
     if (alive && ticket === detailRevision) message.value = error.message;
   }
@@ -636,6 +641,21 @@ function statusTagType(status) {
 </script>
 
 <style scoped>
+.doc-center-panel {
+  container: doc-center / inline-size;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(290px, 1fr) auto;
+  overflow: auto;
+}
+.doc-layout {
+  grid-template-columns: 176px minmax(0, 1fr) minmax(270px, 36%);
+  grid-template-rows: minmax(340px, 1fr);
+  overflow: auto;
+}
+.support-table, .support-detail { min-width: 0; }
+.support-detail { overflow-wrap: anywhere; }
+.file-pagination { flex-wrap: wrap; gap: 6px; }
 .business-category-option { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .business-category-option .category-choice { flex: 1; }
 .category-choice svg { flex: none; }
@@ -663,5 +683,34 @@ function statusTagType(status) {
 .list-toolbar :deep(.el-button) {
   height: var(--control-height);
   margin: 0;
+}
+
+@container doc-center (max-width: 960px) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(236px, 36%);
+    grid-template-rows: max-content minmax(280px, 1fr);
+  }
+  .support-side {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+  }
+  .support-side > * { flex: none; }
+  .support-side > .category-choice { width: auto; }
+  .support-side > .business-category-option { max-width: min(220px, 85%); }
+  .support-side :deep(.business-card-actions) {
+    margin: 0;
+    padding: 0 8px 0 0;
+    border: 0;
+    border-right: 1px solid var(--line);
+  }
+}
+@container doc-center (max-width: 610px) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content minmax(340px, 1fr) minmax(275px, 1fr);
+  }
 }
 </style>

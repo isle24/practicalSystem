@@ -24,7 +24,7 @@
     </div>
 
     <section ref="targetRegion" class="support-table" :aria-label="focused.id ? `任务 #${focused.id}` : undefined" :tabindex="focused.id ? -1 : undefined">
-      <el-table v-bind="taskOrder" ref="taskTable" width-storage-key="export-task-center:tasks" :filter-dictionaries="filterDictionaries" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
+      <el-table collapsible-filters v-bind="taskOrder" ref="taskTable" width-storage-key="export-task-center:tasks" :filter-dictionaries="filterDictionaries" :data="visibleTasks" delete-resource="export.task" @records-deleted="loadTasks(1)" :row-class-name="focused.id ? 'located-export' : ''" height="100%" stripe v-loading="focused.id ? focused.loading : loading">
         <el-table-column v-if="focused.id" prop="id" label="任务号" width="80" align="center" />
         <el-table-column v-else type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <el-table-column prop="file_name" label="文件名" min-width="220">

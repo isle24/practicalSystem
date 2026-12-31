@@ -75,6 +75,10 @@
               <span class="fact"><UserRound :size="15" />{{ [row.teacher_name, row.teacher_department].filter(Boolean).join(' · ') || '未指定负责教师' }}</span>
               <span v-if="activeId === row.id" class="fact"><MapPin :size="15" />{{ row.base_address || '未填写基地地址' }}</span>
               <span v-if="activeId === row.id && row.participant_names?.length" class="fact"><UsersRound :size="15" />走访人员　{{ row.participant_names.join('、') }}</span>
+              <span v-if="row.verification_assignee_name || row.situation_assignee_name" class="fact">
+                检查　{{ row.verification_assignee_name || '未指定' }}　·　记录　{{ row.situation_assignee_name || '未指定' }}
+              </span>
+              <span v-if="row.visit_ended && row.can_record" class="fact">已过原定走访时间，未提交的项目可补填</span>
               <span v-if="row.conflict_count" class="fact warning"><TriangleAlert :size="15" />{{ row.conflict_count }} 项人员时间冲突，请调整时间</span>
             </button>
             <footer class="agenda-actions">
@@ -82,7 +86,7 @@
               <button v-if="canManage && row.can_assign" type="button" @click="act('assign', row)">修改安排</button>
               <template v-if="row.can_record || row.record_status">
                 <button v-for="(name, part) in visitParts" :key="part" type="button" :title="partAction(row, part)"
-                  :class="{ emphasized: row.can_record && !partSubmitted(row, part) }" @click="act('record', row, part)">{{ name }}</button>
+                  :aria-label="partAction(row, part)" :class="{ emphasized: canEditPart(row, part) }" @click="act('record', row, part)">{{ name }}</button>
               </template>
               <button v-if="canManage && row.can_cancel" type="button" class="danger" @click="act('cancel', row)">取消安排</button>
             </footer>
@@ -96,7 +100,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { ChevronDown, ChevronLeft, ChevronRight, Clock3, MapPin, TriangleAlert, UserRound, UsersRound, X } from '@lucide/vue';
-import { partAction, partSubmitted, visitParts } from '../baseVisitRecords';
+import { canEditPart, partAction, visitParts } from '../baseVisitRecords';
 import { localDate, visitStatuses } from '../baseVisitCalendar';
 
 const props = defineProps({

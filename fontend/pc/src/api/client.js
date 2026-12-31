@@ -8,7 +8,7 @@ const exportTaskActions = new Set([
   '/internship/export-base-word', '/internship/export-implementation-pdf',
   '/internship/export-practice-score-sheet', '/internship/export-statistics',
   '/practice/archive', '/practice/export-archive', '/internship/generate-archive-material',
-  '/practice/export-schedules', '/social-practice/export-statistics', '/social-practice/export-documents',
+  '/practice/export-schedules', '/practice/export-gradebook', '/social-practice/export-statistics', '/social-practice/export-documents',
 ]);
 let refreshPromise = null;
 let sessionGeneration = 0;

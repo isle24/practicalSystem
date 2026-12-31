@@ -11,6 +11,7 @@
       <TextTabs v-if="ready && !readonly" class="base-detail-tabs" v-model="active" :items="tabs" />
     </div>
     <div v-if="readonly" class="internship-detail-scroll profile-detail">
+      <slot name="review" />
       <section v-for="section in sections" :key="section.key" class="profile-section">
         <h3>{{ section.name }}
           <small v-if="section.key === 'budget' && total != null">七项预算合计 {{ total }} 元</small>
@@ -82,6 +83,7 @@
     </div>
     <footer class="internship-component-footer">
       <el-button :disabled="loading" @click="emit('close')">{{ readonly ? '关闭' : '取消' }}</el-button>
+      <slot v-if="readonly" name="actions" />
       <div v-if="!readonly">
         <template v-if="application">
           <el-button :disabled="!ready || loading" @click="emit('submit', 'draft')">保存草稿</el-button>
@@ -200,4 +202,5 @@ watch(() => props.base.id, () => { attempted.value = false; active.value = 'main
 .profile-values b, .profile-values dd { margin: 0; font-size: 14px; font-weight: 500; line-height: 1.6; font-variant-numeric: tabular-nums; }
 .profile-top :deep(.submission-meta) { padding: 12px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; font-size: 13px; border-bottom: 1px solid var(--line); }
 .profile-detail :deep(.legacy-application) { background: var(--surface); padding: 16px; overflow-wrap: anywhere; }
+.profile-detail :deep(.base-workflow) { padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 </style>

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue';
 import OperationDialog from './OperationDialog.vue';
 import FormFieldLabel from '../../../shared/components/FormFieldLabel.vue';
 import { visits } from '../api/baseVisits';
+import '../../../shared/components/base-visit/visit.css';
 
 const emit = defineEmits(['close']);
 const versions = shallowRef([]), selected = ref(0), draft = ref(null), note = ref('');

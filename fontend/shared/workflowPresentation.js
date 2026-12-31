@@ -16,6 +16,10 @@ export function workflowSnapshot(item) {
   return snapshot.plan || snapshot.application || snapshot.expense || snapshot;
 }
 
+export function isBaseWorkflow(entityType) {
+  return ['base_application', 'base_change', 'base_withdrawal'].includes(entityType);
+}
+
 export function trustedImportHistory(record) {
   return `${record.opinion || '教学计划中心首次可信导入免审'}。原始来源已保留，后续修改须重新审核。`;
 }

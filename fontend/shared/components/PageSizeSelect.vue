@@ -29,5 +29,11 @@ select.page-size-select {
 }
 select.page-size-select:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: 1px; }
 select.page-size-select:disabled { opacity: .6; cursor: default; }
-@media (pointer: coarse) { select.page-size-select { min-height: 36px; } }
+@media (pointer: coarse) {
+  select.page-size-select {
+    height: var(--app-touch-size, 36px);
+    min-height: var(--app-touch-size, 36px);
+    font-size: 16px;
+  }
+}
 </style>

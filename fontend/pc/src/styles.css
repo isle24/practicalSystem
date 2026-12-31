@@ -42,6 +42,8 @@ body {
 
 button,
 input,
+textarea,
+select,
 a {
   font: inherit;
 }
@@ -1785,7 +1787,7 @@ img.app-glyph:not(.menu-artwork) {
   white-space: nowrap;
 }
 
-.log-detail-content { display: grid; gap: 12px; min-height: 0; padding: 4px 2px; }
+.log-detail-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; padding: 16px 20px; overflow: auto; overflow-wrap: anywhere; }
 .log-detail-summary { display: grid; gap: 4px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
 .log-detail-summary span { color: var(--muted); font-size: 12px; }
 .log-detail-content pre { margin: 0; max-height: 520px; overflow: auto; padding: 14px; border-radius: 8px; background: #18222e; color: #dbe7f2; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2065,17 +2067,27 @@ img.app-glyph:not(.menu-artwork) {
   margin: 0;
 }
 
+.wechat-config-panel {
+  container: wechat-config / inline-size;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+}
+
 .wechat-config-layout {
+  min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(320px, .9fr) minmax(380px, 1.1fr);
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
   gap: 12px;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .wechat-app-form,
 .wechat-menu-editor {
+  min-width: 0;
   min-height: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: auto;
@@ -2084,13 +2096,13 @@ img.app-glyph:not(.menu-artwork) {
 
 .wechat-menu-editor {
   display: grid;
-  grid-template-rows: auto auto auto 1fr;
   gap: 10px;
   padding: 12px;
 }
 
 .wechat-menu-editor header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -2101,12 +2113,16 @@ img.app-glyph:not(.menu-artwork) {
   color: var(--muted);
 }
 
+.wechat-menu-actions,
 .wechat-menu-board,
 .wechat-submenu-board {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.wechat-menu-actions .el-button { margin: 0; }
+.wechat-menu-board:empty, .wechat-submenu-board:empty { display: none; }
 
 .wechat-menu-board button,
 .wechat-submenu-board button {
@@ -2126,10 +2142,21 @@ img.app-glyph:not(.menu-artwork) {
   background: var(--primary-soft);
 }
 
-.wechat-menu-form {
+.wechat-menu-editor > .wechat-menu-form {
+  min-width: 0;
   border: 0;
   padding: 0;
+  overflow: visible;
   background: transparent;
+}
+
+@container wechat-config (max-width: 712px) {
+  .wechat-config-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+  .wechat-app-form, .wechat-menu-editor { overflow: visible; }
 }
 
 .guide-dialog {
@@ -2415,6 +2442,8 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .practice-score-workspace {
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -2423,6 +2452,8 @@ img.app-glyph:not(.menu-artwork) {
 
 .practice-score-tabs {
   display: flex;
+  overflow-x: auto;
+  white-space: nowrap;
   align-items: center;
   gap: 22px;
   min-height: 36px;
@@ -3540,8 +3571,8 @@ img.app-glyph:not(.menu-artwork) {
   grid-template-rows: auto auto auto minmax(260px, 1fr) auto;
 }
 
-.operation-dialog header,
-.operation-dialog footer {
+.operation-dialog > header,
+.operation-dialog > footer {
   min-height: 44px;
   display: flex;
   align-items: center;
@@ -3552,13 +3583,19 @@ img.app-glyph:not(.menu-artwork) {
   background: var(--surface);
 }
 
-.operation-dialog footer {
+.operation-dialog > header > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.operation-dialog > footer {
+  flex-wrap: wrap;
   justify-content: flex-end;
   border-top: 1px solid var(--line);
   border-bottom: 0;
 }
 
-.operation-dialog footer .el-button {
+.operation-dialog > footer .el-button {
   height: var(--control-height);
   margin-left: 0;
   padding-top: 0;
@@ -3571,7 +3608,7 @@ img.app-glyph:not(.menu-artwork) {
   padding-bottom: 0;
 }
 
-.operation-dialog header button:not(.el-button) {
+.operation-dialog > header button:not(.el-button) {
   width: auto;
   height: 28px;
   border: 1px solid var(--line);
@@ -3584,7 +3621,7 @@ img.app-glyph:not(.menu-artwork) {
   background: var(--surface);
 }
 
-.operation-dialog header .operation-dialog-close {
+.operation-dialog > header .operation-dialog-close {
   width: 30px;
   height: 30px;
   border: 0;
@@ -3595,12 +3632,13 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .operation-dialog-controls {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
 }
 
-.operation-dialog header .operation-dialog-controls button {
+.operation-dialog > header .operation-dialog-controls button {
   width: 30px;
   height: 30px;
   border: 0;
@@ -3608,7 +3646,7 @@ img.app-glyph:not(.menu-artwork) {
   background: transparent;
 }
 
-.operation-dialog header .operation-dialog-controls button:disabled {
+.operation-dialog > header .operation-dialog-controls button:disabled {
   opacity: .4;
   cursor: not-allowed;
 }
@@ -3702,12 +3740,13 @@ img.app-glyph:not(.menu-artwork) {
   background: var(--surface-2);
 }
 
-.operation-dialog header button:not(.el-button):hover {
+.operation-dialog > header button:not(.el-button):hover {
   color: var(--text);
   background: var(--surface-2);
 }
 
 .operation-dialog > :not(header):not(footer) {
+  min-width: 0;
   min-height: 0;
 }
 
@@ -3826,8 +3865,12 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .operation-form input:not(.el-select__input):not(.el-input__inner):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-.operation-form textarea {
+.operation-form textarea:not(.el-textarea__inner),
+.operation-form select,
+.icon-config-field > label > input,
+.profile-notify-time-range input {
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
   padding: 0 9px;
@@ -3840,9 +3883,28 @@ img.app-glyph:not(.menu-artwork) {
   height: var(--control-height);
 }
 
-.operation-form textarea {
+.operation-form select,
+.icon-config-field > label > input,
+.profile-notify-time-range input {
+  min-height: var(--control-height);
+}
+
+.operation-form select:disabled,
+.icon-config-field > label > input:disabled,
+.profile-notify-time-range input:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+
+:is(.operation-form, .icon-config-field, .profile-notify-time-range) :is(input,select,textarea):not(.el-input__inner,.el-select__input,.el-textarea__inner):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.operation-form textarea:not(.el-textarea__inner) {
   min-height: 96px;
-  padding-top: 8px;
+  padding-block: 8px;
   resize: vertical;
 }
 
@@ -4752,6 +4814,7 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .menu-form label {
+  min-width: 0;
   display: grid;
   gap: 6px;
   color: var(--muted);
@@ -4759,16 +4822,14 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .menu-form input:not(.el-select__input):not(.el-input__inner) {
+  min-width: 0;
+  width: 100%;
   height: var(--control-height);
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
   padding: 0 9px;
   color: var(--text);
   outline: none;
-}
-
-.menu-form input:not(.el-select__input):not(.el-input__inner):focus {
-  border-color: var(--primary);
 }
 
 :where(.internship-form, .guide-admin-fields, .menu-form) .el-input__wrapper,
@@ -4785,6 +4846,7 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .settings-form label {
+  min-width: 0;
   display: grid;
   gap: 7px;
   color: var(--muted);
@@ -4792,17 +4854,30 @@ img.app-glyph:not(.menu-artwork) {
 }
 
 .settings-form input[type="text"]:not(.el-input__inner),
+.settings-form input[type="password"]:not(.el-input__inner),
 .settings-form input:not([type]):not(.el-input__inner) {
+  min-width: 0;
+  width: 100%;
   height: var(--control-height);
   border: 1px solid var(--line);
   border-radius: var(--control-radius);
   padding: 0 10px;
   color: var(--text);
+  background: var(--surface);
   outline: none;
 }
 
-.settings-form input:focus {
+.settings-form input[type="password"]:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+
+.settings-form label > input:not(.el-input__inner):focus,
+.menu-form input:not(.el-select__input):not(.el-input__inner):focus {
   border-color: var(--primary);
+  outline: 2px solid var(--primary-soft);
+  outline-offset: 1px;
 }
 
 @media (max-width: 900px) {
@@ -4959,9 +5034,15 @@ img.app-glyph:not(.menu-artwork) {
 
 .avatar-edit {
   display: grid;
-  grid-template-columns: 76px 1fr;
+  grid-template-columns: 76px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
+}
+
+.avatar-edit > div {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
 }
 
 .hidden-file {
@@ -5141,7 +5222,8 @@ img.app-glyph:not(.menu-artwork) {
   gap: 10px;
 }
 
-.notify-list label {
+.notify-list > :is(label, .notify-hours) {
+  min-width: 0;
   min-height: 48px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -5153,10 +5235,23 @@ img.app-glyph:not(.menu-artwork) {
   background: var(--surface-2);
 }
 
-.notify-list label > span {
+.notify-list > :is(label, .notify-hours) > span:first-child {
   display: grid;
+  min-width: 0;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
+
+.notify-hours { flex-wrap: wrap; }
+.profile-notify-time-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 288px);
+}
+.profile-notify-time-range em { color: var(--muted); font-style: normal; }
+.profile-notify-time-range input { color-scheme: inherit; font-variant-numeric: tabular-nums; }
 
 .login-shell {
   --login-gutter: 24px;
@@ -5396,6 +5491,33 @@ img.app-glyph:not(.menu-artwork) {
 .message-mode-tabs { display: flex; align-items: center; gap: 24px; padding: 0 4px; border-bottom: 1px solid var(--line); }
 .message-mode-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 12px 0; color: var(--muted); font: inherit; cursor: pointer; }
 .message-mode-tabs button.active { color: var(--primary-ink); border-bottom-color: var(--primary-ink); }
+.message-mode-tabs button span { color: var(--ui-danger); font-weight: 600; }
+.taskbar .taskbar-status > .pending-review-button,
+.pending-review-button,
+.message-bubble footer .message-review-button {
+  flex: none;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--control-radius, 6px);
+  color: var(--primary-ink, var(--primary));
+  background: var(--primary-soft);
+}
+.message-bubble footer .message-review-button { margin-inline-start: auto; }
+.taskbar .taskbar-status > .pending-review-button:hover,
+.pending-review-button:hover,
+.message-bubble footer .message-review-button:hover {
+  background: var(--primary);
+  color: var(--primary-contrast, #fff);
+}
+:is(.pending-review-button, .message-review-button):focus-visible { outline: 2px solid var(--primary-ink, var(--primary)); outline-offset: 2px; }
 .message-mode-tabs small { margin-left: auto; color: var(--muted); font-size: 12px; }
 
 .message-summary-strip {
@@ -7083,6 +7205,20 @@ img.app-glyph:not(.menu-artwork) {
 .operation-dialog > .operation-feedback { flex-shrink: 0; width: calc(100% - 48px); margin: 16px 24px 0; }
 
 .list-filter-table { min-width: 0; min-height: 0; max-width: 100%; }
+.table-column-filters { min-width: 0; margin-bottom: 6px; }
+.table-column-filters > summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 9px;
+  border-radius: var(--control-radius);
+  color: var(--primary-ink, var(--primary));
+  background: var(--primary-soft);
+  font-size: 13px;
+  cursor: pointer;
+}
+.table-column-filters > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.table-column-filters[open] > summary { margin-bottom: 6px; }
+.table-column-filters > .list-filter-bar { max-height: min(180px, 32vh); overflow: auto; }
 .list-filter-table.is-fill { height: 100%; display: grid; grid-template-rows: auto minmax(0,1fr); }
 .list-filter-table.has-local-pages.is-fill { grid-template-rows: auto minmax(0,1fr) auto; }
 .list-filter-table.has-local-pages > .list-pagination { margin-top: 8px; }

@@ -10,10 +10,14 @@ const props = defineProps({
   row: { type: Object, required: true },
   action: { type: String, required: true },
   request: { type: Function, required: true },
+  departments: { type: Array, default: () => [] },
 });
 const emit = defineEmits(['cancel', 'saved', 'busy']);
 const recall = props.action === 'recall';
 const direct = props.action === 'base_direct_edit';
+const transfer = props.action === 'base_transfer';
+const targetId = ref('');
+const target = computed(() => props.departments.find(item => Number(item.dep_id) === targetId.value));
 const change = direct || props.action === 'base_change';
 const label = change ? '变更' : '撤销';
 const requestId = 'base-' + Date.now() + '-' + Math.random().toString(36).slice(2);
@@ -45,6 +49,7 @@ const changed = computed(() => status.value !== originalStatus.value || managerI
     : String(profile.value[key] ?? '').trim() !== String(original.value[key] ?? '').trim()));
 const hint = computed(() => {
   if (recall) return '';
+  if (transfer) return props.departments.some(item => Number(item.dep_id) !== Number(props.row.dep_id)) ? '' : '暂无其他可迁入的学院，请先核对学院设置。';
   if (!change) return flow.value?.exempt || files.value.length ? '' : '请上传撤销申请附件';
   if (direct) return changed.value ? '' : '请先修改基地资料';
   if (initialIds.value.length && !managers.value.length) return '请至少保留一名校内负责人';
@@ -56,7 +61,7 @@ let closed = false;
 onBeforeUnmount(() => { closed = true; });
 onMounted(async () => {
   try {
-    if (recall) return;
+    if (recall || transfer) return;
     if (direct) {
       const detail = await props.request('/internship/base-detail?id=' + (props.row.base_id || props.row.id) + '&direct_edit=1');
       if (!detail.can_direct_edit) throw new Error('当前基地无法直接修改，请刷新后重试');
@@ -85,7 +90,7 @@ function managerOption(person) {
     : managers.value.some(item => item.user_id === person.user_id) ? '同一人已选择' : '';
   return {
     value: person.id, label: person.name, disabled: Boolean(reason), reason,
-    detail: [person.teacher_num || '无工号', person.dep_name || '未登记学院', '账号 ' + person.id].join(' · '),
+    detail: [person.teacher_num || '无工号', person.dep_name || '未登记学院'].join(' · '),
   };
 }
 function searchManagers(params, signal) {
@@ -122,6 +127,7 @@ async function upload(event) {
 }
 async function submit() {
   if (busy.value || blocked.value || loading.value || hint.value) return;
+  if (transfer && !target.value) return;
   setBusy(true);
   message.value = '';
   try {
@@ -130,22 +136,40 @@ async function submit() {
       Object.assign(body, { id: props.row.base_id || props.row.id, profile: profile.value, application_version: version.value,
         status: profile.value.base_state === '非正常' ? 'disabled' : status.value });
     } else body.action = props.action;
-    if (change && !direct) Object.assign(body, { profile: profile.value, version: version.value, manager_ids: managerIds.value });
+    if (transfer) Object.assign(body, { target_dep_id: targetId.value, from_dep_id: Number(props.row.dep_id), version: props.row.updated_at });
+    else if (change && !direct) Object.assign(body, { profile: profile.value, version: version.value, manager_ids: managerIds.value });
     else if (!change && !recall) Object.assign(body, { file_ids: files.value.map(file => Number(file.file_id)), reason: reason.value });
     const result = await props.request('/internship/' + (direct ? 'save-base' : recall ? 'base-recall' : 'base-action'), { method: 'POST', body: JSON.stringify(body) });
     setBusy(false);
-    if (!closed) emit('saved', result.status === 'wait' ? label + '申请已提交，可在记录中查看进度' : change ? '基地资料已变更' : '本次申报已撤销，可重新申报');
+    if (!closed) emit('saved', transfer ? '基地档案和申报已迁移至' + target.value.dep_name
+      : result.status === 'wait' ? label + '申请已提交，可在记录中查看进度' : change ? '基地资料已变更' : '本次申报已撤销，可重新申报');
   } catch (error) { message.value = error.message; setBusy(false); }
 }
 </script>
 
 <template>
   <form class="base-action" @submit.prevent="submit" @invalid.capture="revealField">
-    <main>
-      <strong>{{ row.base_name || row.name || row.title }}</strong>
-      <p>{{ [row.dep_name, row.title].filter(Boolean).join(' · ') }}</p>
+    <main :class="{ 'transfer-details': transfer }">
+      <strong>{{ transfer ? row.title || row.base_name : row.base_name || row.name || row.title }}</strong>
+      <p v-if="!transfer">{{ [row.dep_name, row.title].filter(Boolean).join(' · ') }}</p>
       <p v-if="loading" role="status">{{ direct ? '正在读取基地资料…' : '正在核对申报状态和审批人…' }}</p>
       <p v-else-if="blocked" class="error" role="alert">{{ blocked }}</p>
+      <fieldset v-else-if="transfer" :disabled="busy">
+        <div class="progress transfer-preview" role="status" aria-atomic="true">
+          <span>当前学院</span><span>{{ row.dep_name || '未登记' }}</span>
+          <template v-if="target"><span>迁移后</span><strong class="transfer-target">{{ target.dep_name }}</strong></template>
+        </div>
+        <label>
+          <FormFieldLabel required>目标学院</FormFieldLabel>
+          <select v-model="targetId" name="target_dep_id" required @change="message = ''">
+            <option disabled value="">请选择要迁入的学院</option>
+            <option v-for="dep in departments" :key="dep.dep_id" :value="Number(dep.dep_id)" :disabled="Number(dep.dep_id) === Number(row.dep_id)">
+              {{ dep.dep_name }}{{ Number(dep.dep_id) === Number(row.dep_id) ? '（当前学院）' : '' }}
+            </option>
+          </select>
+        </label>
+        <p>确认后免审生效，基地档案和本次申报的依托学院将同步更新。负责人、服务专业和历史记录保持不变。</p>
+      </fieldset>
       <fieldset v-else :disabled="busy">
         <div class="progress">
           <strong v-if="recall">原提交人可直接撤销这次待审申报。</strong>
@@ -163,8 +187,8 @@ async function submit() {
             <FormFieldLabel :required="!!initialIds.length" help="可选多人，首位为主要负责人。变更生效后，所选教师可查看和办理本基地申报。">校内负责人</FormFieldLabel>
             <p>原负责人 {{ original.manager_name || '未登记' }}。保留原有校外姓名，联系电话可在「专业与课程」中修改。</p>
             <div v-for="(person, i) in managers" :key="person.id" class="line">
-              <span v-if="person.unavailable" class="error">{{ person.name }} 已失效或缺少教师档案</span>
-              <span v-else>{{ person.name }} · {{ person.teacher_num || "无工号" }} · {{ person.dep_name || "未登记学院" }} · 账号 {{ person.id }}{{ i ? '' : '（主要）' }}</span>
+              <span v-if="person.unavailable" class="error">第 {{ i + 1 }} 位负责人已失效或缺少教师档案</span>
+              <span v-else>{{ person.name }} · {{ person.teacher_num || "无工号" }} · {{ person.dep_name || "未登记学院" }}{{ i ? '' : '（主要）' }}</span>
               <button v-if="i && !person.unavailable" type="button" @click="managers.unshift(...managers.splice(i, 1))">设为主要</button>
               <button type="button" @click="managers.splice(i, 1)">移除</button>
             </div>
@@ -214,7 +238,9 @@ async function submit() {
     <p v-if="message || (!blocked && !loading && hint)" :class="{ error: message }" role="status">{{ message || hint }}</p>
     <footer>
       <button type="button" :disabled="busy" @click="emit('cancel')">{{ blocked ? '关闭' : '取消' }}</button>
-      <button v-if="!blocked" class="submit" :disabled="busy || loading || !!hint">{{ busy ? '处理中…' : direct ? '保存修改' : (recall || flow?.exempt ? '确认' + label : '提交' + label + '申请') }}</button>
+      <button v-if="!blocked" type="submit" class="submit" :disabled="busy || loading || !!hint || (transfer && !target)">
+        {{ busy ? '处理中…' : transfer ? '确认迁移' : direct ? '保存修改' : (recall || flow?.exempt ? '确认' + label : '提交' + label + '申请') }}
+      </button>
     </footer>
   </form>
 </template>
@@ -224,6 +250,13 @@ async function submit() {
 main { overflow: auto; padding: 0 3px 10px; min-height: 0; }
 fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
 .progress { margin: 12px 0; padding: 10px 14px; border-radius: var(--control-radius, 6px); background: var(--primary-soft, #edf4ff); }
+.transfer-preview { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; }
+.transfer-preview > :nth-child(odd) { color: var(--muted, #65748a); }
+.transfer-target { color: var(--ui-danger, #be123c); }
+@media (min-width: 600px) {
+  .transfer-details { padding: 16px 18px 10px; }
+  .transfer-details + p { margin-inline: 18px; }
+}
 p { color: var(--muted, #65748a); margin: 6px 0; }
 details { border-top: 1px solid var(--line, #d4dce6); }
 summary { font-weight: 600; padding: 12px 0; cursor: pointer; }
@@ -237,6 +270,7 @@ input, select, textarea, button { border: 1px solid var(--line, #cfd9e6); border
 button { cursor: pointer; color: var(--primary-ink, var(--primary, #235fbb)); }
 button:disabled { opacity: .55; cursor: default; }
 footer { justify-content: end; padding-top: 10px; margin-bottom: 0; border-top: 1px solid var(--line, #d4dce6); }
-.submit { color: #fff; border-color: transparent; background: var(--primary, #245fc3); }
+.submit, .submit:hover:enabled { color: var(--primary-contrast, #fff); border-color: transparent; background: var(--primary, #245fc3); }
+.submit:hover:enabled { box-shadow: 0 2px 5px rgb(0 0 0 / .18); }
 .error { color: var(--danger, #b52d43); }
 </style>

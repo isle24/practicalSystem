@@ -60,7 +60,7 @@
     </div>
 
     <section v-if="activeTab === 'file'" class="support-table">
-      <el-table v-bind="templateOrder" width-storage-key="template-library:templates" :data="templates" delete-resource="template.item" @records-deleted="loadTemplates(1)" height="100%" stripe v-loading="loading">
+      <el-table collapsible-filters v-bind="templateOrder" width-storage-key="template-library:templates" :data="templates" delete-resource="template.item" @records-deleted="loadTemplates(1)" height="100%" stripe v-loading="loading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, pagination)" />
         <template #empty>
           <div class="template-empty-state">
@@ -154,7 +154,7 @@
         </FilterToolbar>
       </div>
 
-      <el-table v-bind="messageOrder" width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
+      <el-table collapsible-filters v-bind="messageOrder" width-storage-key="template-library:messageTemplates" :data="messageTemplates" delete-resource="message.template" @records-deleted="loadMessageTemplates(1)" height="100%" stripe v-loading="messageLoading">
         <el-table-column type="index" label="序号" width="66" align="center" :index="index => tableSequence(index, messagePagination)" />
         <template #empty>
           <div class="template-empty-state">

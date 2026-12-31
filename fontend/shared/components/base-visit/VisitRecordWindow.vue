@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
 import { ChevronDown } from '@lucide/vue';
 import {
-  hasVisitVerification, partAction, partSubmitted, partSummary, visitAssessment, visitChecks, visitContext,
+  canEditPart, hasVisitVerification, partAction, partSubmitted, partSummary, visitAssessment, visitChecks, visitContext,
   visitDecisions, visitForm, visitOverall, visitParts, visitPayload, visitRecordVersion, visitSlot,
 } from '../../baseVisitRecords';
 import FormFieldLabel from '../FormFieldLabel.vue';
@@ -11,27 +11,29 @@ import PagedChoice from '../PagedChoice.vue';
 import VisitVerification from './VisitVerification.vue';
 import VisitConclusion from './VisitConclusion.vue';
 import VisitMediaPicker from './VisitMediaPicker.vue';
+import VisitSupplementList from './VisitSupplementList.vue';
 import './visit.css';
 
-const props = defineProps({ dialog: Object, api: Object, sessionKey: String, mobile: Boolean });
+const props = defineProps({ dialog: Object, api: Object, sessionKey: String, mobile: Boolean, managedOnly: Boolean });
 const emit = defineEmits(['saved']);
 const visible = ref(false), editable = ref(false), loading = ref(false), saving = ref(false), uploading = ref(false);
 const form = ref(null), definition = shallowRef(null), error = ref(''), message = ref('');
 const returning = ref(false), reason = ref(''), body = ref(null), mediaPicker = ref(null);
-const part = ref('verification'), date = ref(''), choosing = ref(false), unlinked = shallowRef(null);
+const part = ref('verification'), date = ref(''), choosing = ref(''), unlinked = shallowRef(null);
 const mobileCheck = computed(() => props.mobile && part.value === 'verification');
 const calendarName = props.mobile ? '基地走访' : '基地巡查';
 const label = computed(() => visitParts[part.value]);
 const other = computed(() => part.value === 'verification' ? 'situation' : 'verification');
 const savedPart = computed(() => form.value?.parts?.[part.value]);
 const submitted = computed(() => form.value && partSubmitted(form.value, part.value));
+const readOnlyReason = computed(() => !submitted.value && !editable.value && form.value?.part_permissions?.[part.value]?.reason);
 const updatedChecklist = shallowRef(null), decisionDialog = ref(null), pendingAction = ref('');
 const assessment = computed(() => form.value && visitAssessment(form.value, definition.value.checklist, editable.value));
 const confirmingNone = computed(() => pendingAction.value === 'no-matches');
 const needsDecision = computed(() => !confirmingNone.value ||
   visitOverall(assessment.value.rows.map(row => row.conclusion), definition.value.checklist.fail_threshold) === '不达标');
 const busy = computed(() => saving.value || uploading.value || mediaPicker.value?.opened || Boolean(pendingAction.value));
-const title = computed(() => returning.value ? '退回' + label.value : choosing.value ? (unlinked.value ? '关联巡查安排' : '新增' + label.value)
+const title = computed(() => choosing.value === 'ended' ? '走访补填' : returning.value ? '退回' + label.value : choosing.value ? (unlinked.value ? '关联巡查安排' : '新增' + label.value)
   : editable.value && form.value ? partAction(form.value, part.value, true) : label.value + '详情');
 const status = computed(() => {
   const row = form.value;
@@ -39,6 +41,7 @@ const status = computed(() => {
   if (row.record_status === 'submitted') return '两项已提交，走访已完成。需要修改时请由校级管理员退回对应部分。';
   if (row.submit_blocker) return row.submit_blocker;
   if (submitted.value) return label.value + '已锁定，等待提交' + visitParts[other.value] + '。';
+  if (readOnlyReason.value) return readOnlyReason.value + '。';
   if (savedPart.value?.returned_at) return '已退回，请修改后重新提交。' + (savedPart.value.return_reason || '');
   if (partSubmitted(row, other.value)) return visitParts[other.value] + '已提交。提交本项后本次走访自动完成。';
   return '走访检查和走访记录分别保存、提交。两项都提交后，本次走访自动完成。';
@@ -47,7 +50,8 @@ let controller, initial = '';
 provide(visitContext, { api: props.api, mobile: props.mobile, form, definition, editable, uploading, error, mediaPicker, assessment });
 function reset() {
   controller?.abort();
-  visible.value = loading.value = uploading.value = saving.value = returning.value = editable.value = choosing.value = false;
+  visible.value = loading.value = uploading.value = saving.value = returning.value = editable.value = false;
+  choosing.value = '';
   form.value = unlinked.value = updatedChecklist.value = null;
   pendingAction.value = reason.value = message.value = error.value = date.value = initial = '';
 }
@@ -59,12 +63,20 @@ function canLeave() {
 function close() {
   if (pendingAction.value) return finishDecision();
   if (mediaPicker.value?.opened) return mediaPicker.value.cancel();
+  if (props.mobile && returning.value) {
+    if (saving.value || (reason.value.trim() && !window.confirm('放弃尚未提交的退回原因？'))) return;
+    returning.value = false;
+    reason.value = error.value = '';
+    scrollTop();
+    return;
+  }
   if (canLeave()) reset();
 }
 function scrollTop() {
   nextTick(() => {
     const container = props.mobile ? body.value?.closest('.app-sheet-content') : body.value;
     if (container) container.scrollTop = 0;
+    if (document.activeElement === document.body) body.value?.focus({ preventScroll: true });
   });
 }
 function promptDecision(action = 'choose') {
@@ -100,32 +112,37 @@ function useUpdatedChecklist() {
   scrollTop();
 }
 function display(data, edit, plan = null) {
-  choosing.value = false;
+  choosing.value = '';
   updatedChecklist.value = null;
   definition.value = data.definition;
-  const allowed = plan ? data.permissions.can_record : data.item.can_edit && !partSubmitted(data.item, part.value);
+  const allowed = canEditPart(plan || data.item, part.value);
   editable.value = Boolean(edit && allowed && data.defaults?.base_id);
   form.value = visitForm(data, editable.value, plan);
   initial = JSON.stringify(visitPayload(form.value, part.value, 'draft'));
   if (edit && allowed && !data.defaults?.base_id) {
     form.value.can_edit = false;
     error.value = '基地已停用或不在可选范围内，请先核对「基地列表」。';
-  } else if (edit && !allowed && !submitted.value) error.value = form.value.submit_blocker || '当前仅可查看。';
+  } else if (edit && !allowed && !submitted.value && !readOnlyReason.value) error.value = form.value.submit_blocker || '当前仅可查看。';
   scrollTop();
+}
+function openSupplement() {
+  reset();
+  choosing.value = 'ended';
+  visible.value = true;
 }
 async function open(id, key = 'verification', edit = false) {
   reset();
   part.value = key;
   visible.value = true;
-  if (!id) { choosing.value = true; return; }
+  if (!id) { choosing.value = 'plan'; return; }
   const { signal } = controller = new AbortController();
   loading.value = true;
   try {
     const data = await props.api.get('record-detail', { id }, signal);
     if (signal.aborted) return;
-    if (edit && data.item.can_edit && !data.item.visit_id) {
+    if (edit && canEditPart(data.item, key) && !data.item.visit_id) {
       unlinked.value = data;
-      choosing.value = true;
+      choosing.value = 'plan';
     } else display(data, edit);
   } catch (e) { if (!signal.aborted) error.value = e.message; }
   finally { if (!signal.aborted) loading.value = false; }
@@ -146,19 +163,21 @@ function openPlan(data, key, edit = true) {
   else display(data, edit, data.item);
 }
 function loadPlans(params, signal) {
-  return props.api.get('list', { ...params, record_eligible: 1, visit_date: date.value, base_id: unlinked.value?.item.base_id }, signal);
+  return props.api.get('list', { ...params, record_eligible: 1, managed_only: props.managedOnly ? 1 : undefined,
+    visit_date: date.value, base_id: unlinked.value?.item.base_id }, signal);
 }
 function planOption(row) {
   const reason = !row.base_available ? '基地已停用或不可用' : partSubmitted(row, part.value) ? label.value + '已提交'
-    : !row.can_record ? '无填写权限或安排不可用' : '';
+    : !canEditPart(row, part.value) ? row.part_permissions?.[part.value]?.reason || '无填写权限或安排不可用' : '';
   return {
     value: row.id, label: row.base_name,
     detail: [visitSlot(row), row.base_department, row.teacher_name, !reason && row.record_status && partSummary(row, part.value)].filter(Boolean).join(' · '),
     disabled: Boolean(reason), reason,
   };
 }
-async function selectPlan(row) {
+async function selectPlan(row, key = part.value) {
   if (!row) return;
+  part.value = key;
   controller?.abort();
   const { signal } = controller = new AbortController();
   error.value = '';
@@ -166,8 +185,15 @@ async function selectPlan(row) {
   try {
     const data = await props.api.get('detail', { id: row.id }, signal);
     if (signal.aborted) return;
-    if (!data.permissions.can_record || !data.defaults?.base_id || data.item.revision !== Number(row.revision)) {
-      error.value = '该场次已变更或不可填写，请重新选择。';
+    if (choosing.value === 'ended') {
+      if (!data.item.visit_ended || data.item.revision !== Number(row.revision)) {
+        error.value = '该场次已变更，请重新查询。';
+        return;
+      }
+      if (data.record && (!row.base_available || !canEditPart(row, key) || !canEditPart(data.item, key))) return openPlan(data, key, false);
+    }
+    if (!canEditPart(data.item, part.value) || !data.defaults?.base_id || data.item.revision !== Number(row.revision)) {
+      error.value = data.item.part_permissions?.[part.value]?.reason || '该场次已变更或不可填写，请重新选择。';
       return;
     }
     if (unlinked.value) {
@@ -175,15 +201,17 @@ async function selectPlan(row) {
         error.value = '请选择同一基地尚未填写的巡查安排。';
         return;
       }
-      const { id: visit_id, revision: visit_revision, visit_date, start_time, end_time } = data.item;
-      display({ ...unlinked.value, item: { ...unlinked.value.item, visit_id, visit_revision, visit_date, start_time, end_time } }, true);
+      const { id: visit_id, revision: visit_revision, visit_date, start_time, end_time, visit_ended } = data.item;
+      const { part_permissions, verification_assignee_id, verification_assignee_name, situation_assignee_id, situation_assignee_name } = data.item;
+      display({ ...unlinked.value, defaults: data.defaults, item: { ...unlinked.value.item, visit_id, visit_revision, visit_date, start_time, end_time, visit_ended,
+        part_permissions, verification_assignee_id, verification_assignee_name, situation_assignee_id, situation_assignee_name } }, true);
       initial = '';
     } else openPlan(data, part.value);
   } catch (e) { if (!signal.aborted) error.value = e.message; }
   finally { if (!signal.aborted) loading.value = false; }
 }
 async function save(action) {
-  if (!form.value || busy.value || loading.value) return;
+  if (!form.value || busy.value || loading.value || (action !== 'return' && !editable.value)) return;
   error.value = message.value = '';
   if (action === 'submit') {
     if (part.value === 'verification') {
@@ -218,17 +246,18 @@ async function save(action) {
 const share = payload => props.api.post('record-share', payload);
 watch(() => props.sessionKey, reset, { flush: 'sync' });
 onBeforeUnmount(reset);
-defineExpose({ open, openPlan, canLeave });
+defineExpose({ open, openPlan, openSupplement, canLeave });
 </script>
 
 <template>
   <component :is="dialog" v-if="visible" :title="title"
     v-bind="mobile ? { modelValue: true, closeOnOverlay: false } : { visible: true, busy, dialogClass: choosing ? 'visit-picker' : 'visit-sheet' }"
     @close="close" @update:model-value="!$event && close()">
-    <div ref="body" class="visit-ui visit-body-scroll" :class="{ mobile }">
-      <section v-if="choosing" class="visit-block">
+    <div ref="body" class="visit-ui visit-body-scroll" :class="{ mobile }" tabindex="-1">
+      <VisitSupplementList v-if="choosing === 'ended'" :api="api" :managed-only="managedOnly" :busy="loading" @select="selectPlan" />
+      <section v-else-if="choosing" class="visit-block">
         <strong v-if="unlinked">{{ unlinked.item.base_name }} · 原记录须先关联同一基地的巡查安排</strong>
-        <p class="visit-help">两人请选择同一场次。若无安排，请先在电脑端「基地巡查」新增安排，填写日期和起止时间。<template v-if="mobile">已有安排可在「基地走访」补填时间。</template></p>
+        <p class="visit-help">走访结束后仍可选择原场次补填。检查和记录可分别填写，每项只需一人。未指定时，先保存的人继续填写，换人请联系管理员修改安排。</p>
         <label class="visit-field">
           <FormFieldLabel :required="false" help="留空可查询全部日期">安排日期</FormFieldLabel>
           <input v-model="date" class="visit-input" type="date" min="2000-01-01" max="2999-12-31" :disabled="loading">
@@ -248,6 +277,8 @@ defineExpose({ open, openPlan, canLeave });
         </label>
       </section>
       <template v-else-if="form">
+        <p v-if="form.visit_ended && editable" class="visit-help supplement-note">已过原定走访时间，可继续填写。系统会自动记录本项的实际提交时间。</p>
+        <p v-if="mobileCheck && readOnlyReason" class="visit-help" role="status">{{ readOnlyReason }}。</p>
         <component :is="mobileCheck ? 'details' : 'div'" :key="form.visit_id" :class="{ 'visit-info': mobileCheck }">
           <summary v-if="mobileCheck">
             场次与核验说明<ChevronDown :size="17" aria-hidden="true" />
@@ -260,14 +291,17 @@ defineExpose({ open, openPlan, canLeave });
               <button v-if="!editable && form.id && form.record_status === 'draft'" type="button" class="visit-link" :disabled="busy || loading" @click="refreshProgress">刷新进度</button>
               <button v-if="editable && !form.id" type="button" :class="mobileCheck ? 'visit-btn' : 'visit-link'" :disabled="busy || loading" @click="canLeave() && open(null, part)">更换场次</button>
             </div>
-            <span>{{ [visitSlot(form), form.base_department, form.base_address].filter(Boolean).join(' · ') }}</span>
+            <span>{{ [form.visit_date && '原安排 ' + visitSlot(form), form.base_department, form.base_address].filter(Boolean).join(' · ') }}</span>
+            <span v-if="form.profession_text" class="visit-professions">面向专业　{{ form.profession_text }}</span>
             <div class="visit-progress">
               <span v-for="(name, key) in visitParts" :key="key" :class="{ done: partSubmitted(form, key) }">
                 <b>{{ name }}</b>　{{ partSummary(form, key) }}
-                <small v-if="form.parts?.[key]?.updated_at">{{ form.parts[key].updated_at }}</small>
+                <small v-if="form.parts?.[key]?.submitted_at">提交于 {{ form.parts[key].submitted_at }}</small>
+                <small v-else-if="form.parts?.[key]?.updated_at">更新于 {{ form.parts[key].updated_at }}</small>
               </span>
             </div>
-            <span :class="{ danger: form.submit_blocker }">{{ status }}</span>
+            <span v-if="form.actual_at">实际走访时间　{{ form.actual_at }}</span>
+            <span v-if="!mobileCheck || !readOnlyReason" :class="{ danger: form.submit_blocker }">{{ status }}</span>
             <PublicRecordShare v-if="!editable && form.can_share" :key="form.id" :record="form" :save="share" />
           </div>
           <section v-if="part === 'verification'" class="visit-block check-intro" :inert="saving || uploading || loading">
@@ -306,13 +340,13 @@ defineExpose({ open, openPlan, canLeave });
         </div>
       </template>
     </div>
-    <template #footer>
+    <template v-if="!mobile || error || uploading || saving || loading || message || returning || editable || form?.id" #footer>
       <div class="visit-ui visit-footer" :class="{ mobile }">
         <div v-if="error" class="danger" role="alert">{{ error }}</div>
         <div v-else-if="uploading || saving || loading || message" class="visit-notice" role="status">{{ uploading ? '正在上传文件…' : saving ? '正在保存…' : loading ? '正在读取…' : message }}</div>
         <div class="visit-actions">
-          <button v-if="returning" type="button" class="visit-btn" :disabled="busy" @click="returning = false; error = ''">取消</button>
-          <button v-else type="button" class="visit-btn" :disabled="busy" @click="close">关闭</button>
+          <button v-if="!mobile && returning" type="button" class="visit-btn" :disabled="busy" @click="returning = false; error = ''">取消</button>
+          <button v-else-if="!mobile" type="button" class="visit-btn" :disabled="busy" @click="close">关闭</button>
           <button v-if="returning" type="button" class="visit-btn danger" :disabled="busy" @click="save('return')">确认退回</button>
           <button v-else-if="editable && updatedChecklist" type="button" class="visit-btn primary" :disabled="busy || loading"
             @click="useUpdatedChecklist">加载检查表 V{{ updatedChecklist.version }}</button>
@@ -321,10 +355,10 @@ defineExpose({ open, openPlan, canLeave });
             <button type="button" class="visit-btn primary" :disabled="busy || loading" @click="save('submit')">提交{{ label }}</button>
           </template>
           <template v-else-if="form?.id">
-            <button type="button" class="visit-btn" :disabled="busy" @click="open(form.id, other)">查看{{ visitParts[other] }}</button>
+            <button type="button" class="visit-btn" :disabled="busy" @click="open(form.id, other, canEditPart(form, other))">{{ partAction(form, other) }}</button>
             <button v-if="form.can_return && submitted" type="button" class="visit-btn danger" :disabled="busy"
               @click="returning = true; error = message = ''; scrollTop()">退回{{ label }}</button>
-            <button v-else-if="form.can_edit && !submitted" type="button" class="visit-btn primary" :disabled="busy"
+            <button v-else-if="canEditPart(form, part) && form.can_edit" type="button" class="visit-btn primary" :disabled="busy"
               @click="open(form.id, part, true)">{{ partAction(form, part) }}</button>
           </template>
         </div>
@@ -336,6 +370,7 @@ defineExpose({ open, openPlan, canLeave });
 <style scoped>
 .visit-body-scroll { overflow:auto; min-height:0; flex:1; padding:0 20px 18px; }
 .visit-body-scroll.mobile { overflow:visible; padding:0 14px 16px; }
+.visit-ui .supplement-note { padding-top:12px; color:var(--visit-accent); }
 .visit-body-scroll > .visit-block,.visit-body-scroll > [role=status] { padding-top:16px; }
 .visit-info summary { display:flex; align-items:center; gap:4px; min-height:48px; list-style:none; font-weight:600; color:var(--visit-muted); cursor:pointer; }
 .visit-info summary::-webkit-details-marker { display:none; }
@@ -352,6 +387,7 @@ defineExpose({ open, openPlan, canLeave });
 .visit-summary { display:grid; gap:5px; padding:14px 0 8px; overflow-wrap:anywhere; }
 .visit-summary strong { font-size:16px; }
 .visit-summary span { color:var(--visit-muted); font-size:13px; }
+.visit-professions { white-space:pre-line; }
 .visit-target { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
 .visit-target button { flex:none; }
 .visit-progress { display:flex; flex-wrap:wrap; gap:6px 24px; padding:10px 0; border-block:1px solid var(--visit-line); margin:5px 0; }

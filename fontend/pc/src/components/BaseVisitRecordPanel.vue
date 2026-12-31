@@ -1,9 +1,10 @@
 <template>
   <section class="visit-record-panel">
-    <PageHeading title="走访记录" description="先到「基地巡查」安排时间。同场次两项都提交后自动完成。">
+    <PageHeading title="走访记录" :description="managedOnly ? '未参与的走访，检查和走访情况都提交后可查看详情及附件。' : '走访结束后可从「走访补填」选择原场次。两项都提交后自动完成。'">
       <el-button :disabled="state.deleting" @click="reload">刷新</el-button>
       <el-button v-if="state.canManageChecks" :disabled="state.deleting" @click="settings = true">检查项目设置</el-button>
       <template v-if="state.canWrite">
+        <el-button :disabled="state.deleting" @click="recordWindow.openSupplement()">走访补填</el-button>
         <el-button v-for="(label, part) in visitParts" :key="part" type="primary" :disabled="state.deleting" @click="recordWindow.open(null, part, true)">新增{{ label }}</el-button>
       </template>
     </PageHeading>
@@ -17,11 +18,11 @@
       </template>
       <template #actions="{ row }">
         <el-button v-for="(label, part) in visitParts" :key="part" :disabled="state.deleting"
-          @click="recordWindow.open(row.id, part, row.can_edit && !partSubmitted(row, part))">{{ partAction(row, part) }}</el-button>
+          @click="recordWindow.open(row.id, part, canEditPart(row, part))">{{ partAction(row, part) }}</el-button>
         <el-button v-if="row.can_delete" type="danger" :disabled="state.deleting" @click="deleteRecord(row)">删除记录</el-button>
       </template>
     </DataListPanel>
-    <VisitRecordWindow ref="recordWindow" :api="visits" :dialog="OperationDialog" :session-key="sessionKey" />
+    <VisitRecordWindow ref="recordWindow" :managed-only="managedOnly" :api="visits" :dialog="OperationDialog" :session-key="sessionKey" />
     <BaseVisitCheckSettings v-if="settings && state.canManageChecks" :key="sessionKey" @close="settings = false" />
   </section>
 </template>
@@ -32,14 +33,14 @@ import DataListPanel from './DataListPanel.vue';
 import OperationDialog from './OperationDialog.vue';
 import BaseVisitCheckSettings from './BaseVisitCheckSettings.vue';
 import VisitRecordWindow from '../../../shared/components/base-visit/VisitRecordWindow.vue';
-import { partAction, partSubmitted, partSummary, recordLabel, statusOptions, visitContactLabel, visitParts, visitSlot } from '../../../shared/baseVisitRecords';
+import { canEditPart, partAction, partSummary, recordLabel, statusOptions, visitContactLabel, visitParts, visitSlot } from '../../../shared/baseVisitRecords';
 import { useVisitRecords } from '../../../shared/useVisitRecords';
 import { visits } from '../api/baseVisits';
 
-const props = defineProps({ sessionKey: { type: String, default: '' } });
+const props = defineProps({ sessionKey: { type: String, default: '' }, managedOnly: Boolean });
 const settings = ref(false);
 watch(() => props.sessionKey, () => { settings.value = false; });
-const { state, recordWindow, loadList, setFilter, resetFilters, deleteRecord } = useVisitRecords(visits, () => props.sessionKey);
+const { state, recordWindow, loadList, setFilter, resetFilters, deleteRecord } = useVisitRecords(visits, props);
 const reload = () => loadList(state.pagination.page);
 const columns = [
   { prop: 'base_name', label: '基地名称', minWidth: 170 },
